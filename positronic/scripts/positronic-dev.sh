@@ -7,6 +7,24 @@ if [[ "$POSITRONIC_HOME" != /* ]]; then
   printf '%s\n' 'POSITRONIC_HOME deve ser um caminho absoluto.' >&2
   exit 1
 fi
+
+# The native authority and the checkout must not write the same HOME.
+native_config="$HOME/.config/positronic/native.json"
+if [[ -e "$native_config" || -L "$native_config" ]]; then
+  python3 - "$native_config" "$POSITRONIC_HOME" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+with Path(sys.argv[1]).open() as config:
+    native_home = Path(json.load(config)["home"]).resolve()
+dev_home = Path(sys.argv[2]).resolve()
+if dev_home == native_home or native_home in dev_home.parents or dev_home in native_home.parents:
+    sys.exit("O HOME de desenvolvimento se sobrepõe ao da instalação nativa. "
+             "Use o lançador nativo positronic ou defina POSITRONIC_HOME "
+             "para um diretório independente.")
+PY
+fi
 runtime="$POSITRONIC_HOME/runtime"
 
 # Keep the operator's desktop configuration available to external programs

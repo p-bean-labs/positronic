@@ -144,10 +144,12 @@ Catálogo e procedência: `positronic/upstream/`. A fonte não depende de
 | `OPENCODE_PROJECT` | n/a | fallback de contexto Positronic: nome/key/path; sessão > env > state (ADR 0007 §6) |
 | `EXPERIMENTAL_POSITRONIC` | `true` | força ativação sem checar flag no config |
 
-Dev e prod compartilham `$HOME/.positronic`: `AGENTS.md` global na raiz,
-SOUL/USER em `identity/` e journals em `journals/global/` ou por projectKey.
-O lancador dev versionado e `scripts/positronic-dev.sh`; o comando local
-deve delegar a ele. Estado upstream fica em `$POSITRONIC_HOME/runtime/`.
+O comando instalado `positronic` conecta a TUI à autoridade nativa.
+Para trabalhar no checkout com uma instalação nativa configurada, execute
+`positronic/scripts/positronic-dev.sh` com um `POSITRONIC_HOME` independente.
+Sem instalação nativa configurada, o HOME padrão do checkout é `$HOME/.positronic`.
+O HOME contém `AGENTS.md` na raiz, SOUL/USER em `identity/`, journals em
+`journals/global/` ou por projectKey e o estado upstream em `runtime/`.
 Capsulas continuam nos projetos. Memoria segue a ADR 0022: storage global em
 `$POSITRONIC_HOME/memory`, sem discovery/importacao dos grafos experimentais locais.
 HTTP, CLI, tools, recall e Navigator usam o contrato global com autorizacao por
