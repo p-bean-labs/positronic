@@ -11,6 +11,7 @@ def qualify(stack, root, project, other, request, attach, record, proxies, peer_
     silent = proxy_type(healthy.authority)
     proxies["silent-before-handshake"] = silent
     silent.hold_next_stream = True
+    healthy.hold_after_handshake = True
     silent_port = stack.enter_context(listen(silent.handler()))
 
     def handshakes(proxy):
@@ -23,8 +24,6 @@ def qualify(stack, root, project, other, request, attach, record, proxies, peer_
     after = attach(stack.enter_context(listen(healthy.handler())), session, "silent-after-handshake")
     wait_for(lambda: handshakes(healthy) == 1, "healthy handshake missing")
     wait_for(lambda: healthy.stream is not None, "healthy stream missing")
-    held_at = time.monotonic()
-    healthy.held_stream = healthy.stream
     silent.read_faults["/global/event"] = 503
     for proxy in (silent, healthy):
         wait_for(lambda: len(connections(proxy)) >= 2, "silent stream did not retry", 52)
@@ -34,8 +33,8 @@ def qualify(stack, root, project, other, request, attach, record, proxies, peer_
     assert [call["status"] for call in connections(silent)[:3]] == [200, 503, 200]
     first_retry = connections(silent)[1]["time"] - connections(silent)[0]["time"]
     next_retry = connections(silent)[2]["time"] - connections(silent)[1]["time"]
-    healthy_retry = connections(healthy)[1]["time"] - held_at
-    assert 44 <= first_retry <= 49 and 1.8 <= next_retry <= 3.5 and 42 <= healthy_retry <= 49
+    healthy_retry = connections(healthy)[1]["time"] - connections(healthy)[0]["time"]
+    assert 44 <= first_retry <= 49 and 1.8 <= next_retry <= 3.5 and 44 <= healthy_retry <= 49, (first_retry, next_retry, healthy_retry)
     wait_for(lambda: any(event["type"] == "server.heartbeat" for event in silent.events),
              "recovered transport did not receive heartbeat", 15)
     last = len(connections(silent))

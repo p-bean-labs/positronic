@@ -628,8 +628,11 @@ def main():
         if preparation_failed:
             check(preparation_failed["properties"]["code"] == "model-unavailable",
                   f"ghost: unexpected code {preparation_failed['properties']['code']}")
+            # The toast wraps across cursor-positioned rows in the native renderer.
             guidance = preparation_failed["properties"]["message"]
-            check(read_pty(master, transcript, time.monotonic() + 10, guidance),
+            first, rest = guidance.split(". ", 1)
+            check(read_pty(master, transcript, time.monotonic() + 10, first + ".")
+                  and read_pty(master, transcript, time.monotonic() + 2, rest.split(" ", 2)[-1]),
                   "ghost: actionable guidance did not render in the PTY")
         ghost_steps = events.of_type("session.next.step.started", state["sessionID"])[before_steps:]
         check(not ghost_steps, "ghost: a provider step started for an ineligible selection")

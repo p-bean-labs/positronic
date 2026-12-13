@@ -122,14 +122,16 @@ def viewport_markers(output, width=120, height=32, pattern=r"baseline-v[12]-\d{3
 
 
 class Attach:
-    def __init__(self, command, port, project, environment, session, transcript, app=APP, width=120):
+    def __init__(self, command, port, project, environment, session, transcript, app=APP, width=120, worker=False):
         self.output = bytearray()
         self.master, slave = pty.openpty()
         self.transcript = transcript
         try:
             fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 32, width, 0, 0))
+            args = ([str(project), "--hostname", "127.0.0.1", "--port", str(port)] if worker else
+                    ["attach", f"http://127.0.0.1:{port}", "--dir", str(project), "--session", session])
             self.child = subprocess.Popen(
-                [*command, "attach", f"http://127.0.0.1:{port}", "--dir", str(project), "--session", session],
+                [*command, *args],
                 cwd=app, env=environment, stdin=slave, stdout=slave, stderr=slave,
             )
         finally:
@@ -186,6 +188,7 @@ class Proxy:
         self.events = []
         self.held = threading.Event()
         self.hold_next_stream = False
+        self.hold_after_handshake = False
         self.held_stream = None
         self.stream = None
         self.suppressed = 0
@@ -295,6 +298,9 @@ class Proxy:
                             })
                         self.wfile.write(line)
                         self.wfile.flush()
+                        if proxy.hold_after_handshake and line == b"\n" and proxy.events and proxy.events[-1]["type"] == "server.connected":
+                            proxy.hold_after_handshake = False
+                            proxy.held_stream = self.connection
                 except (OSError, http.client.HTTPException) as error:
                     record["error"] = type(error).__name__
                 finally:
@@ -346,7 +352,7 @@ def seed_history(database, session, sources):
             )
 
 
-def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase5_clients=None, phase5_focus=False, ime_capture=None):
+def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase5_clients=None, phase5_focus=False, ime_capture=None, phase6=False, worker=False, binary=None, previous=None):
     project, other = root / "project", root / "other"
     database = root / "fixture.db"
     state = root / "state"
@@ -363,7 +369,9 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase
                OPENCODE_DISABLE_DEFAULT_PLUGINS="true", npm_config_offline="true",
                OPENCODE_SERVER_PASSWORD=os.urandom(24).hex(), FIXTURE_ALPHA_KEY="test-alpha-key",
                FIXTURE_BETA_KEY="test-beta-key", TERM="xterm-256color")
-    command = [bun, "run", "src/index.ts"]
+    command = [str(binary)] if binary else [bun, "run", "src/index.ts"]
+    if binary:
+        env["POSITRONIC_SKILL_ASSETS_DIR"] = str(binary.parent / "share/templates/global-skills")
     auth = chat.auth_headers(env["OPENCODE_SERVER_PASSWORD"])
     result = {}
     evidence = root / "result.json"
@@ -400,14 +408,20 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase
                          **({"session_quick_switch_1": "ctrl+o", "session_quick_switch_2": "ctrl+s",
                              "session_interrupt": "escape,ctrl+t", "variant_cycle": "none", "prompt_stash": "none"} if phase1 else {}),
                          **({"command_list": "ctrl+p", "messages_page_down": "ctrl+f",
-                             "messages_page_up": "ctrl+b"} if phase3 or phase4 or phase5_clients else {})},
+                             "messages_page_up": "ctrl+b"} if phase3 or phase4 or phase5_clients or phase6 else {})},
         }))
         port = chat.free_port()
         log = stack.enter_context((root / "authority.log").open("w"))
-        authority = subprocess.Popen(
-            [*command, "serve", "--hostname", "127.0.0.1", "--port", str(port)],
-            cwd=APP, env=env, stdout=log, stderr=subprocess.STDOUT,
-        )
+        worker_tui = None
+        if worker:
+            worker_tui = Attach(command, port, project, env, None, root / "worker.ansi", worker=True)
+            authority = worker_tui.child
+            stack.callback(worker_tui.close)
+        else:
+            authority = subprocess.Popen(
+                [*command, "serve", "--hostname", "127.0.0.1", "--port", str(port)],
+                cwd=APP, env=env, stdout=log, stderr=subprocess.STDOUT,
+            )
 
         def stop_authority():
             if authority.poll() is None:
@@ -453,7 +467,7 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase
 
         record("authority", wait_for(healthy, "authority failed startup", 45))
         sessions = {}
-        for label, sources in (() if phase1 or phase4 else (("legacy", ("v1",)), ("v2", ("v2",)), ("mixed", ("v1", "v2")))):
+        for label, sources in (() if phase1 or phase4 or phase6 else (("legacy", ("v1",)), ("v2", ("v2",)), ("mixed", ("v1", "v2")))):
             session = request("/api/session", {"location": {"directory": str(project)}, "model": MODEL})[0]["data"]["id"]
             sessions[label] = session
             seed_history(database, session, sources)
@@ -512,6 +526,20 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase
             return {"alpha", "beta"} <= {item["providerID"] for item in catalog["data"]}
 
         wait_for(has_fixture_models, "fixture model catalog did not populate", 45)
+        if phase6:
+            from tui_harmonization_phase6 import qualify
+            seed_history(database, session, ("v1", "v2"))
+            if binary:
+                commands = {row["name"]: row["template"] for row in request("/command")[0]}
+                assets = Path(env["POSITRONIC_SKILL_ASSETS_DIR"])
+                for command_name, skill_name in (("project-create", "project-bootstrap"), ("skill-create", "skill-creator")):
+                    content = (assets / skill_name / "SKILL.md").read_text()
+                    assert content.strip() and commands[command_name].endswith(content), skill_name
+                record("packaged-assets", {"commandTemplates": ["project-create", "skill-create"]})
+            qualify(stack, root, project, other, request, attach, record, proxy, peer, proxy_port,
+                    peer_port, session, worker_tui, previous, env, stop_authority)
+            return
+
         if phase1:
             from tui_harmonization_phase1 import qualify
             qualify(stack, root, project, other, request, attach, record, proxies, proxy_port, peer_port, session, database)
@@ -929,9 +957,17 @@ def main():
     phase.add_argument("--phase4", action="store_true")
     phase.add_argument("--phase5", action="store_true")
     phase.add_argument("--phase5-focus", action="store_true")
+    phase.add_argument("--phase6", action="store_true")
+    parser.add_argument("--worker", action="store_true", help="use the local worker as the Phase 6 authority")
+    parser.add_argument("--release", type=Path, help="native candidate release directory for Phase 6")
+    parser.add_argument("--previous-release", type=Path, help="native rollback release directory for Phase 6")
     parser.add_argument("--candidate", type=Path, help="candidate checkout root for Phase 5")
     parser.add_argument("--ime-capture", type=Path, help="raw terminal bytes from the isolated IME run")
     args = parser.parse_args()
+    if (args.worker or args.release or args.previous_release) and not args.phase6:
+        parser.error("--worker, --release and --previous-release require --phase6")
+    if args.previous_release and (not args.release or args.worker):
+        parser.error("--previous-release requires a candidate release and standalone authority")
     if args.ime_capture and not args.phase5_focus:
         parser.error("--ime-capture requires --phase5-focus")
     if args.candidate and not (args.phase5 or args.phase5_focus):
@@ -943,7 +979,9 @@ def main():
     root = Path(tempfile.mkdtemp(prefix="positronic-plan29-"))
     print(f"Fixture evidence: {root}", flush=True)
     run(str(Path(args.bun).resolve()), root, phase1=args.phase1, phase2=args.phase2, phase3=args.phase3, phase4=args.phase4,
-        phase5_clients=clients, phase5_focus=args.phase5_focus, ime_capture=args.ime_capture)
+        phase5_clients=clients, phase5_focus=args.phase5_focus, ime_capture=args.ime_capture, phase6=args.phase6,
+        worker=args.worker, binary=(args.release / "opencode").resolve(strict=True) if args.release else None,
+        previous=args.previous_release.resolve(strict=True) if args.previous_release else None)
 
 
 if __name__ == "__main__":

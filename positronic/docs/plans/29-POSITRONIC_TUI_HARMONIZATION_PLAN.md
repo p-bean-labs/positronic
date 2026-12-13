@@ -1,6 +1,6 @@
 # Plano 29 — Harmonização da TUI do Positronic com o OpenCode
 
-**Fases 0 a 5 concluídas em 2026-12-13.** Corrigir divergências da TUI principal que afetam a execução de sessões, a atualidade da interface e a preservação do trabalho digitado. Usar o comportamento do OpenCode como referência para cada correção que se aplique aos contratos do Positronic. O diagnóstico de origem é a [comparação de 13 de dezembro](../reports/POSITRONIC_OPENCODE_TUI_COMPARISON_2026-12-13.md#achados).
+**Fases 0 a 6 concluídas em 2026-12-13.** Corrigir divergências da TUI principal que afetam a execução de sessões, a atualidade da interface e a preservação do trabalho digitado. Usar o comportamento do OpenCode como referência para cada correção que se aplique aos contratos do Positronic. O diagnóstico de origem é a [comparação de 13 de dezembro](../reports/POSITRONIC_OPENCODE_TUI_COMPARISON_2026-12-13.md#achados).
 
 ## Escopo e dependências
 
@@ -114,13 +114,13 @@ Executar as fases em ordem. Na Fase 0, registrar cada sintoma como observado, re
 
 ## Fase 6 — Qualificação integrada e recuperação
 
-- [ ] Executar um percurso integrado em servidor e PTYs isolados. Abrir por attach, admitir prompt, observar ferramenta ao vivo, responder permissão de outra TUI, interromper, retomar leitura após perda da conexão, paginar e voltar ao fim, trocar de projeto e restaurar o rascunho. Exercitar shell legado, slash local e do servidor, duas sessões simultâneas, e fechar as TUIs durante sync. Repetir os fluxos de superfície compartilhada no worker quando ele tiver sido afetado.
-- [ ] Consolidar regressões focadas e rodar a suíte de `packages/tui` no candidato final se os lotes afetarem os caminhos compartilhados. Rodar `bun typecheck` nos pacotes alterados a partir dos seus diretórios. Registrar a versão do Bun, commit, artefato, entrada normal usada e o motivo de eventuais skips.
-- [ ] Para uma candidata nativa, usar a build prescrita em AGENTS.md com Bun 1.4.2 e diretório de saída novo. Conferir versão e `build.json` e exercitar o binário empacotado em HOME descartável, incluindo reabertura de sessão, input, renderer nativo, carregamento de assets e saída limpa. Reusar as probes com `--release` quando o cenário corresponder ao delta. [Chat nativo](../../tests/native-tui-chat-fixture.py) · [Ferramenta ao vivo](../../tests/native-tui-tool-stall-fixture.py) · [Reabertura com ferramenta](../../tests/native-tui-tool-reopen-fixture.py)
-- [ ] Qualificar recuperação proporcional às mudanças de configuração ou persistência. Em fixture, reabrir com a release anterior e dados representativos da candidata quando algum formato mudar. Registrar a versão de retorno, os arquivos necessários e a recuperação provada. Se houver cutover autorizado, identificar o runtime ativo, verificar atividade pendente, preservar HOME e backup consistente e seguir o procedimento correspondente, conferindo a versão servida, MCPs e uma TUI recém-aberta. [Procedimento nativo e OCI](../../../AGENTS.md)
-- [ ] Percorrer a matriz dos dez achados. Para cada um, vincular evidência de correção, comportamento equivalente já existente, hipótese não reproduzida com os limites do ensaio ou bloqueio ainda aberto. Priorizar pendências que impeçam interromper, observar ou preservar trabalho. Registrar qualificação no checkout, na candidata e na instalação conforme o escopo efetivamente executado.
+- [x] Executar um percurso integrado em servidor e PTYs isolados. Abrir por attach, admitir prompt, observar ferramenta ao vivo, responder permissão de outra TUI, interromper, retomar leitura após perda da conexão, paginar e voltar ao fim, trocar de projeto e restaurar o rascunho. Exercitar shell legado, slash local e do servidor, duas sessões simultâneas, e fechar as TUIs durante sync. Repetir os fluxos de superfície compartilhada no worker quando ele tiver sido afetado.
+- [x] Consolidar regressões focadas e rodar a suíte de `packages/tui` no candidato final se os lotes afetarem os caminhos compartilhados. Rodar `bun typecheck` nos pacotes alterados a partir dos seus diretórios. Registrar a versão do Bun, commit, artefato, entrada normal usada e o motivo de eventuais skips.
+- [x] Para uma candidata nativa, usar a build prescrita em AGENTS.md com Bun 1.4.2 e diretório de saída novo. Conferir versão e `build.json` e exercitar o binário empacotado em HOME descartável, incluindo reabertura de sessão, input, renderer nativo, carregamento de assets e saída limpa. Reusar as probes com `--release` quando o cenário corresponder ao delta. [Chat nativo](../../tests/native-tui-chat-fixture.py) · [Ferramenta ao vivo](../../tests/native-tui-tool-stall-fixture.py) · [Reabertura com ferramenta](../../tests/native-tui-tool-reopen-fixture.py)
+- [x] Qualificar recuperação proporcional às mudanças de configuração ou persistência. Em fixture, reabrir com a release anterior e dados representativos da candidata quando algum formato mudar. Registrar a versão de retorno, os arquivos necessários e a recuperação provada. Se houver cutover autorizado, identificar o runtime ativo, verificar atividade pendente, preservar HOME e backup consistente e seguir o procedimento correspondente, conferindo a versão servida, MCPs e uma TUI recém-aberta. [Procedimento nativo e OCI](../../../AGENTS.md)
+- [x] Percorrer a matriz dos dez achados. Para cada um, vincular evidência de correção, comportamento equivalente já existente, hipótese não reproduzida com os limites do ensaio ou bloqueio ainda aberto. Priorizar pendências que impeçam interromper, observar ou preservar trabalho. Registrar qualificação no checkout, na candidata e na instalação conforme o escopo efetivamente executado.
 
-**Conclusão da fase.** A candidata preserva os contratos locais e passa nos fluxos integrados que sustentam as correções. O registro indica quais resultados valem para a instalação somente quando ela tiver sido efetivamente verificada.
+**Conclusão da fase.** Checkout e candidata nativa passaram no fluxo principal por attach. A qualificação do worker identificou uma falha preexistente no slash do servidor e um limite do listener opcional para permissões do worker. O retorno à release anterior foi exercitado em HOME descartável. [Registro da qualificação](#fase-6--qualificação-em-2026-12-13)
 
 ## Fluxo de incorporação e registro
 
@@ -625,3 +625,107 @@ usuário pela API V2. A captura IME tem SHA-256
 `89c3cee6610ce55a2052b8c195c413780cbde3e0f22565b3f2356713d9a4d401`.
 O resultado em `/tmp/positronic-plan29-4nk08jyg/result.json` tem SHA-256
 `590b6587adfabe35ec273259471ebdb71d3514748820123dc6d81eef46bf9670`.
+
+### Fase 6 — Qualificação em 2026-12-13
+
+A revisão de produto `478a4bbe1fd4` foi compilada em Linux x86-64 com
+Bun `1.4.2` (`744846f84`) e
+`PKG_CONFIG_PATH=/usr/lib/openssl-3/pkgconfig`. A primeira tentativa
+encontrou OpenSSL 4 no caminho padrão do host. A segunda usou OpenSSL 3
+e um diretório de saída novo. A versão reportada pelo binário e no
+`build.json` foi `0.1.0-native.478a4bbe1fd4.4f89bd31b267`, com
+`dirty: false` e SHA-256 do executável
+`4f76cf2ceee6edb109b70937b58c2b75cf35fec908a50c7665a94a2bd69a1507`.
+O manifesto e o registro completo estão em
+`/tmp/positronic-native-phase6-478a4bbe-ssl3/`. OpenTUI permaneceu na
+versão `0.9.9`.
+
+O percurso da [fixture integrada](../../tests/tui_harmonization_phase6.py)
+usou provedor determinístico, histórico misto, duas Locations e PTYs
+descartáveis. Por attach, a primeira TUI admitiu o prompt e exibiu o
+read ainda em execução. A segunda concedeu a permissão. Dois Esc
+interromperam só o turno original enquanto o outro projeto seguia
+ativo. O peer restabeleceu o stream após EOF e recebeu a cauda. A
+primeira TUI paginou, voltou ao fim, alternou de projeto e recuperou
+seu rascunho. O shell legado produziu saída persistida, o slash local
+alternou o agrupamento e o slash do servidor executou o template
+configurado. O peer fechou enquanto o proxy retinha uma página de
+histórico e os três clientes saíram com código 0. Os resultados do
+checkout estão em `/tmp/positronic-plan29-_6d_2z40/result.json`.
+
+O percurso no worker empacotado confirmou ferramenta ao vivo,
+permissão pela TUI local, interrupção, paginação, rascunho, shell legado
+e slash local. O attach observador se recuperou após EOF e saiu com
+histórico em trânsito. Os três clientes saíram com código 0.
+O resultado está em `/tmp/positronic-plan29-j8fzkiov/result.json`. O attach observador recebeu a permissão via SSE, mas
+obteve 404 ao tentar respondê-la pelo listener opcional. O listener
+HTTP e o handler RPC têm grafos de Location distintos. O slash de
+servidor gravou a mensagem do comando e falhou ao preparar o
+turno, com `Unbound layer node: @opencode/v2/SessionExecution`.
+O mesmo erro foi reproduzido pelo comando padrão do worker, sem
+listener HTTP, na release anterior `0.1.0-native.ab9fa0556ada.47f79d2901a8`.
+Na candidata, o compositor exibiu HTTP 500 como resultado incerto e
+preservou o rascunho. Esses limites seguem abertos no worker. O
+percurso principal por attach confirmou o slash e a permissão entre
+clientes no servidor dedicado.
+
+A autoridade candidata foi encerrada antes de iniciar a release
+anterior na fixture. O retorno confirmou a versão servida, a
+integridade de `fixture.db` e a mesma sessão com a resposta final.
+Duas instâncias da TUI anterior recuperaram a entrada mais recente de
+`state/opencode/prompt-history.jsonl` e a entrada com ID em
+`state/opencode/prompt-stash.jsonl`, respectivamente. Ambas saíram
+com código 0. O resultado está em
+`/tmp/positronic-plan29-q8848df6/result.json`. O ensaio usou uma conta
+de fixture sem MCPs externos e um único escritor por vez. O escopo
+autorizado foi qualificação em checkout e fixture, com a instalação
+operacional fora do ensaio.
+
+A suíte completa de `packages/tui`, rodada no diretório do pacote com
+XDG temporário, passou com **975 aprovados, 1 pulado e 0 falhas**.
+O teste de ordenação do componente DiffViewerFileTree já está marcado
+com `test.skip` no código, que não registra o motivo. Na rodada
+concorrente inicial, duas asserções temporizadas do painel de projetos
+falharam. O arquivo passou isoladamente e também na rodada final da
+suíte. Passaram 22 testes de coordenação, eventos de ferramenta e
+progresso no Core e cinco de ações HTTP e worker em OpenCode.
+O `bun typecheck` passou nos oito pacotes alterados pelo plano,
+`client`, `core`, `opencode`, `protocol`, `schema`, `server`,
+`sdk/js` e `tui`. Os logs locais usam o prefixo `/tmp/phase6-`.
+
+Pelo launcher nativo em HOME descartável, passaram as três probes de
+chat, reabertura com ferramenta e ferramenta travada. O chat preservou
+o modelo após reabrir e mostrou orientação para seleção inelegível. A
+fixture passou a procurar as partes da mensagem renderizadas em linhas
+distintas. A ferramenta travada assentou em 15,06 s com o limite de
+fixture de 15 s. O steer seguinte foi admitido enquanto a ferramenta
+rodava e promovido após o assentamento. O read com confirmação exibiu
+a permissão em 1,41 s e voltou a aparecer após reabrir. A candidata
+também extraiu as bibliotecas nativas x86-64 no diretório temporário da
+fixture e carregou as cópias empacotadas de `project-bootstrap` e
+`skill-creator` nos templates devolvidos por `GET /command`.
+Os resultados das probes estão nos diretórios
+`/tmp/positronic-native-tui-chat-n2d_kexs/`,
+`/tmp/positronic-native-tui-tool-vs0wsoly/` e
+`/tmp/positronic-native-tui-stall-219cjb1i/`.
+
+**Reprodução.** Rodar `python3 positronic/tests/tui-harmonization-baseline.py
+--phase6 --bun /caminho/do/bun-1.4.2`. Acrescentar `--release` com a
+raiz do pacote nativo para exercitar o binário compilado e
+`--previous-release` para ensaiar o retorno nos dados da fixture.
+Usar `--release … --worker` para iniciar a TUI compilada pelo comando
+padrão com RPC. As três probes nativas listadas na fase aceitam
+`--release` e usam o launcher em HOME descartável.
+
+| Achado | Evidência final | Limite |
+| --- | --- | --- |
+| 1. Interrupção | [Fase 1.1](#11-interrupção-e-undo--achado-1) e attach integrado. V2 recebeu a interrupção com identidade de operação, preservou a sessão concorrente e manteve undo e redo consistentes. Shell legado usou abort. | O ensaio usou turnos controlados. |
+| 2. Ferramenta V2 | [Fase 1.2](#12-ferramentas-v2-na-timeline--achado-2), attach integrado e probes nativas. Nome e progresso ficaram visíveis durante o turno e o resultado reapareceu após reabertura. | As ferramentas foram read e bash sobre recursos descartáveis. A permissão iniciada via RPC foi respondida pela TUI local; o listener opcional devolveu 404 ao attach. |
+| 3. SSE silencioso | [Fase 2.1](#21-stream-aberto-mas-silencioso--achado-3) e attach integrado. Watchdog de cerca de 45 s, backoff após 503 e reconexão após EOF. | O watchdog cobre SSE. O worker recebe eventos por RPC. |
+| 4. Janela antiga | [Fase 3.1](#31-página-antiga-posição-de-leitura-e-fim-real--achado-4) e attach integrado. Âncora preservada e volta à cauda real após paginação. | Históricos mistos sem carga de produção. |
+| 5. Shell e slash | [Fase 1.3](#13-shell-comandos-slash-e-placement--achado-5) e attach integrado. Shell e slash do servidor chegaram à Location correta. O slash local só mudou o agrupamento. | A falha preexistente do slash de servidor via worker segue aberta. Por attach, rejeição e resposta perdida foram injetadas na Fase 1. |
+| 6. Persistência | [Fase 4.1](#41-histórico-do-compositor-e-stash--achado-6) e volta pela release anterior. Stash entre processos, histórico, compactação e reabertura foram exercitados. | Concorrência em HOME descartável. |
+| 7. Resposta atrasada | [Fase 2.2](#22-reidratação-e-respostas-atrasadas--achado-7). Reidratação após falha transitória, resposta antiga retardada e detecção de exclusão. | As falhas de transporte foram injetadas. |
+| 8. Abas e cache | [Fase 3.2](#32-rascunho-abas-e-cache-de-sessões--achado-8) e attach integrado. Rascunho restaurado entre Locations, após expulsão da aba e com abas desativadas. | Retenção verificada no processo da TUI. |
+| 9. Seleção entre clientes | [Fase 4.2](#42-agente-modelo-e-variante--achado-9) e chat nativo. Agente, variante e modelo convergiram após mudar de Location. Modelo inelegível deu orientação sem chamada ao provedor. | Catálogo e credenciais de fixture. |
+| 10. Renderer, foco e entrada | [Fase 5](#fase-5--ensaio-do-renderer) e PTYs nativos. IME, extmarks, autocomplete, retorno de foco, resize e mouse foram exercitados. | A diferença de versão não explicou os sintomas ensaiados. A matriz de terminal gráfico foi Foot com Fcitx. |

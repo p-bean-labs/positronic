@@ -4,9 +4,9 @@
 Two phases in one disposable HOME with a fake LLM:
 
   1. A `bash` call that never returns inside the settlement ceiling. The next
-     prompt is typed while the tool holds the placement lock, so it stays out
-     of `session_input`. The ceiling closes the tool durably and the prompt is
-     admitted afterwards.
+     prompt is admitted as a steer while the tool is running. The ceiling
+     settles the tool durably and the pending input is promoted at the next
+     provider-turn boundary.
   2. A `read` of a path outside the session directory. The V2 permission
      screen appears and the operator confirms "Allow once"; the read
      concludes, the next prompt is admitted, and the reopened session shows
@@ -347,8 +347,8 @@ def main():
         after_permission_text = text_scenario("after-permission")
         after_granted_text = text_scenario("after-granted")
 
-        # Phase 1: a tool that never returns holds the drain, so the next
-        # prompt stays out of session_input until the ceiling closes it.
+        # The drain can admit a steer while the tool is running, then promotes
+        # it at the provider-turn boundary after the tool settles.
         with chat.Llm.lock:
             chat.Llm.next_scenario = tool_scenario(
                 "stall",
@@ -374,11 +374,14 @@ def main():
         os.write(master, b"\r")
         chat.read_pty(master, transcript, time.monotonic() + 1)
         drawn_while_stalled = PROMPT_AFTER_STALL in plain(transcript)
-        stalled_inputs = inputs_for(session_id)
-        check(
-            not any(text == PROMPT_AFTER_STALL for _, text in stalled_inputs),
-            "the prompt after the stalled tool was admitted before the tool closed",
-        )
+        after_stall = admitted_for(PROMPT_AFTER_STALL)
+        check(after_stall is not None, "the prompt after the stalled tool was never admitted")
+        with sqlite3.connect(database) as connection:
+            pending = connection.execute(
+                "select delivery, promoted_seq from session_input where id = ? and session_id = ?",
+                [after_stall["messageID"] if after_stall else None, session_id],
+            ).fetchone()
+        check(pending == ("steer", None), "the steer was not admitted and pending while the tool ran")
         failed = events.wait(
             lambda items: next((event for event in items if event["type"] == "session.next.tool.failed"), None),
             timeout=int(SETTLEMENT_MS) // 1000 + 30,
@@ -391,8 +394,6 @@ def main():
                 "the stalled tool did not fail with the settlement ceiling message",
             )
         check(elapsed < 30, f"the settlement ceiling took {elapsed}s instead of the fixture ceiling")
-        after_stall = admitted_for(PROMPT_AFTER_STALL)
-        check(after_stall is not None, "the prompt after the stalled tool was never admitted")
         stalled_inputs = inputs_for(session_id)
         check(
             any(text == PROMPT_AFTER_STALL and delivery == "steer" for delivery, text in stalled_inputs),
@@ -414,6 +415,13 @@ def main():
             chat.read_pty(master, transcript, time.monotonic() + 40, after_stall_text["text"]),
             "the turn after the stalled tool did not finish",
         )
+
+        with sqlite3.connect(database) as connection:
+            promoted = connection.execute(
+                "select promoted_seq from session_input where id = ?",
+                [after_stall["messageID"] if after_stall else None],
+            ).fetchone()
+        check(promoted is not None and promoted[0] is not None, "the steer did not promote after settlement")
 
         # Phase 2: the V2 permission appears on screen and the operator
         # answers it, so the read concludes instead of timing out.
@@ -532,6 +540,8 @@ def main():
             "permissionConfirmations": confirmations,
             "sseEventTimeline": sse_events[-40:],
             "promptDrawnWhileStalled": drawn_while_stalled,
+            "steerPendingBeforeSettlement": pending == ("steer", None),
+            "steerPromotedAfterSettlement": promoted is not None and promoted[0] is not None,
             "inputs": [f"{delivery}:{text}" for delivery, text in inputs_for(session_id)],
             "authorityLog": str(root / "authority.log"),
         }
