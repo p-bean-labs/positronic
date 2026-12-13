@@ -1,0 +1,691 @@
+#!/usr/bin/env python3
+"""Measure Plan 29 on the checkout via disposable loopback serve and attach."""
+
+import argparse
+from contextlib import ExitStack, contextmanager
+import fcntl
+import http.client
+import http.server
+import importlib.util
+import json
+import os
+from pathlib import Path
+import pty
+import re
+import shutil
+import signal
+import socket
+import sqlite3
+import struct
+import subprocess
+import sys
+import tempfile
+import termios
+import threading
+import time
+from unicodedata import east_asian_width
+from urllib.parse import urlencode, urlsplit
+
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("chat", Path(__file__).with_name("native-tui-chat-fixture.py"))
+chat = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(chat)
+ROOT = chat.ROOT
+APP = ROOT / "packages/opencode"
+MODEL = {"providerID": "alpha", "id": "alpha-model"}
+TERMINAL_CONTROL = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|[\]P_][^\a]*?(?:\a|\x1b\\)|[@-Z\\-_])|[\r\n\b]")
+
+
+class ToolLlm(chat.Llm):
+    def do_POST(self):
+        scenario = chat.Llm.next_scenario
+        if not scenario or scenario["kind"] != "tool":
+            try:
+                return super().do_POST()
+            except (BrokenPipeError, ConnectionResetError):
+                # Interrupting a held provider response closes its socket.
+                return
+        self.rfile.read(int(self.headers["Content-Length"]))
+        with chat.Llm.lock:
+            chat.Llm.next_scenario = scenario["following"]
+        arguments = json.dumps({"path": str(scenario["file"])})
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        for delta, finish in (
+            ({"role": "assistant"}, None),
+            ({"tool_calls": [{"index": 0, "id": "call_read_plan29", "type": "function",
+                              "function": {"name": "read", "arguments": ""}}]}, None),
+            ({"tool_calls": [{"index": 0, "function": {"arguments": arguments}}]}, None),
+            ({}, "tool-calls"),
+        ):
+            chunk = {"id": "chatcmpl-fixture", "object": "chat.completion.chunk", "choices": [{"delta": delta}]}
+            if finish:
+                chunk["choices"][0]["finish_reason"] = finish
+            self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+        self.wfile.write(b"data: [DONE]\n\n")
+        self.wfile.flush()
+
+
+def wait_for(predicate, label, seconds=15):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        result = predicate()
+        if result:
+            return result
+        time.sleep(.05)
+    raise AssertionError(label)
+
+
+@contextmanager
+def listen(handler):
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            yield server.server_port
+        finally:
+            server.shutdown()
+
+
+def rss_kib(pid):
+    return int(re.search(r"^VmRSS:\s+(\d+)", Path(f"/proc/{pid}/status").read_text(), re.M)[1])
+
+
+def viewport_markers(output):
+    """Read seeded labels from OpenTUI's absolute cursor writes in the 120×32 viewport."""
+    screen = [[" "] * 120 for _ in range(32)]
+    row = column = offset = 0
+    data = output.decode(errors="replace")
+    for control in TERMINAL_CONTROL.finditer(data):
+        for character in data[offset:control.start()]:
+            if 0 <= row < 32 and 0 <= column < 120 and character.isprintable():
+                screen[row][column] = character
+                column += 2 if east_asian_width(character) in ("F", "W") else 1
+        code = control[0]
+        if (position := re.fullmatch(r"\x1b\[(\d+);(\d+)H", code)):
+            row = int(position[1]) - 1
+            column = int(position[2]) - 1
+        elif code == "\x1b[H":
+            row = column = 0
+        elif code == "\x1b[2J":
+            screen = [[" "] * 120 for _ in range(32)]
+        elif code == "\r":
+            column = 0
+        elif code == "\n":
+            row += 1
+        offset = control.end()
+    return [{"row": row, "marker": marker} for row, line in enumerate(screen, 1)
+            for marker in re.findall(r"baseline-v[12]-\d{3}", "".join(line))]
+
+
+class Attach:
+    def __init__(self, command, port, project, environment, session, transcript):
+        self.output = bytearray()
+        self.master, slave = pty.openpty()
+        self.transcript = transcript
+        try:
+            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 120, 0, 0))
+            self.child = subprocess.Popen(
+                [*command, "attach", f"http://127.0.0.1:{port}", "--dir", str(project), "--session", session],
+                cwd=APP, env=environment, stdin=slave, stdout=slave, stderr=slave,
+            )
+        finally:
+            os.close(slave)
+        self.reader = threading.Thread(target=chat.read_pty, args=(self.master, self.output, float("inf")), daemon=True)
+        self.reader.start()
+
+    def close(self):
+        if self.child.poll() is None:
+            self.child.terminate()
+            try:
+                self.child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.child.kill()
+                self.child.wait(timeout=5)
+        self.reader.join(timeout=2)
+        os.close(self.master)
+        self.transcript.write_bytes(self.output)
+
+    def send(self, keys):
+        os.write(self.master, keys)
+
+    def visible(self, text, offset=0, seconds=3):
+        try:
+            return wait_for(lambda: text.encode() in self.output[offset:], f"{text} missing in PTY", seconds)
+        except AssertionError:
+            return False
+
+    def submit(self, text):
+        offset = len(self.output)
+        self.send(text.encode())
+        assert self.visible(text, offset), f"typed text missing in PTY: {text}"
+        self.send(b"\r")
+
+    def paste(self, text):
+        self.send(b"\x1b[200~" + text.encode() + b"\x1b[201~")
+
+
+class Proxy:
+    def __init__(self, authority):
+        self.authority = authority
+        self.calls = []
+        self.events = []
+        self.held = threading.Event()
+        self.stream = None
+        self.suppressed = 0
+        self.page = None
+        self.faults = {}
+
+    def disconnect(self):
+        assert self.stream is not None, "fixture did not establish SSE"
+        self.stream.shutdown(socket.SHUT_WR)
+
+    def handler(self):
+        proxy = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def forward(self):
+                path = urlsplit(self.path)
+                body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                record = {"method": self.command, "route": path.path, "query": path.query}
+                proxy.calls.append(record)
+                fault = proxy.faults.pop(path.path, None) if self.command == "POST" else None
+                if isinstance(fault, int):
+                    self.send_error(fault)
+                    record["status"] = fault
+                    return
+                connection = http.client.HTTPConnection("127.0.0.1", proxy.authority, timeout=30)
+                started = time.monotonic()
+                try:
+                    connection.request(self.command, self.path, body=body or None, headers={
+                        k: v for k, v in self.headers.items() if k.lower() not in ("host", "connection")
+                    })
+                    response = connection.getresponse()
+                    payload = None if path.path == "/global/event" else response.read()
+                    if payload is not None:
+                        record.update(bytes=len(payload), ms=round((time.monotonic() - started) * 1000, 1))
+                        if fault == "drop":
+                            record["status"] = "dropped-after-authority-response"
+                            record["authorityStatus"] = response.status
+                            return
+                        page = proxy.page
+                        if page and path.path == page["route"] and "cursor=" in path.query:
+                            page["captured"].set()
+                            page["release"].wait(25)
+                    record["status"] = response.status
+                    self.send_response(response.status)
+                    for key, value in response.getheaders():
+                        if key.lower() not in ("transfer-encoding", "content-length", "connection", "server", "date"):
+                            self.send_header(key, value)
+                    self.send_header("Connection", "close")
+                    if payload is not None:
+                        self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    if payload is not None:
+                        self.wfile.write(payload)
+                        return
+                    proxy.stream = self.connection
+                    while line := response.readline():
+                        if proxy.held.is_set():
+                            if line.startswith(b"data:"):
+                                proxy.suppressed += 1
+                            continue
+                        if line.startswith(b"data:"):
+                            event = json.loads(line[5:])
+                            event_payload = event.get("payload", {})
+                            properties = event_payload.get("properties", {})
+                            proxy.events.append({
+                                "type": event_payload.get("type"),
+                                "eventID": event_payload.get("id"),
+                                "location": event.get("directory"),
+                                **{k: properties[k] for k in
+                                   ("sessionID", "messageID", "assistantMessageID", "callID") if k in properties},
+                            })
+                        self.wfile.write(line)
+                        self.wfile.flush()
+                except (OSError, http.client.HTTPException) as error:
+                    record["error"] = type(error).__name__
+                finally:
+                    connection.close()
+
+            do_GET = do_POST = do_PATCH = do_PUT = do_DELETE = forward
+
+        return Handler
+
+
+def seed_history(database, session, sources):
+    """Seed projected user messages only, after creating the session through HTTP."""
+    now = int(time.time() * 1000) - 1000
+    with sqlite3.connect(database, timeout=10) as connection:
+        for index in range(128):
+            source = sources[index % len(sources)]
+            timestamp = now + index
+            message = f"msg_{session}_{index:03}"
+            label = f"baseline-{source}-{index:03}"
+            if source == "v2":
+                connection.execute(
+                    "insert into session_message (id,session_id,type,seq,time_created,time_updated,data)"
+                    " values (?,?,'user',?,?,?,?)",
+                    # Real events start at positive sequence numbers and must land at the tail.
+                    (message, session, index - 128, timestamp, timestamp,
+                     json.dumps({"time": {"created": timestamp}, "text": label})),
+                )
+                continue
+            connection.execute(
+                "insert into message (id,session_id,time_created,time_updated,data) values (?,?,?,?,?)",
+                (message, session, timestamp, timestamp, json.dumps({
+                    "role": "user", "time": {"created": timestamp}, "agent": "build",
+                    "model": {"providerID": "alpha", "modelID": "alpha-model"},
+                })),
+            )
+            connection.execute(
+                "insert into part (id,message_id,session_id,time_created,time_updated,data) values (?,?,?,?,?,?)",
+                (f"prt_{session}_{index:03}", message, session, timestamp, timestamp,
+                 json.dumps({"type": "text", "text": label})),
+            )
+
+
+def run(bun, root):
+    project, other = root / "project", root / "other"
+    database = root / "fixture.db"
+    state = root / "state"
+    config = root / "config" / "opencode"
+    for directory in (project, other, config, state, root / "tmp", root / "home"):
+        directory.mkdir(parents=True)
+    for directory in (project, other):
+        subprocess.run(["git", "init", "-q", str(directory)], check=True)
+    env = {k: os.environ[k] for k in ("PATH", "LANG") if k in os.environ}
+    env.update(HOME=str(root), XDG_DATA_HOME=str(root / "data"), XDG_CACHE_HOME=str(root / "cache"),
+               XDG_CONFIG_HOME=str(config.parent), XDG_STATE_HOME=str(state), TMPDIR=str(root / "tmp"),
+               POSITRONIC_HOME=str(root / "home"), POSITRONIC_PROJECTS=str(root), EXPERIMENTAL_POSITRONIC="true",
+               OPENCODE_DB=str(database), OPENCODE_DISABLE_MODELS_FETCH="true", OPENCODE_DISABLE_AUTOUPDATE="true",
+               OPENCODE_DISABLE_DEFAULT_PLUGINS="true", npm_config_offline="true",
+               OPENCODE_SERVER_PASSWORD=os.urandom(24).hex(), FIXTURE_ALPHA_KEY="test-alpha-key",
+               FIXTURE_BETA_KEY="test-beta-key", TERM="xterm-256color")
+    command = [bun, "run", "src/index.ts"]
+    auth = chat.auth_headers(env["OPENCODE_SERVER_PASSWORD"])
+    result = {}
+    evidence = root / "result.json"
+
+    def record(label, data):
+        result[label] = data
+        evidence.write_text(json.dumps(result, indent=2) + "\n")
+        print(label, json.dumps(data, ensure_ascii=False), flush=True)
+
+    with ExitStack() as stack:
+        llm = stack.enter_context(listen(ToolLlm))
+        (config / "opencode.json").write_text(json.dumps({
+            "formatter": False, "lsp": False, "model": "alpha/alpha-model",
+            "provider": {
+                "alpha": chat.model_config("Alpha", "alpha-model", f"http://127.0.0.1:{llm}/alpha/v1"),
+                "beta": chat.model_config("Beta", "beta-model", f"http://127.0.0.1:{llm}/beta/v1"),
+            },
+            "command": {"baseline": {"template": "baseline command"}},
+        }))
+        (config / "tui.json").write_text(json.dumps({
+            "keybinds": {"prompt_stash": "ctrl+o", "prompt_stash_pop": "ctrl+e", "messages_last": "ctrl+q"},
+        }))
+        port = chat.free_port()
+        log = stack.enter_context((root / "authority.log").open("w"))
+        authority = subprocess.Popen(
+            [*command, "serve", "--hostname", "127.0.0.1", "--port", str(port)],
+            cwd=APP, env=env, stdout=log, stderr=subprocess.STDOUT,
+        )
+
+        def stop_authority():
+            if authority.poll() is None:
+                authority.terminate()
+                try:
+                    authority.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    authority.kill()
+                    authority.wait(timeout=5)
+
+        stack.callback(stop_authority)
+        proxy = Proxy(port)
+        proxy_port = stack.enter_context(listen(proxy.handler()))
+        peer = Proxy(port)
+        peer_port = stack.enter_context(listen(peer.handler()))
+        proxies = {"attach1": proxy, "attach2": peer}
+        stack.callback(lambda: (root / "traffic.json").write_text(json.dumps({
+            name: {"http": item.calls, "sse": item.events} for name, item in proxies.items()
+        }, indent=2) + "\n"))
+
+        def request(path, payload=None, directory=project, expected=200):
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
+            started = time.monotonic()
+            try:
+                connection.request("GET" if payload is None else "POST", path,
+                                   json.dumps(payload) if payload is not None else None,
+                                   {**auth, "x-opencode-directory": str(directory), "Content-Type": "application/json"})
+                response = connection.getresponse()
+                data = response.read()
+                assert response.status == expected, (path, response.status, data[:800])
+                return (json.loads(data) if data else None, response.getheader("x-next-cursor"),
+                        len(data), round((time.monotonic() - started) * 1000, 1))
+            finally:
+                connection.close()
+
+        def healthy():
+            if authority.poll() is not None:
+                raise AssertionError(f"authority exited {authority.returncode}; see authority.log")
+            try:
+                return request("/global/health")[0]
+            except OSError:
+                return None
+
+        record("authority", wait_for(healthy, "authority failed startup", 45))
+        sessions = {}
+        for label, sources in (("legacy", ("v1",)), ("v2", ("v2",)), ("mixed", ("v1", "v2"))):
+            session = request("/api/session", {"location": {"directory": str(project)}, "model": MODEL})[0]["data"]["id"]
+            sessions[label] = session
+            seed_history(database, session, sources)
+            reads = {}
+            for source, route, cursor_key in (
+                ("v1", f"/session/{session}/message", "before"),
+                ("v2", f"/api/session/{session}/message", "cursor"),
+            ):
+                cursor = None
+                ids = []
+                pages = []
+                for _ in range(4):
+                    params = {"limit": 15}
+                    if cursor:
+                        params[cursor_key] = cursor
+                    payload, cursor, count, elapsed = request(route + "?" + urlencode(params))
+                    page = payload if source == "v1" else payload["data"]
+                    if source == "v2":
+                        cursor = payload["cursor"].get("next")
+                    page_ids = [row["info"]["id"] if source == "v1" else row["id"] for row in page]
+                    ids.extend(reversed(page_ids) if source == "v1" else page_ids)
+                    pages.append({"rows": len(page), "first": next(iter(page_ids), None),
+                                  "last": page_ids[-1] if page_ids else None, "bytes": count,
+                                  "ms": elapsed, "nextCursor": bool(cursor)})
+                    if not cursor:
+                        break
+                expected_ids = [f"msg_{session}_{index:03}" for index in range(127, -1, -1)
+                                if sources[index % len(sources)] == source][:60]
+                assert ids == expected_ids, (label, source, ids)
+                reads[source] = pages
+            record(f"history-{label}", {"session": session, "http": 200, "pages": reads})
+
+        def attach(proxy_port, session, name, shared=False):
+            client_env = env.copy()
+            if not shared:
+                client_env["XDG_STATE_HOME"] = str(root / ("state-" + name))
+            client = Attach(command, proxy_port, project, client_env, session, root / (name + ".ansi"))
+            stack.callback(client.close)
+            assert client.visible("Alpha", seconds=45), f"{name}: fixture model did not render"
+            return client
+
+        session = request("/api/session", {"location": {"directory": str(project)}, "model": MODEL})[0]["data"]["id"]
+        session_api = f"/api/session/{session}"
+        legacy_api = f"/session/{session}"
+        found = request(session_api, directory=other)[0]["data"]
+        assert found["location"]["directory"] == str(project)
+        catalog, _, _, _ = request("/api/model?" + urlencode({"location[directory]": str(project)}))
+        assert {"alpha", "beta"} <= {item["providerID"] for item in catalog["data"]}
+        left = attach(proxy_port, session, "left", shared=True)
+        left.send(b"baseline-stash-original")
+        assert left.visible("baseline-stash-original")
+        left.send(b"\x0f")
+        stash_path = state / "opencode/prompt-stash.jsonl"
+
+        def stashed():
+            return [json.loads(line)["input"] for line in stash_path.read_text().splitlines()] if stash_path.exists() else []
+
+        wait_for(lambda: stashed() == ["baseline-stash-original"], "initial stash did not persist")
+        right = attach(peer_port, session, "right", shared=True)
+        wait_for(lambda: any(c["route"] == legacy_api + "/message" and c.get("status") == 200 for c in peer.calls),
+                 "second TUI did not load session")
+        left.send(b"baseline-stash-appended")
+        assert left.visible("baseline-stash-appended")
+        left.send(b"\x0f")
+        wait_for(lambda: stashed() == ["baseline-stash-original", "baseline-stash-appended"],
+                 "second stash did not append")
+        right.send(b"\x05")
+        restored_stash = right.visible("baseline-stash-original", seconds=5)
+        time.sleep(.3)
+        record("shared-stash", {"restoredOriginalInSecondClient": restored_stash,
+                                "diskAfterSecondClientPop": stashed()})
+        right.send(b"\x03")
+        assert right.child.poll() is None, "clear command unexpectedly closed observer"
+        wait_for(lambda: any(e["type"] == "server.connected" for e in proxy.events), "initial SSE handshake")
+        record("scope", {"session": session, "location": found["location"],
+                         "fromOtherDirectory": 200, "processRssKiB": {
+                             "authority": rss_kib(authority.pid), "attach1": rss_kib(left.child.pid),
+                             "attach2": rss_kib(right.child.pid),
+                         }})
+
+        scenario = chat.stream_scenario("alpha-turn", "alpha")
+        stack.callback(scenario["gate"].set)
+        chat.Llm.next_scenario = scenario
+        left.submit("baseline-v2-interrupt")
+        assert left.visible(chat.MARK["alpha-turn"][0], seconds=20), "V2 streamed chunk missing"
+        active = wait_for(lambda: request("/api/session/active")[0]["data"].get(session), "V2 ownership missing")
+        left.send(b"\x1b")
+        time.sleep(.35)
+        left.send(b"\x1b")
+        abort = wait_for(lambda: next((c for c in proxy.calls if c["route"] == legacy_api + "/abort"
+                                      and "status" in c), None), "two Esc did not call abort")
+        still_active = session in request("/api/session/active")[0]["data"]
+        request(session_api + "/interrupt", {}, expected=204)
+        wait_for(lambda: session not in request("/api/session/active")[0]["data"], "V2 interrupt did not release owner")
+        scenario["gate"].set()
+        messages = request(session_api + "/message")[0]["data"]
+        admitted = next((e for e in proxy.events if e["type"] == "session.next.prompt.admitted"
+                         and e.get("sessionID") == session), None)
+        record("interrupt-v2", {"session": session, "admission": next(
+            (c for c in proxy.calls if c["route"] == session_api + "/prompt"), None),
+            "activeOwner": active, "esc": abort, "activeAfterEsc": still_active, "v2Interrupt": 204,
+            "messageIDs": [message["id"] for message in messages], "admittedEvent": admitted,
+            "eventOrder": [e["type"] for e in proxy.events if e.get("sessionID") == session]})
+
+        offset = len(proxy.calls)
+        left.send(b"!")
+        left.submit("sleep 15; printf baseline-legacy-completed")
+        shell_route = legacy_api + "/shell"
+        wait_for(lambda: any(c["route"] == shell_route for c in proxy.calls[offset:]), "legacy shell not dispatched")
+        legacy_busy = wait_for(lambda: request("/session/status")[0].get(session), "legacy ownership missing")
+        assert legacy_busy["type"] == "busy"
+        assert session not in request("/api/session/active")[0]["data"]
+        left.send(b"\x1b")
+        time.sleep(.35)
+        left.send(b"\x1b")
+        legacy_abort = wait_for(lambda: next((c for c in proxy.calls[offset:] if c["route"] == legacy_api + "/abort"
+                                             and "status" in c), None), "legacy Esc did not call abort")
+        wait_for(lambda: request("/session/status")[0].get(session, {}).get("type", "idle") == "idle",
+                 "legacy executor stayed busy after abort")
+        legacy_messages = request(legacy_api + "/message")[0]
+        record("interrupt-legacy", {"session": session, "legacyOwner": legacy_busy, "activeV2": False,
+                                    "esc": legacy_abort, "messageIDs": [row["info"]["id"] for row in legacy_messages]})
+
+        durable = chat.Events(database)
+        stack.callback(durable.stop.set)
+        note = root / "plan29-external-note.txt"
+        note.write_text("baseline-tool-content")
+        following = chat.stream_scenario("beta-restore-turn", "alpha")
+        following["gate"].set()
+        chat.Llm.next_scenario = {"kind": "tool", "file": note, "following": following}
+        left_start, right_start = len(left.output), len(right.output)
+        left.submit("baseline-v2-tool")
+        call = wait_for(lambda: next(iter(durable.of_type("session.next.tool.called", session)), None),
+                        "tool call not durably projected", 20)["properties"]
+        tool_started = time.monotonic()
+        assert right.visible("Permission required", right_start, seconds=12), "peer permission screen missing"
+        active_messages = request(session_api + "/message")[0]["data"]
+        active_parts = [part.get("state", {}).get("status") for message in active_messages
+                        for part in message.get("content", []) if part["type"] == "tool"]
+        before = left.visible(note.name, left_start, seconds=.5)
+        for _ in range(3):
+            right.send(b"\r")
+            if durable.wait(lambda _: durable.of_type("session.next.tool.success", session), timeout=4):
+                break
+        else:
+            raise AssertionError("permission reply from peer did not settle the tool")
+        elapsed = round(time.monotonic() - tool_started, 2)
+        wait_for(lambda: session not in request("/api/session/active")[0]["data"], "tool turn did not settle")
+        reopened = attach(peer_port, session, "reopened")
+        record("tool-v2", {"session": session, "call": {k: call.get(k) for k in
+                             ("assistantMessageID", "callID", "tool")}, "secondsCalledToSuccess": elapsed,
+                             "httpToolStatesWhileActive": active_parts, "noteVisibleBeforeSettlement": before,
+                             "noteVisibleInOriginalAttach": left.visible(note.name, left_start),
+                             "noteVisibleAfterReopen": reopened.visible(note.name),
+                             "delivered": [event["type"] for event in proxy.events if
+                                           event["type"] and ".tool." in event["type"] and
+                                           event.get("sessionID") == session]})
+
+        offsets = len(left.output), len(right.output)
+        request(session_api + "/model", {"model": {"providerID": "beta", "id": "beta-model"}}, expected=204)
+        model_labels = [client.visible("Beta", offset) for client, offset in zip((left, right), offsets)]
+        beta = chat.stream_scenario("beta-turn", "beta")
+        beta["gate"].set()
+        before_provider = len(chat.Llm.calls)
+        chat.Llm.next_scenario = beta
+        right.submit("baseline-second-client-model")
+        wait_for(lambda: len(chat.Llm.calls) > before_provider, "model selection did not reach provider")
+        provider = chat.Llm.calls[before_provider]
+        assert right.visible(chat.MARK["beta-turn"][1], seconds=20), "model selection turn did not finish"
+        record("model-selection", {"session": session, "renderedBeta": model_labels,
+                                   "stored": request(session_api)[0]["data"]["model"],
+                                   "providerPath": provider["path"], "providerModel": provider["body"]["model"]})
+
+        proxy.held.set()
+        silence_start = time.monotonic()
+        connections = sum(c["route"] == "/global/event" for c in proxy.calls)
+        request(session_api + "/model", {"model": MODEL}, expected=204)
+
+        for status, suffix, line in ((409, "shell", "!printf baseline-shell-error"),
+                                     (500, "command", "/baseline baseline-argument"),
+                                     ("drop", "shell", "!printf baseline-shell-drop")):
+            route = legacy_api + "/" + suffix
+            offset = len(peer.calls)
+            peer.faults[route] = status
+            if suffix == "shell":
+                right.send(b"!")
+                right.submit(line[1:])
+            else:
+                right.submit(line)
+            observation = wait_for(lambda: next((c for c in peer.calls[offset:] if c["route"] == route
+                                                and "status" in c), None), f"missing {suffix} with {status}")
+            time.sleep(.4)
+            followup = len(right.output)
+            right.send(b"\x1b[A")
+            recalled = right.visible(line.removeprefix("!"), followup, seconds=1)
+            if recalled:
+                right.send(b"\x03")
+                if suffix == "shell":
+                    right.send(b"\x1b")
+                    time.sleep(.15)
+            record(f"send-{status}", {"call": observation, "routedRequests": sum(
+                c["route"] == route for c in peer.calls[offset:]), "session": session,
+                "recallFromHistory": recalled})
+
+        mixed = attach(peer_port, sessions["mixed"], "mixed")
+        assert mixed.visible("baseline-v2-127"), "true tail marker missing from initial viewport"
+        pages = []
+        for page in range(3):
+            offset = len(peer.calls)
+            mixed.send(b"\x07")
+            wait_for(lambda: any("cursor=" in c["query"] and "ms" in c for c in peer.calls[offset:]),
+                     f"previous page {page + 1} not served")
+            time.sleep(.25)
+            pages.append({"viewport": viewport_markers(bytes(mixed.output)),
+                          "requests": [c for c in peer.calls[offset:] if "message" in c["route"]]})
+        offset = len(peer.calls)
+        mixed.send(b"\x11")
+        time.sleep(.4)
+        record("pagination-pty", {"session": sessions["mixed"], "steps": 3,
+                                 "pages": pages,
+                                 "afterLast": viewport_markers(bytes(mixed.output)),
+                                 "historyRequestsAfterLast": [c for c in peer.calls[offset:] if "/message" in c["route"]]})
+
+        offset = len(reopened.output)
+        reopened.paste("baseline-colagem\n界 baseline-linha")
+        pasted = [reopened.visible(marker, offset) for marker in ("baseline-colagem", "界", "baseline-linha")]
+        offset = len(reopened.output)
+        started = time.monotonic()
+        fcntl.ioctl(reopened.master, termios.TIOCSWINSZ, struct.pack("HHHH", 28, 90, 0, 0))
+        reopened.child.send_signal(signal.SIGWINCH)
+        try:
+            wait_for(lambda: len(reopened.output) > offset and b"\x1b[28;" in reopened.output[offset:],
+                     "no row 28 emitted after resize", 3)
+            resize_ms = round((time.monotonic() - started) * 1000, 1)
+        except AssertionError:
+            resize_ms = None
+        record("renderer-pty", {"pasteMarkers": pasted, "resizeRow28Ms": resize_ms, "dimensions": [[120, 32], [90, 28]]})
+
+        minimum = silence_start + 47
+        while time.monotonic() < minimum:
+            time.sleep(.1)
+        during = sum(c["route"] == "/global/event" for c in proxy.calls)
+        cut_at = time.monotonic()
+        connected = sum(e["type"] == "server.connected" for e in proxy.events)
+        proxy.held.clear()
+        proxy.disconnect()
+        wait_for(lambda: sum(e["type"] == "server.connected" for e in proxy.events) > connected,
+                 "no new SSE handshake after explicit EOF", 20)
+        record("silent-sse", {"secondsUntilEof": round(cut_at - silence_start, 2),
+                             "newHandshakeMs": round((time.monotonic() - cut_at) * 1000, 1),
+                             "connectionsBefore": connections, "connectionsWhileSilent": during,
+                             "connectionsAfterEof": sum(c["route"] == "/global/event" for c in proxy.calls),
+                             "suppressedEventFrames": proxy.suppressed})
+
+        race_proxy = Proxy(port)
+        proxies["delayed-page"] = race_proxy
+        race_port = stack.enter_context(listen(race_proxy.handler()))
+        race_session = sessions["mixed"]
+        race_route = f"/api/session/{race_session}/message"
+        racer = attach(race_port, race_session, "delayed-page")
+        assert racer.visible("baseline-v2-127"), "delayed-page initial window did not render"
+        page = {"route": race_route, "captured": threading.Event(), "release": threading.Event()}
+        race_proxy.page = page
+        stack.callback(page["release"].set)
+        racer.send(b"\x07")
+        assert page["captured"].wait(12), "previous page was not captured before response"
+        race_turn = chat.stream_scenario("alpha-turn", "alpha")
+        race_turn["gate"].set()
+        chat.Llm.next_scenario = race_turn
+        admitted_id = "msg_plan29_delayed_page"
+        request(f"/api/session/{race_session}/prompt",
+                {"id": admitted_id, "prompt": {"text": "baseline-delayed-page-turn"}, "resume": True}, directory=other)
+        final = chat.MARK["alpha-turn"][1]
+        assert racer.visible(final, seconds=20), "live state did not reach attach while previous page was held"
+        wait_for(lambda: race_session not in request("/api/session/active")[0]["data"], "race turn did not settle")
+        offset = len(race_proxy.calls)
+        cut_at = time.monotonic()
+        race_proxy.disconnect()
+        wait_for(lambda: any(c["route"] == race_route and "cursor=" not in c["query"] and c.get("status") == 200
+                             for c in race_proxy.calls[offset:]), "reconnect did not rehydrate the newest page", 20)
+        restored_ms = round((time.monotonic() - cut_at) * 1000, 1)
+        time.sleep(.3)
+        viewport_before_release = viewport_markers(bytes(racer.output))
+        page["release"].set()
+        time.sleep(.5)
+        viewport_after_release = viewport_markers(bytes(racer.output))
+        server_tail = request(race_route + "?limit=15")[0]["data"]
+        assert any(row["id"] == admitted_id for row in server_tail), "race message missing from server tail"
+        record("delayed-page", {"session": race_session, "message": admitted_id, "pageCaptured": True,
+                                "liveResultBeforeReconnect": True, "rehydratedAfterEofMs": restored_ms,
+                                "viewportBeforeRelease": viewport_before_release,
+                                "viewportAfterRelease": viewport_after_release,
+                                "serverStillHasAdmittedMessage": True})
+        for name, client in (("attach1", left), ("attach2", right), ("mixed", mixed)):
+            record(name, {"rssKiB": rss_kib(client.child.pid), "ptyBytes": len(client.output)})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bun", default=shutil.which("bun"))
+    args = parser.parse_args()
+    assert args.bun and subprocess.check_output([args.bun, "--version"], text=True).strip() == "1.4.2"
+    root = Path(tempfile.mkdtemp(prefix="positronic-plan29-"))
+    print(f"Fixture evidence: {root}", flush=True)
+    run(str(Path(args.bun).resolve()), root)
+
+
+if __name__ == "__main__":
+    main()
