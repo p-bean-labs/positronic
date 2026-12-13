@@ -1176,7 +1176,7 @@ index 099fa9d83eb71edda0af9907a783233216affdab..e809eda7a2d68d5226485e99f4daae3d
          onSelect: () => {
            const newText = "/" + serverCommand.name + " "
 diff --git c/packages/tui/src/component/prompt/index.tsx i/packages/tui/src/component/prompt/index.tsx
-index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..5a81ef50e426a460351903ee6049942d1735067b 100644
+index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d259ce3e7 100644
 --- c/packages/tui/src/component/prompt/index.tsx
 +++ i/packages/tui/src/component/prompt/index.tsx
 @@ -24,16 +24,21 @@ import { useSDK } from "../../context/sdk"
@@ -1597,7 +1597,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..5a81ef50e426a460351903ee6049942d
      setStore("extmarkToPartIndex", new Map())
  
      parts.forEach((part, partIndex) => {
-@@ -701,36 +670,58 @@ export function Prompt(props: PromptProps) {
+@@ -701,36 +670,64 @@ export function Prompt(props: PromptProps) {
  
    function syncExtmarksWithPromptParts() {
      const allExtmarks = input.extmarks.getAllForTypeId(promptPartTypeId)
@@ -1645,6 +1645,12 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..5a81ef50e426a460351903ee6049942d
 +  async function stashAction(action: "save" | (() => Promise<StashEntry | undefined>)) {
 +    if (stashBusy()) return false
 +    const target = input
++    if (!target || target.isDestroyed) return false
++    // The shortcut can run before the renderer delivers onContentChange.
++    if (action === "save" && target.plainText !== store.prompt.input) {
++      setStore("prompt", "input", target.plainText)
++      syncExtmarksWithPromptParts()
++    }
 +    const sessionID = props.sessionID
 +    const prompt = structuredClone(unwrap(store.prompt))
 +    const current = () => !target.isDestroyed && target === input && props.sessionID === sessionID &&
@@ -1685,7 +1691,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..5a81ef50e426a460351903ee6049942d
    }
  
    const stashCommands = createMemo(() =>
-@@ -739,53 +730,26 @@ export function Prompt(props: PromptProps) {
+@@ -739,53 +736,26 @@ export function Prompt(props: PromptProps) {
          title: "Stash prompt",
          name: "prompt.stash",
          category: "Prompt",
@@ -1747,7 +1753,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..5a81ef50e426a460351903ee6049942d
        },
      ].map((entry) => ({
        namespace: "palette",
-@@ -843,7 +807,7 @@ export function Prompt(props: PromptProps) {
+@@ -843,7 +813,7 @@ export function Prompt(props: PromptProps) {
    useBindings(() => {
      return {
        target: inputTarget,
@@ -1756,7 +1762,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..5a81ef50e426a460351903ee6049942d
        bindings: [{ key: "escape", desc: "Exit shell mode", group: "Prompt", cmd: () => setStore("mode", "normal") }],
      }
    })
-@@ -877,13 +841,16 @@ export function Prompt(props: PromptProps) {
+@@ -877,13 +847,16 @@ export function Prompt(props: PromptProps) {
                return false
              }
  
@@ -1779,7 +1785,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..5a81ef50e426a460351903ee6049942d
            },
          },
        ],
-@@ -913,13 +880,16 @@ export function Prompt(props: PromptProps) {
+@@ -913,13 +886,16 @@ export function Prompt(props: PromptProps) {
                return false
              }
  
@@ -1802,7 +1808,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..5a81ef50e426a460351903ee6049942d
            },
          },
        ],
-@@ -958,19 +928,138 @@ export function Prompt(props: PromptProps) {
+@@ -958,19 +934,138 @@ export function Prompt(props: PromptProps) {
      if (workspace.creating() || move.creating()) return false
      if (auto()?.visible) return false
      if (!store.prompt.input) return false
@@ -1944,7 +1950,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..5a81ef50e426a460351903ee6049942d
      const workspaceSession = props.sessionID ? sync.session.get(props.sessionID) : undefined
      const workspaceID = workspaceSession?.workspaceID
      const workspaceStatus = workspaceID ? (project.workspace.status(workspaceID) ?? "error") : undefined
-@@ -987,162 +1076,265 @@ export function Prompt(props: PromptProps) {
+@@ -987,162 +1082,265 @@ export function Prompt(props: PromptProps) {
      }
  
      const variant = local.model.variant.current()
@@ -2336,7 +2342,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..5a81ef50e426a460351903ee6049942d
      return true
    }
  
-@@ -1164,17 +1356,7 @@ export function Prompt(props: PromptProps) {
+@@ -1164,17 +1362,7 @@ export function Prompt(props: PromptProps) {
      setStore(
        produce((draft) => {
          const partIndex = draft.prompt.parts.length
@@ -2355,7 +2361,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..5a81ef50e426a460351903ee6049942d
          draft.extmarkToPartIndex.set(extmarkId, partIndex)
        }),
      )
-@@ -1216,7 +1398,6 @@ export function Prompt(props: PromptProps) {
+@@ -1216,7 +1404,6 @@ export function Prompt(props: PromptProps) {
  
      setTimeout(() => {
        if (!input || input.isDestroyed) return
@@ -2363,7 +2369,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..5a81ef50e426a460351903ee6049942d
        renderer.requestRender()
      }, 0)
    }
-@@ -1270,6 +1451,9 @@ export function Prompt(props: PromptProps) {
+@@ -1270,6 +1457,9 @@ export function Prompt(props: PromptProps) {
    }
  
    function clearPrompt() {
@@ -2373,7 +2379,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..5a81ef50e426a460351903ee6049942d
      if (store.prompt.input.trim().length >= DRAFT_RETENTION_MIN_CHARS || store.prompt.parts.length > 0) {
        history.append({
          ...store.prompt,
-@@ -1421,7 +1605,11 @@ export function Prompt(props: PromptProps) {
+@@ -1421,7 +1611,11 @@ export function Prompt(props: PromptProps) {
                ref={(r: TextareaRenderable) => {
                  input = r
                  Object.assign(r, {
@@ -2386,7 +2392,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..5a81ef50e426a460351903ee6049942d
                  })
                  setInputTarget(r)
                  if (promptPartTypeId === 0) {
-@@ -1512,7 +1700,7 @@ export function Prompt(props: PromptProps) {
+@@ -1512,7 +1706,7 @@ export function Prompt(props: PromptProps) {
          </box>
          <box width="100%" flexDirection="row" justifyContent="space-between">
            <Switch>
@@ -2395,7 +2401,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..5a81ef50e426a460351903ee6049942d
                <box
                  flexDirection="row"
                  gap={1}
-@@ -1584,10 +1772,10 @@ export function Prompt(props: PromptProps) {
+@@ -1584,10 +1778,10 @@ export function Prompt(props: PromptProps) {
                      })()}
                    </box>
                  </box>
@@ -2409,7 +2415,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..5a81ef50e426a460351903ee6049942d
                    </span>
                  </text>
                </box>
-@@ -1714,3 +1902,11 @@ export function Prompt(props: PromptProps) {
+@@ -1714,3 +1908,11 @@ export function Prompt(props: PromptProps) {
      </>
    )
  }

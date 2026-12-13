@@ -1,6 +1,6 @@
 # Plano 29 — Harmonização da TUI do Positronic com o OpenCode
 
-**Fases 0 a 4 concluídas em 2026-12-13.** Corrigir divergências da TUI principal que afetam a execução de sessões, a atualidade da interface e a preservação do trabalho digitado. Usar o comportamento do OpenCode como referência para cada correção que se aplique aos contratos do Positronic. O diagnóstico de origem é a [comparação de 13 de dezembro](../reports/POSITRONIC_OPENCODE_TUI_COMPARISON_2026-12-13.md#achados).
+**Fases 0 a 5 concluídas em 2026-12-13.** Corrigir divergências da TUI principal que afetam a execução de sessões, a atualidade da interface e a preservação do trabalho digitado. Usar o comportamento do OpenCode como referência para cada correção que se aplique aos contratos do Positronic. O diagnóstico de origem é a [comparação de 13 de dezembro](../reports/POSITRONIC_OPENCODE_TUI_COMPARISON_2026-12-13.md#achados).
 
 ## Escopo e dependências
 
@@ -106,9 +106,9 @@ Executar as fases em ordem. Na Fase 0, registrar cada sintoma como observado, re
 ## Fase 5 — Renderer, foco e entrada
 
 - [x] Qualificar a implementação corrigida na versão base OpenTUI `0.9.9`. Usar os mesmos dados, servidor, largura, sequência de teclas e entrada de mouse no ensaio com `0.9.13`, mantendo Bun `1.4.2`. Registrar ajustes indispensáveis em Solid/peers e testá-los isoladamente quando possível. Verificar pin, lockfile, patch de Solid, peers de plugins, spinner e resolução dos módulos nativos conforme o Plano 20. Se a candidata exigir outro Bun, registrar a incompatibilidade e encerrar o ensaio dessa combinação.
-- [ ] Comparar colagem multiline, IME, caracteres largos, extmarks, autocomplete, seleção/cópia, foco em diálogo, atalho remapeado, mouse e roda, streaming Markdown e resize no meio do histórico. Medir tempo de renderização e linhas montadas com terminal estreito e largo. Para IME e protocolo de teclado, combinar PTY reproduzível com terminal real quando a sequência de input depender do emulador.
-- [ ] Exercitar entrada, saída e retorno de foco para os plugins afetados. Conferir slots e renderização de Markdown no Journal e no Agent Harness e layout das rotas de projetos e MCP conforme o delta. Tratar separadamente defeitos que reproduzem com as duas versões e problemas que aparecem apenas sob um renderer.
-- [ ] Promover a versão candidata quando o benefício estiver ligado a um cenário reproduzido, com resolução e artefato nativo verificados e sem novas regressões nos casos afetados. Caso a correção caiba no código da TUI, incorporar esse delta por si. [Plano 20](20-POSITRONIC_OPENTUI_UPGRADE_PLAN.md) · [Streaming](../../../packages/tui/test/component/streaming-part.test.tsx) · [Keymap](../../../packages/tui/test/keymap.test.tsx) · [OpenCode #66127](https://github.com/anomalyco/opencode/pull/66127)
+- [x] Comparar colagem multiline, IME, caracteres largos, extmarks, autocomplete, seleção/cópia, foco em diálogo, atalho remapeado, mouse e roda, streaming Markdown e resize no meio do histórico. Medir tempo de renderização e linhas montadas com terminal estreito e largo. Para IME e protocolo de teclado, combinar PTY reproduzível com terminal real quando a sequência de input depender do emulador.
+- [x] Exercitar entrada, saída e retorno de foco para os plugins afetados. Conferir slots e renderização de Markdown no Journal e no Agent Harness e layout das rotas de projetos e MCP conforme o delta. Tratar separadamente defeitos que reproduzem com as duas versões e problemas que aparecem apenas sob um renderer.
+- [x] Promover a versão candidata quando o benefício estiver ligado a um cenário reproduzido, com resolução e artefato nativo verificados e sem novas regressões nos casos afetados. Caso a correção caiba no código da TUI, incorporar esse delta por si. [Plano 20](20-POSITRONIC_OPENTUI_UPGRADE_PLAN.md) · [Streaming](../../../packages/tui/test/component/streaming-part.test.tsx) · [Keymap](../../../packages/tui/test/keymap.test.tsx) · [OpenCode #66127](https://github.com/anomalyco/opencode/pull/66127)
 
 **Conclusão da fase.** Cada diferença tratada tem evidência sobre sua origem, efeito e combinações verificadas. O plano registra a versão escolhida e as limitações observadas no ensaio.
 
@@ -550,18 +550,16 @@ A fixture pode ser repetida com
 Os tempos de colagem usam sondagem de 50 ms. As amostras próximas desse
 limite indicam equivalência dentro da resolução da sonda. O contador
 do resize observa marcadores visíveis no PTY. A contagem de linhas
-montadas continua pendente.
+montadas foi feita na rodada complementar abaixo.
 
 O remapeamento de stash e restauração veio da configuração inicial da
 fixture. A alteração a quente do binding de edição do PR upstream
 exigiria qualificar também a recarga da configuração. O attach do fork
 registra o keymap com a configuração resolvida no início da aplicação.
 O teste de diálogo cobre precedência e remapeamento com essa
-configuração. A captura de composição IME em terminal real continua
-pendente. O Fcitx da sessão disponível tinha apenas `keyboard-br`.
-A cobertura de seleção, cópia, slots e foco dos plugins veio dos
-testes direcionados. Extmarks, autocomplete e o percurso de foco por
-plugin no attach ficam pendentes de uma comparação dedicada.
+configuração. A rodada inicial cobriu seleção, cópia, slots e foco nos testes
+direcionados. A rodada complementar abaixo exercitou IME, extmarks,
+autocomplete e retorno de foco por plugin.
 
 | Medição em attach | OpenTUI 0.9.9 | OpenTUI 0.9.13 |
 | --- | ---: | ---: |
@@ -580,10 +578,50 @@ do resultado em `/tmp/positronic-plan29-la9ttkrq/result.json` é
 **Decisão.** Manter OpenTUI `0.9.9`. Os cenários comparados passaram
 nas duas versões, com tempos equivalentes na resolução da sonda.
 A candidata foi exercitada com o módulo nativo carregado pelo checkout
-Linux. A build empacotada ficou condicionada à promoção. A fase tem
-cobertura parcial nos cenários indicados acima.
+Linux. A build empacotada ficou condicionada à promoção. A rodada complementar confirmou a escolha.
 
 O roteiro de histórico da Fase 3 também passou na candidata. A cópia
 por seleção de mouse devolveu a mensagem da página antiga, a cópia
 integral e a exportação preservaram os 128 marcadores e uma resposta
 nova preservou a âncora até o retorno explícito ao fim.
+
+#### Complemento de foco e entrada
+
+O terminal Foot rodou em um compositor Sway descartável com sessão
+D-Bus e perfil Fcitx separados da sessão do operador. O perfil ativou
+Pinyin. A sequência de teclas `n i h a o Space Return` compôs e
+confirmou `你好`, seguida de Enter. A leitura no PTY do Foot registrou
+`e4 bd a0 e5 a5 bd 0d`. A fixture aceita essa captura com
+`--phase5-focus --ime-capture /caminho/input.raw --candidate /caminho/da/candidata`
+e injeta texto e Enter no mesmo write de cada attach.
+
+Ao editar imediatamente antes de acionar o stash, a baseline original
+mostrou `prefix ` no terminal, mas gravou somente o marcador de
+colagem. A posição gravada permaneceu em `[0, 17)`. O compositor agora
+lê o texto do editor e reconcilia extmarks antes de capturar o stash
+quando a notificação de conteúdo ainda está pendente.
+
+Com a correção aplicada às duas árvores, Tab completou `/baseline`,
+o stash conservou o prefixo, as três linhas originais e o intervalo
+`[7, 24)` do marcador. A paleta abriu Journal, Agent Harness, Projects
+e MCP, e o compositor recebeu texto novamente após fechar cada rota.
+O replay da captura do Foot preservou `你好` no histórico da sessão nos
+dois attaches.
+
+O plugin descartável da fixture mediu a altura de layout do conteúdo
+montado no scrollbox da transcrição. Ambas as versões montaram
+**116 linhas de conteúdo em um viewport de 24**, nas larguras externas
+de 120 e 90 colunas. As larguras internas foram 116 e 86 colunas.
+A contagem inclui o espaçamento do layout e mede conteúdo montado
+mesmo fora da área visível.
+
+Passaram o typecheck da TUI, 18 testes direcionados ao compositor e
+keymap, e a verificação dos 28 patches do catálogo. A fase fecha com
+OpenTUI `0.9.9` e a correção no compositor. O fluxo integrado e a
+candidata de release seguem na Fase 6.
+
+A rodada final verificou a igualdade exata do texto da mensagem de
+usuário pela API V2. A captura IME tem SHA-256
+`89c3cee6610ce55a2052b8c195c413780cbde3e0f22565b3f2356713d9a4d401`.
+O resultado em `/tmp/positronic-plan29-4nk08jyg/result.json` tem SHA-256
+`590b6587adfabe35ec273259471ebdb71d3514748820123dc6d81eef46bf9670`.

@@ -92,3 +92,9 @@ sessão. O catálogo elegível acompanha a Location confirmada. A
 preferência do compositor para novas sessões permanece local. O runner
 continua validando a seleção efetiva antes de chamar o provider.
 [Plano 29, Fase 4](../plans/29-POSITRONIC_TUI_HARMONIZATION_PLAN.md#fase-4--persistência-e-seleção-entre-clientes)
+
+Antes de gravar o stash, o compositor lê o texto e sincroniza os
+extmarks do editor quando o atalho chega antes da notificação de
+mudança. Isso preserva a posição dos marcadores de colagem em uma
+edição imediatamente seguida de stash.
+[Plano 29, Fase 5](../plans/29-POSITRONIC_TUI_HARMONIZATION_PLAN.md#fase-5--renderer-foco-e-entrada)

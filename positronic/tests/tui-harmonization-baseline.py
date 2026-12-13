@@ -346,7 +346,7 @@ def seed_history(database, session, sources):
             )
 
 
-def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase5_clients=None):
+def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase5_clients=None, phase5_focus=False, ime_capture=None):
     project, other = root / "project", root / "other"
     database = root / "fixture.db"
     state = root / "state"
@@ -395,6 +395,7 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase
             }
         (config / "opencode.json").write_text(json.dumps(settings))
         (config / "tui.json").write_text(json.dumps({
+            **({"plugin": [Path(__file__).resolve().with_name("tui-mounted-rows.ts").as_uri()]} if phase5_focus else {}),
             "keybinds": {"prompt_stash": "ctrl+o", "prompt_stash_pop": "ctrl+e", "messages_last": "ctrl+q",
                          **({"session_quick_switch_1": "ctrl+o", "session_quick_switch_2": "ctrl+s",
                              "session_interrupt": "escape,ctrl+t", "variant_cycle": "none", "prompt_stash": "none"} if phase1 else {}),
@@ -494,9 +495,11 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase
                 preferences.mkdir(parents=True, exist_ok=True)
                 (preferences / "session.json").write_text(json.dumps({"pinned": tabs}))
                 (preferences / "kv.json").write_text(json.dumps({"session_tabs_enabled": bool(tabs), **(settings or {})}))
+            if phase5_focus:
+                client_env["FIXTURE_MOUNTED_ROWS"] = str(root / (name + "-rows.json"))
             client = Attach(command, proxy_port, directory, client_env, session, root / (name + ".ansi"), app=app, width=width)
             stack.callback(client.close)
-            assert client.visible("Alpha", seconds=45), f"{name}: fixture model did not render"
+            assert client.visible("Alpha", seconds=45), f"{name}: fixture model did not render (exit {client.child.poll()})"
             return client
 
         session = request("/api/session", {"location": {"directory": str(project)}, "model": MODEL})[0]["data"]["id"]
@@ -529,6 +532,95 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase
             from tui_harmonization_phase4 import qualify
             qualify(root, project, request, attach, record, proxies, proxy_port, peer_port, session,
                     chat, wait_for, viewport_markers)
+            return
+
+        if phase5_focus:
+            for label, app in phase5_clients:
+                name = f"phase5-focus-{label}"
+                client = attach(proxy_port, sessions["mixed"], name, app=app)
+                rows_file = root / (name + "-rows.json")
+
+                def rows(width):
+                    def sample():
+                        try:
+                            row = json.loads(rows_file.read_text())
+                        except (FileNotFoundError, json.JSONDecodeError):
+                            return None
+                        return row if width - 20 < row.get("width", 0) <= width else None
+
+                    measured = wait_for(sample, f"{label}: no transcript layout sample at width {width}")
+                    assert measured["mountedRows"] > measured["viewportRows"], measured
+                    return measured
+
+                assert client.visible("baseline-v2-127")
+                wide_rows = rows(120)
+                offset = len(client.output)
+                fcntl.ioctl(client.master, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 90, 0, 0))
+                client.child.send_signal(signal.SIGWINCH)
+                assert client.visible("baseline-v2-127", offset)
+                narrow_rows = rows(90)
+                stash = root / ("state-" + name) / "opencode/prompt-stash.jsonl"
+                client.send(b"/base")
+                assert client.visible("/baseline")
+                offset = len(client.output)
+                client.send(b"\t")
+                assert client.visible("line ", offset), label
+                client.send(b"\x1b")
+                time.sleep(.1)
+                client.send(b"\x0f")
+                wait_for(lambda: stash.exists() and json.loads(stash.read_text().splitlines()[-1])["input"].startswith("/baseline"),
+                         f"{label}: autocomplete was not accepted")
+
+                pasted = "first line\n界 second line\nthird line"
+                offset = len(client.output)
+                client.paste(pasted)
+                assert client.visible("Pasted ~3 lines", offset)
+                client.send(b"\x01prefix \x0f")
+
+                def pasted_part():
+                    entry = json.loads(stash.read_text().splitlines()[-1])
+                    return next((part for part in entry["parts"] if part.get("text") == pasted), None)
+
+                part = wait_for(pasted_part, f"{label}: summarized paste lost its extmark")
+                assert part["source"]["text"]["start"] == len("prefix "), part
+
+                for command_title, title, close in (
+                    ("Journal Navigator", "Journal Navigator", b"\x1b"),
+                    ("Agent Harness", "Agent Harness", b"\x1b"),
+                    ("Projects Navigator", "Projects Navigator", b"\x1b"),
+                    ("MCP Navigator", "MCP ›", b"q"),
+                ):
+                    offset = len(client.output)
+                    client.send(b"\x10")
+                    assert client.visible("Commands", offset), (label, title)
+                    offset = len(client.output)
+                    client.send(f"Open {command_title}".encode())
+                    assert client.visible(f"Open {command_title}", offset), (label, title)
+                    offset = len(client.output)
+                    client.send(b"\r")
+                    assert client.visible(title, offset, seconds=10), (label, title)
+                    offset = len(client.output)
+                    client.send(close)
+                    assert client.visible("Alpha", offset, seconds=10), (label, title)
+                    offset = len(client.output)
+                    client.send(b"phasefive-focus")
+                    assert client.visible("phasefive-focus", offset), (label, title)
+                    client.send(b"\x15")
+                if ime_capture:
+                    ime_bytes = ime_capture.read_bytes()
+                    assert ime_bytes.endswith(b"\r") and ime_bytes[:-1].decode() == "你好"
+                    target = request("/api/session", {"location": {"directory": str(project)}, "model": MODEL})[0]["data"]["id"]
+                    ime_client = attach(proxy_port, target, f"phase5-ime-{label}", app=app)
+                    ime_client.send(ime_bytes)
+                    def composed_user_message():
+                        history = request(f"/api/session/{target}/message")[0]["data"]
+                        return any(message["type"] == "user" and message["text"] == "你好" for message in history)
+
+                    wait_for(composed_user_message, f"{label}: composed text did not reach durable history")
+                    ime_client.close()
+                record(name, {"mounted": [wide_rows, narrow_rows], "imeReplay": bool(ime_capture), "autocomplete": "/baseline", "extmark": part["source"]["text"],
+                              "focusReturned": ["Journal", "Agent Harness", "Projects", "MCP"]})
+                client.close()
             return
 
         if phase5_clients:
@@ -836,18 +928,22 @@ def main():
     phase.add_argument("--phase3", action="store_true")
     phase.add_argument("--phase4", action="store_true")
     phase.add_argument("--phase5", action="store_true")
+    phase.add_argument("--phase5-focus", action="store_true")
     parser.add_argument("--candidate", type=Path, help="candidate checkout root for Phase 5")
+    parser.add_argument("--ime-capture", type=Path, help="raw terminal bytes from the isolated IME run")
     args = parser.parse_args()
-    if args.candidate and not args.phase5:
-        parser.error("--candidate requires --phase5")
-    clients = [("baseline", APP)] if args.phase5 else None
+    if args.ime_capture and not args.phase5_focus:
+        parser.error("--ime-capture requires --phase5-focus")
+    if args.candidate and not (args.phase5 or args.phase5_focus):
+        parser.error("--candidate requires --phase5 or --phase5-focus")
+    clients = [("baseline", APP)] if args.phase5 or args.phase5_focus else None
     if clients is not None and args.candidate:
         clients.append(("candidate", args.candidate.resolve(strict=True) / "packages/opencode"))
     assert args.bun and subprocess.check_output([args.bun, "--version"], text=True).strip() == "1.4.2"
     root = Path(tempfile.mkdtemp(prefix="positronic-plan29-"))
     print(f"Fixture evidence: {root}", flush=True)
     run(str(Path(args.bun).resolve()), root, phase1=args.phase1, phase2=args.phase2, phase3=args.phase3, phase4=args.phase4,
-        phase5_clients=clients)
+        phase5_clients=clients, phase5_focus=args.phase5_focus, ime_capture=args.ime_capture)
 
 
 if __name__ == "__main__":

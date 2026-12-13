@@ -685,6 +685,12 @@ export function Prompt(props: PromptProps) {
   async function stashAction(action: "save" | (() => Promise<StashEntry | undefined>)) {
     if (stashBusy()) return false
     const target = input
+    if (!target || target.isDestroyed) return false
+    // The shortcut can run before the renderer delivers onContentChange.
+    if (action === "save" && target.plainText !== store.prompt.input) {
+      setStore("prompt", "input", target.plainText)
+      syncExtmarksWithPromptParts()
+    }
     const sessionID = props.sessionID
     const prompt = structuredClone(unwrap(store.prompt))
     const current = () => !target.isDestroyed && target === input && props.sessionID === sessionID &&
