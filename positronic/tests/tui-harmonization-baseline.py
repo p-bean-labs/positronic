@@ -122,15 +122,15 @@ def viewport_markers(output, width=120, height=32, pattern=r"baseline-v[12]-\d{3
 
 
 class Attach:
-    def __init__(self, command, port, project, environment, session, transcript):
+    def __init__(self, command, port, project, environment, session, transcript, app=APP, width=120):
         self.output = bytearray()
         self.master, slave = pty.openpty()
         self.transcript = transcript
         try:
-            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 120, 0, 0))
+            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 32, width, 0, 0))
             self.child = subprocess.Popen(
                 [*command, "attach", f"http://127.0.0.1:{port}", "--dir", str(project), "--session", session],
-                cwd=APP, env=environment, stdin=slave, stdout=slave, stderr=slave,
+                cwd=app, env=environment, stdin=slave, stdout=slave, stderr=slave,
             )
         finally:
             os.close(slave)
@@ -346,7 +346,7 @@ def seed_history(database, session, sources):
             )
 
 
-def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False):
+def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase5_clients=None):
     project, other = root / "project", root / "other"
     database = root / "fixture.db"
     state = root / "state"
@@ -399,7 +399,7 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False):
                          **({"session_quick_switch_1": "ctrl+o", "session_quick_switch_2": "ctrl+s",
                              "session_interrupt": "escape,ctrl+t", "variant_cycle": "none", "prompt_stash": "none"} if phase1 else {}),
                          **({"command_list": "ctrl+p", "messages_page_down": "ctrl+f",
-                             "messages_page_up": "ctrl+b"} if phase3 or phase4 else {})},
+                             "messages_page_up": "ctrl+b"} if phase3 or phase4 or phase5_clients else {})},
         }))
         port = chat.free_port()
         log = stack.enter_context((root / "authority.log").open("w"))
@@ -485,7 +485,7 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False):
                 reads[source] = pages
             record(f"history-{label}", {"session": session, "http": 200, "pages": reads})
 
-        def attach(proxy_port, session, name, shared=False, directory=project, tabs=(), settings=None):
+        def attach(proxy_port, session, name, shared=False, directory=project, tabs=(), settings=None, app=APP, width=120):
             client_env = env.copy()
             if not shared:
                 client_env["XDG_STATE_HOME"] = str(root / ("state-" + name))
@@ -494,7 +494,7 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False):
                 preferences.mkdir(parents=True, exist_ok=True)
                 (preferences / "session.json").write_text(json.dumps({"pinned": tabs}))
                 (preferences / "kv.json").write_text(json.dumps({"session_tabs_enabled": bool(tabs), **(settings or {})}))
-            client = Attach(command, proxy_port, directory, client_env, session, root / (name + ".ansi"))
+            client = Attach(command, proxy_port, directory, client_env, session, root / (name + ".ansi"), app=app, width=width)
             stack.callback(client.close)
             assert client.visible("Alpha", seconds=45), f"{name}: fixture model did not render"
             return client
@@ -529,6 +529,53 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False):
             from tui_harmonization_phase4 import qualify
             qualify(root, project, request, attach, record, proxies, proxy_port, peer_port, session,
                     chat, wait_for, viewport_markers)
+            return
+
+        if phase5_clients:
+            from statistics import median
+
+            for label, app in phase5_clients:
+                for width in (120, 90):
+                    timings = []
+                    for attempt in range(6):
+                        name = f"phase5-{label}-{width}-{attempt}"
+                        client = attach(proxy_port, sessions["mixed"], name, app=app, width=width)
+                        assert client.visible("baseline-v2-127")
+                        offset = len(client.output)
+                        started = time.monotonic()
+                        client.paste("phasefive-paste\n界 phasefive-wide")
+                        assert all(client.visible(marker, offset) for marker in
+                                   ("phasefive-paste", "界", "phasefive-wide")), name
+                        timings.append(round((time.monotonic() - started) * 1000, 1))
+                        client.send(b"\x0f")
+                        stash = root / ("state-" + name) / "opencode/prompt-stash.jsonl"
+                        wait_for(lambda: stash.exists() and "界 phasefive-wide" in stash.read_text(),
+                                 f"{name}: remapped stash failed")
+                        offset = len(client.output)
+                        client.send(b"\x05")
+                        assert client.visible("phasefive-wide", offset), name
+                        client.close()
+                    record(f"phase5-{label}-{width}", {"pasteMs": timings[1:],
+                           "medianPasteMs": median(timings[1:]), "stashRestored": True})
+                client = attach(proxy_port, sessions["mixed"], f"phase5-{label}-resize", app=app)
+                assert client.visible("baseline-v2-127")
+                client.send(b"\x07")
+                assert client.visible("Older history")
+                anchor = viewport_markers(bytes(client.output))[0]
+                offset = len(client.output)
+                started = time.monotonic()
+                fcntl.ioctl(client.master, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 90, 0, 0))
+                client.child.send_signal(signal.SIGWINCH)
+                screen = wait_for(lambda: len(client.output) > offset and
+                                  (markers := viewport_markers(bytes(client.output), width=90)) and
+                                  markers[0] == anchor and markers, f"{label}: resize changed reading anchor")
+                resize_ms = round((time.monotonic() - started) * 1000, 1)
+                client.send(b"\x1b[<65;40;14M" * 4)
+                scrolled = wait_for(lambda: (markers := viewport_markers(bytes(client.output), width=90)) and
+                                    markers != screen and markers, f"{label}: mouse wheel did not scroll")
+                record(f"phase5-{label}-resize", {"anchor": anchor, "resizeMs": resize_ms,
+                       "visibleMarkers": len(screen), "afterWheel": scrolled[0]})
+                client.close()
             return
 
         left = attach(proxy_port, session, "left", shared=True)
@@ -788,11 +835,19 @@ def main():
     phase.add_argument("--phase2", action="store_true")
     phase.add_argument("--phase3", action="store_true")
     phase.add_argument("--phase4", action="store_true")
+    phase.add_argument("--phase5", action="store_true")
+    parser.add_argument("--candidate", type=Path, help="candidate checkout root for Phase 5")
     args = parser.parse_args()
+    if args.candidate and not args.phase5:
+        parser.error("--candidate requires --phase5")
+    clients = [("baseline", APP)] if args.phase5 else None
+    if clients is not None and args.candidate:
+        clients.append(("candidate", args.candidate.resolve(strict=True) / "packages/opencode"))
     assert args.bun and subprocess.check_output([args.bun, "--version"], text=True).strip() == "1.4.2"
     root = Path(tempfile.mkdtemp(prefix="positronic-plan29-"))
     print(f"Fixture evidence: {root}", flush=True)
-    run(str(Path(args.bun).resolve()), root, phase1=args.phase1, phase2=args.phase2, phase3=args.phase3, phase4=args.phase4)
+    run(str(Path(args.bun).resolve()), root, phase1=args.phase1, phase2=args.phase2, phase3=args.phase3, phase4=args.phase4,
+        phase5_clients=clients)
 
 
 if __name__ == "__main__":
