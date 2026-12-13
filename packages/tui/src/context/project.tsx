@@ -35,6 +35,13 @@ export const { use: useProject, provider: ProjectProvider } = createSimpleContex
       },
     })
 
+    let workspaceRevision = 0
+    function setWorkspace(workspace?: string) {
+      if (store.workspace.current === workspace) return
+      workspaceRevision++
+      setStore("workspace", "current", workspace)
+    }
+
     let syncRevision = 0
     let syncPending: { workspace: string | undefined; task: Promise<void> } | undefined
 
@@ -75,7 +82,7 @@ export const { use: useProject, provider: ProjectProvider } = createSimpleContex
         setStore("workspace", "list", reconcile(listed.data))
         setStore("workspace", "status", reconcile(next))
         if (!listed.data.some((item) => item.id === store.workspace.current)) {
-          setStore("workspace", "current", undefined)
+          setWorkspace()
         }
       })
     }
@@ -103,10 +110,9 @@ export const { use: useProject, provider: ProjectProvider } = createSimpleContex
         current() {
           return store.workspace.current
         },
+        revision: () => workspaceRevision,
         set(next?: string | null) {
-          const workspace = next ?? undefined
-          if (store.workspace.current === workspace) return
-          setStore("workspace", "current", workspace)
+          setWorkspace(next ?? undefined)
         },
         list() {
           return store.workspace.list

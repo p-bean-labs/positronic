@@ -356,7 +356,8 @@ export function Session() {
   const visible = createMemo(() => !session()?.parentID && permissions().length === 0 && questions().length === 0)
   const disabled = createMemo(() => permissions().length > 0 || questions().length > 0)
 
-  createEffect(on(permissionIDs, (sessionIDs) => void sync.permission.refresh(sessionIDs), { defer: true }))
+  createEffect(on(() => route.sessionID, (sessionID) => onCleanup(sync.session.activate(sessionID, permissionIDs))))
+  createEffect(on(permissionIDs, (sessionIDs) => void sync.pending.refresh(sessionIDs).catch(() => {}), { defer: true }))
 
   const pending = createMemo(() => {
     const completed = messages().findLastIndex((message) => message.role === "assistant" && message.time.completed)
@@ -405,9 +406,12 @@ export function Session() {
 
   createEffect(() => {
     const sessionID = route.sessionID
+    let current = true
+    onCleanup(() => { current = false })
     void (async () => {
       const previousWorkspace = untrack(() => project.workspace.current())
       const result = await sdk.client.session.get({ sessionID }, { throwOnError: true })
+      if (!current) return
       if (!result.data) {
         toast.show({
           message: `Session not found: ${sessionID}`,
@@ -429,12 +433,17 @@ export function Session() {
           await sync.bootstrap({ fatal: false })
         } catch {}
       }
+      if (!current) return
       editor.reconnect(result.data.directory)
       await sync.session.sync(sessionID)
       void sync.session.load().catch(() => {})
-      if (route.sessionID === sessionID && scroll) scroll.scrollBy(100_000)
+      if (current && scroll) scroll.scrollBy(100_000)
     })().catch((error) => {
-      if (route.sessionID !== sessionID) return
+      if (!current) return
+      if (sync.data.message[sessionID]) {
+        sync.session.recover(sessionID)
+        return
+      }
       toast.show({
         message: errorMessage(error),
         variant: "error",
@@ -944,8 +953,13 @@ export function Session() {
       category: "Session",
       hidden: true,
       run: async () => {
-        await sync.session.previous(route.sessionID)
-        scroll.scrollTo(0)
+        try {
+          const sessionID = route.sessionID
+          const previous = await sync.session.previous(sessionID)
+          if (previous !== undefined && route.sessionID === sessionID) scroll.scrollTo(0)
+        } catch (error) {
+          toast.show({ message: errorMessage(error), variant: "error" })
+        }
         dialog.clear()
       },
     },
@@ -1435,6 +1449,9 @@ export function Session() {
                 </For>
               </scrollbox>
               <box flexShrink={0}>
+                <Show when={sync.transportStatus()}>
+                  {(status) => <text fg={theme.warning}>{status()}</text>}
+                </Show>
                 <Show when={permissions().length > 0}>
                   <PermissionPrompt
                     request={permissions()[0]}
@@ -1446,6 +1463,7 @@ export function Session() {
                   <QuestionPrompt
                     request={questions()[0]}
                     directory={sync.session.get(questions()[0].sessionID)?.directory}
+                    workspace={sync.session.get(questions()[0].sessionID)?.workspaceID}
                   />
                 </Show>
                 <Show when={session()?.parentID}>

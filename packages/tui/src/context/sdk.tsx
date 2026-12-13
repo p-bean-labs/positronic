@@ -2,7 +2,7 @@ import { createOpencodeClient } from "@opencode-ai/sdk/v2"
 import type { GlobalEvent } from "@opencode-ai/sdk/v2"
 import { Flag } from "@opencode-ai/core/flag/flag"
 import { createSimpleContext } from "./helper"
-import { batch, onCleanup, onMount } from "solid-js"
+import { batch, createSignal, onCleanup, onMount } from "solid-js"
 
 export type EventSource = {
   subscribe: (handler: (event: GlobalEvent) => void) => Promise<() => void>
@@ -18,19 +18,17 @@ export const { use: useSDK, provider: SDKProvider } = createSimpleContext({
     events?: EventSource
   }) => {
     const abort = new AbortController()
-    let sse: AbortController | undefined
+    const [connection, setConnection] = createSignal<"connecting" | "connected" | "reconnecting">("connecting")
+    let generation = 0
+    let reading = new AbortController()
 
-    function createSDK() {
-      return createOpencodeClient({
-        baseUrl: props.url,
-        signal: abort.signal,
-        directory: props.directory,
-        fetch: props.fetch,
-        headers: props.headers,
-      })
-    }
-
-    let sdk = createSDK()
+    const sdk = createOpencodeClient({
+      baseUrl: props.url,
+      signal: abort.signal,
+      directory: props.directory,
+      fetch: props.fetch,
+      headers: props.headers,
+    })
 
     const request = (path: string, init?: RequestInit) => {
       const headers = new Headers(props.headers)
@@ -58,14 +56,16 @@ export const { use: useSDK, provider: SDKProvider } = createSimpleContext({
     let queue: GlobalEvent[] = []
     let timer: Timer | undefined
     let last = 0
+    const idleTimeout = 45_000
     const retryDelay = 1000
     const maxRetryDelay = 30000
 
     const flush = () => {
+      clearTimeout(timer)
+      timer = undefined
       if (queue.length === 0) return
       const events = queue
       queue = []
-      timer = undefined
       last = Date.now()
       // Batch all event emissions so all store updates result in a single render
       batch(() => {
@@ -76,6 +76,7 @@ export const { use: useSDK, provider: SDKProvider } = createSimpleContext({
     }
 
     const handleEvent = (event: GlobalEvent) => {
+      if (abort.signal.aborted) return
       queue.push(event)
       const elapsed = Date.now() - last
 
@@ -89,73 +90,126 @@ export const { use: useSDK, provider: SDKProvider } = createSimpleContext({
       flush()
     }
 
-    function startSSE() {
-      sse?.abort()
-      const ctrl = new AbortController()
-      sse = ctrl
-      ;(async () => {
-        let attempt = 0
-        while (true) {
-          if (abort.signal.aborted || ctrl.signal.aborted) break
-
-          try {
-            const events = await sdk.global.event({
-              signal: ctrl.signal,
-              sseMaxRetryAttempts: 0,
-            })
-
-            if (Flag.OPENCODE_EXPERIMENTAL_WORKSPACES) {
-              // Start syncing workspaces, it's important to do this after
-              // we've started listening to events
-              await sdk.sync.start().catch(() => {})
-            }
-
-            for await (const event of events.stream) {
-              if (ctrl.signal.aborted) break
-              handleEvent(event)
-            }
-          } catch {
-            if (abort.signal.aborted || ctrl.signal.aborted) break
-          }
-
-          if (timer) clearTimeout(timer)
-          if (queue.length > 0) flush()
-          attempt += 1
-          if (abort.signal.aborted || ctrl.signal.aborted) break
-
-          // Exponential backoff
-          const backoff = Math.min(retryDelay * 2 ** (attempt - 1), maxRetryDelay)
-          await new Promise((resolve) => setTimeout(resolve, backoff))
-        }
-      })().catch(() => {})
+    let workspacesStarted = false
+    function startWorkspaces() {
+      if (!Flag.OPENCODE_EXPERIMENTAL_WORKSPACES || workspacesStarted) return
+      workspacesStarted = true
+      void sdk.sync.start(undefined, { throwOnError: true }).catch(() => {
+        workspacesStarted = false
+      })
     }
 
-    onMount(async () => {
-      if (props.events) {
-        const unsub = await props.events.subscribe(handleEvent)
-        onCleanup(unsub)
-
-        if (Flag.OPENCODE_EXPERIMENTAL_WORKSPACES) {
-          // Start syncing workspaces, it's important to do this after
-          // we've started listening to events
-          await sdk.sync.start().catch(() => {})
+    async function startSSE() {
+      let attempt = 0
+      while (!abort.signal.aborted) {
+        const ctrl = new AbortController()
+        const cancel = () => ctrl.abort()
+        abort.signal.addEventListener("abort", cancel, { once: true })
+        let watchdog: Timer | undefined
+        let connectedAt: number | undefined
+        const openedAt = Date.now()
+        let lastActivity = openedAt
+        let failure = "EOF"
+        const touch = () => {
+          lastActivity = Date.now()
+          clearTimeout(watchdog)
+          watchdog = setTimeout(() => {
+            failure = "idle timeout"
+            ctrl.abort()
+          }, idleTimeout)
         }
-      } else {
-        startSSE()
+        touch()
+        try {
+          const events = await sdk.global.event({
+            signal: ctrl.signal,
+            sseMaxRetryAttempts: 0,
+            onSseEvent: () => {
+              if (connectedAt !== undefined) touch()
+            },
+            onSseError: (error) => {
+              if (!ctrl.signal.aborted) failure = String(error)
+            },
+          })
+          for await (const event of events.stream) {
+            if (ctrl.signal.aborted) break
+            if (connectedAt === undefined) {
+              if (event.payload.type !== "server.connected") {
+                failure = "missing server handshake"
+                break
+              }
+              connectedAt = Date.now()
+              touch()
+              setConnection("connected")
+              console.debug("TUI event stream connected", { openedAt, connectedAt, attempt })
+              startWorkspaces()
+            }
+            handleEvent(event)
+          }
+        } catch (error) {
+          if (!ctrl.signal.aborted) failure = String(error)
+        } finally {
+          clearTimeout(watchdog)
+          abort.signal.removeEventListener("abort", cancel)
+          ctrl.abort()
+        }
+        if (abort.signal.aborted) return
+        flush()
+        generation++
+        reading.abort()
+        reading = new AbortController()
+        setConnection("reconnecting")
+        if (connectedAt !== undefined && lastActivity - connectedAt >= retryDelay) attempt = 0
+        const backoff = Math.min(retryDelay * 2 ** attempt++, maxRetryDelay)
+        console.debug("TUI event stream disconnected", { openedAt, lastActivity, failure, backoff })
+        await new Promise<void>((resolve) => {
+          const done = () => {
+            clearTimeout(retry)
+            abort.signal.removeEventListener("abort", done)
+            resolve()
+          }
+          const retry = setTimeout(done, backoff)
+          abort.signal.addEventListener("abort", done, { once: true })
+        })
       }
+    }
+
+    onMount(() => {
+      if (!props.events) {
+        void startSSE()
+        return
+      }
+      void props.events.subscribe(handleEvent)
+        .then((unsubscribe) => {
+          if (abort.signal.aborted) {
+            unsubscribe()
+            return
+          }
+          abort.signal.addEventListener("abort", unsubscribe, { once: true })
+          setConnection("connected")
+          startWorkspaces()
+        })
+        .catch((error) => {
+          if (abort.signal.aborted) return
+          setConnection("reconnecting")
+          console.debug("TUI event subscription failed", { error: String(error) })
+        })
     })
 
     onCleanup(() => {
       abort.abort()
-      sse?.abort()
-      if (timer) clearTimeout(timer)
+      reading.abort()
+      clearTimeout(timer)
+      queue = []
       handlers.clear()
     })
 
     return {
-      get client() {
-        return sdk
-      },
+      client: sdk,
+      connection,
+      flushEvents: flush,
+      generation: () => generation,
+      readSignal: () => AbortSignal.any([reading.signal, AbortSignal.timeout(15_000)]),
+      signal: abort.signal,
       request,
       directory: props.directory,
       event: emitter,

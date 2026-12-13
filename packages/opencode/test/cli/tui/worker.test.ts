@@ -4,7 +4,7 @@ import { Note } from "@positronic/journal/note"
 import { BundleStore } from "@positronic/journal"
 import { Paths } from "@positronic/projects"
 import { Tokens } from "@positronic/global-agent"
-import { createOpencodeClient } from "@opencode-ai/sdk/v2"
+import { createOpencodeClient, type GlobalEvent } from "@opencode-ai/sdk/v2"
 import { createWorkerFetch } from "../../../src/cli/tui/fetch"
 import { Rpc } from "../../../src/util/rpc"
 import type { rpc } from "../../../src/cli/tui/worker"
@@ -179,6 +179,18 @@ describe("TUI local access", () => {
         })
         expect(authenticated.status).toBe(200)
         await authenticated.body?.cancel()
+
+        // The in-process event transport carries disposal across RPC without an SSE handshake.
+        const disposed: GlobalEvent[] = []
+        const unsubscribe = client.on<GlobalEvent>("global.event", (event) => {
+          if (event.payload.type === "global.disposed") disposed.push(event)
+        })
+        try {
+          await client.call("reload", undefined)
+          expect(disposed.map((event) => event.directory)).toEqual(["global"])
+        } finally {
+          unsubscribe()
+        }
       } finally {
         worker.terminate()
       }

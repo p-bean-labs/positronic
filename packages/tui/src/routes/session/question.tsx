@@ -11,7 +11,7 @@ import { useBindings, useOpencodeModeStack } from "../../keymap"
 
 const QUESTION_MODE = "question"
 
-export function QuestionPrompt(props: { request: QuestionRequest; directory?: string }) {
+export function QuestionPrompt(props: { request: QuestionRequest & { source?: "v2" }; directory?: string; workspace?: string }) {
   const sdk = useSDK()
   const { theme } = useTheme()
   const renderer = useRenderer()
@@ -45,20 +45,30 @@ export function QuestionPrompt(props: { request: QuestionRequest; directory?: st
     return store.answers[store.tab]?.includes(value) ?? false
   })
 
+  function reply(answers: QuestionAnswer[]) {
+    const requestID = props.request.id
+    if (props.request.source === "v2") {
+      void sdk.client.v2.session.question.reply({
+        sessionID: props.request.sessionID,
+        requestID,
+        questionV2Reply: { answers },
+      })
+      return
+    }
+    void sdk.client.question.reply({ requestID, directory: props.directory, workspace: props.workspace, answers })
+  }
+
   function submit() {
-    const answers = questions().map((_, i) => store.answers[i] ?? [])
-    void sdk.client.question.reply({
-      requestID: props.request.id,
-      directory: props.directory,
-      answers,
-    })
+    reply(questions().map((_, i) => store.answers[i] ?? []))
   }
 
   function reject() {
-    void sdk.client.question.reject({
-      requestID: props.request.id,
-      directory: props.directory,
-    })
+    const requestID = props.request.id
+    if (props.request.source === "v2") {
+      void sdk.client.v2.session.question.reject({ sessionID: props.request.sessionID, requestID })
+      return
+    }
+    void sdk.client.question.reject({ requestID, directory: props.directory, workspace: props.workspace })
   }
 
   function pick(answer: string, custom: boolean = false) {
@@ -71,11 +81,7 @@ export function QuestionPrompt(props: { request: QuestionRequest; directory?: st
       setStore("custom", inputs)
     }
     if (single()) {
-      void sdk.client.question.reply({
-        requestID: props.request.id,
-        directory: props.directory,
-        answers: [[answer]],
-      })
+      reply([[answer]])
       return
     }
     setStore("tab", store.tab + 1)

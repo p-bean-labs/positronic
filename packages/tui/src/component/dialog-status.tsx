@@ -54,6 +54,7 @@ export function DialogStatus() {
           esc
         </text>
       </box>
+      <text fg={sync.transportStatus() ? theme.warning : theme.textMuted}>{sync.transportStatus() ?? "Events connected"}</text>
       <Show when={Object.keys(sync.data.mcp).length > 0} fallback={<text fg={theme.text}>No MCP Servers</text>}>
         <box>
           <text fg={theme.text}>{Object.keys(sync.data.mcp).length} MCP Servers</text>

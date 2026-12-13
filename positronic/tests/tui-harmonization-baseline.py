@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import pty
 import re
+import select
 import shutil
 import signal
 import socket
@@ -137,6 +138,8 @@ class Attach:
         self.reader.start()
 
     def close(self):
+        if self.master is None:
+            return
         if self.child.poll() is None:
             self.child.terminate()
             try:
@@ -146,6 +149,7 @@ class Attach:
                 self.child.wait(timeout=5)
         self.reader.join(timeout=2)
         os.close(self.master)
+        self.master = None
         self.transcript.write_bytes(self.output)
 
     def send(self, keys):
@@ -181,10 +185,16 @@ class Proxy:
         self.calls = []
         self.events = []
         self.held = threading.Event()
+        self.hold_next_stream = False
+        self.held_stream = None
         self.stream = None
         self.suppressed = 0
         self.page = None
         self.faults = {}
+        self.read_faults = {}
+        self.max_readers = 0
+        self.readers = set()
+        self.lock = threading.Lock()
 
     def disconnect(self):
         assert self.stream is not None, "fixture did not establish SSE"
@@ -200,9 +210,11 @@ class Proxy:
             def forward(self):
                 path = urlsplit(self.path)
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-                record = {"method": self.command, "route": path.path, "query": path.query}
+                record = {"method": self.command, "route": path.path, "query": path.query, "time": time.monotonic()}
                 proxy.calls.append(record)
                 fault = proxy.faults.pop(path.path, None) if self.command == "POST" else None
+                if self.command == "GET":
+                    fault = proxy.read_faults.pop(path.path, None)
                 if isinstance(fault, int):
                     self.send_error(fault)
                     record["status"] = fault
@@ -241,8 +253,17 @@ class Proxy:
                         self.wfile.write(payload)
                         return
                     proxy.stream = self.connection
+                    with proxy.lock:
+                        if proxy.hold_next_stream:
+                            proxy.hold_next_stream = False
+                            proxy.held_stream = self.connection
+                        proxy.readers.add(self.connection)
+                        proxy.max_readers = max(proxy.max_readers, sum(
+                            not self.peer_closed(reader) for reader in proxy.readers))
                     while line := response.readline():
-                        if proxy.held.is_set():
+                        if self.peer_closed(self.connection):
+                            break
+                        if proxy.held.is_set() or proxy.held_stream is self.connection:
                             if line.startswith(b"data:"):
                                 proxy.suppressed += 1
                             continue
@@ -263,7 +284,16 @@ class Proxy:
                 except (OSError, http.client.HTTPException) as error:
                     record["error"] = type(error).__name__
                 finally:
+                    with proxy.lock:
+                        proxy.readers.discard(self.connection)
                     connection.close()
+
+            @staticmethod
+            def peer_closed(connection):
+                try:
+                    return bool(select.select([connection], [], [], 0)[0]) and not connection.recv(1, socket.MSG_PEEK)
+                except OSError:
+                    return True
 
             do_GET = do_POST = do_PATCH = do_PUT = do_DELETE = forward
 
@@ -302,7 +332,7 @@ def seed_history(database, session, sources):
             )
 
 
-def run(bun, root, phase1=False):
+def run(bun, root, phase1=False, phase2=False):
     project, other = root / "project", root / "other"
     database = root / "fixture.db"
     state = root / "state"
@@ -370,11 +400,11 @@ def run(bun, root, phase1=False):
             name: {"http": item.calls, "sse": item.events} for name, item in proxies.items()
         }, indent=2) + "\n"))
 
-        def request(path, payload=None, directory=project, expected=200):
+        def request(path, payload=None, directory=project, expected=200, method=None):
             connection = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
             started = time.monotonic()
             try:
-                connection.request("GET" if payload is None else "POST", path,
+                connection.request(method or ("GET" if payload is None else "POST"), path,
                                    json.dumps(payload) if payload is not None else None,
                                    {**auth, "x-opencode-directory": str(directory), "Content-Type": "application/json"})
                 response = connection.getresponse()
@@ -455,6 +485,12 @@ def run(bun, root, phase1=False):
         if phase1:
             from tui_harmonization_phase1 import qualify
             qualify(stack, root, project, other, request, attach, record, proxies, proxy_port, peer_port, session, database)
+            return
+
+        if phase2:
+            from tui_harmonization_phase2 import qualify
+            qualify(stack, root, project, other, request, attach, record, proxies, peer_port, sessions["mixed"],
+                    Proxy, listen, chat, wait_for, viewport_markers)
             return
 
         left = attach(proxy_port, session, "left", shared=True)
@@ -709,12 +745,14 @@ def run(bun, root, phase1=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bun", default=shutil.which("bun"))
-    parser.add_argument("--phase1", action="store_true")
+    phase = parser.add_mutually_exclusive_group()
+    phase.add_argument("--phase1", action="store_true")
+    phase.add_argument("--phase2", action="store_true")
     args = parser.parse_args()
     assert args.bun and subprocess.check_output([args.bun, "--version"], text=True).strip() == "1.4.2"
     root = Path(tempfile.mkdtemp(prefix="positronic-plan29-"))
     print(f"Fixture evidence: {root}", flush=True)
-    run(str(Path(args.bun).resolve()), root, phase1=args.phase1)
+    run(str(Path(args.bun).resolve()), root, phase1=args.phase1, phase2=args.phase2)
 
 
 if __name__ == "__main__":

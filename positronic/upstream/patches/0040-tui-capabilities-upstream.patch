@@ -899,7 +899,7 @@ index 9fd8049e1e4a59044820565e3d53c331a1f72849..73224985ec9150c8569f9c8049a8aa06
    )
  }
 diff --git c/packages/tui/src/component/dialog-status.tsx i/packages/tui/src/component/dialog-status.tsx
-index 6c8fabdbb3a3f4900c1996a2b7b150325f01ecbf..16998cc211797c375fd9a709c31e3ebf865466ea 100644
+index 6c8fabdbb3a3f4900c1996a2b7b150325f01ecbf..4aae01e8e765920879a7f29bc9c39c7d288e743c 100644
 --- c/packages/tui/src/component/dialog-status.tsx
 +++ i/packages/tui/src/component/dialog-status.tsx
 @@ -3,7 +3,7 @@ import { fileURLToPath } from "bun"
@@ -922,6 +922,14 @@ index 6c8fabdbb3a3f4900c1996a2b7b150325f01ecbf..16998cc211797c375fd9a709c31e3ebf
    const plugins = createMemo(() => {
      const list = sync.data.config.plugin ?? []
      const result = list.map((item) => {
+@@ -50,6 +54,7 @@ export function DialogStatus() {
+           esc
+         </text>
+       </box>
++      <text fg={sync.transportStatus() ? theme.warning : theme.textMuted}>{sync.transportStatus() ?? "Events connected"}</text>
+       <Show when={Object.keys(sync.data.mcp).length > 0} fallback={<text fg={theme.text}>No MCP Servers</text>}>
+         <box>
+           <text fg={theme.text}>{Object.keys(sync.data.mcp).length} MCP Servers</text>
 diff --git c/packages/tui/src/component/dialog-variant.tsx i/packages/tui/src/component/dialog-variant.tsx
 index cbff7cd4fe63f0d1e0f054eb1aca9f1a4d51a5e2..92142be32960d5d2a72455108a3daad48283ebb7 100644
 --- c/packages/tui/src/component/dialog-variant.tsx
@@ -2899,13 +2907,20 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..629dd3127fe0864e3a7472989e2a6c50
          },
        }
 diff --git c/packages/tui/src/context/project.tsx i/packages/tui/src/context/project.tsx
-index d73a17e7ecda4c89ae291fe887d70c112f251be7..d48c8870bfd750043742632523a677cd9e693b5d 100644
+index d73a17e7ecda4c89ae291fe887d70c112f251be7..7d2ce16fe5630ee5b55366d9335eb571eb94a00a 100644
 --- c/packages/tui/src/context/project.tsx
 +++ i/packages/tui/src/context/project.tsx
-@@ -35,21 +35,34 @@ export const { use: useProject, provider: ProjectProvider } = createSimpleContex
+@@ -35,21 +35,41 @@ export const { use: useProject, provider: ProjectProvider } = createSimpleContex
        },
      })
  
++    let workspaceRevision = 0
++    function setWorkspace(workspace?: string) {
++      if (store.workspace.current === workspace) return
++      workspaceRevision++
++      setStore("workspace", "current", workspace)
++    }
++
 +    let syncRevision = 0
 +    let syncPending: { workspace: string | undefined; task: Promise<void> } | undefined
 +
@@ -2949,6 +2964,28 @@ index d73a17e7ecda4c89ae291fe887d70c112f251be7..d48c8870bfd750043742632523a677cd
      }
  
      async function syncWorkspace() {
+@@ -62,7 +82,7 @@ export const { use: useProject, provider: ProjectProvider } = createSimpleContex
+         setStore("workspace", "list", reconcile(listed.data))
+         setStore("workspace", "status", reconcile(next))
+         if (!listed.data.some((item) => item.id === store.workspace.current)) {
+-          setStore("workspace", "current", undefined)
++          setWorkspace()
+         }
+       })
+     }
+@@ -90,10 +110,9 @@ export const { use: useProject, provider: ProjectProvider } = createSimpleContex
+         current() {
+           return store.workspace.current
+         },
++        revision: () => workspaceRevision,
+         set(next?: string | null) {
+-          const workspace = next ?? undefined
+-          if (store.workspace.current === workspace) return
+-          setStore("workspace", "current", workspace)
++          setWorkspace(next ?? undefined)
+         },
+         list() {
+           return store.workspace.list
 diff --git c/packages/tui/src/context/route.tsx i/packages/tui/src/context/route.tsx
 index 7355fe54d7dc7be76600cba82f5a51ecbbfdbb03..e300e266bdd68b439daa68663ffb361df0476804 100644
 --- c/packages/tui/src/context/route.tsx
@@ -2993,13 +3030,43 @@ index 7355fe54d7dc7be76600cba82f5a51ecbbfdbb03..e300e266bdd68b439daa68663ffb361d
      }
    },
 diff --git c/packages/tui/src/context/sdk.tsx i/packages/tui/src/context/sdk.tsx
-index 93180c6e21da227c1a5b8bd326a11999ed9df140..bd9ed172b37888c576847a07efa98c484aeed707 100644
+index 93180c6e21da227c1a5b8bd326a11999ed9df140..0ab71a422152b6245982b0c275680fe283edc942 100644
 --- c/packages/tui/src/context/sdk.tsx
 +++ i/packages/tui/src/context/sdk.tsx
-@@ -32,6 +32,16 @@ export const { use: useSDK, provider: SDKProvider } = createSimpleContext({
+@@ -2,7 +2,7 @@ import { createOpencodeClient } from "@opencode-ai/sdk/v2"
+ import type { GlobalEvent } from "@opencode-ai/sdk/v2"
+ import { Flag } from "@opencode-ai/core/flag/flag"
+ import { createSimpleContext } from "./helper"
+-import { batch, onCleanup, onMount } from "solid-js"
++import { batch, createSignal, onCleanup, onMount } from "solid-js"
  
-     let sdk = createSDK()
+ export type EventSource = {
+   subscribe: (handler: (event: GlobalEvent) => void) => Promise<() => void>
+@@ -18,20 +18,28 @@ export const { use: useSDK, provider: SDKProvider } = createSimpleContext({
+     events?: EventSource
+   }) => {
+     const abort = new AbortController()
+-    let sse: AbortController | undefined
++    const [connection, setConnection] = createSignal<"connecting" | "connected" | "reconnecting">("connecting")
++    let generation = 0
++    let reading = new AbortController()
  
+-    function createSDK() {
+-      return createOpencodeClient({
+-        baseUrl: props.url,
+-        signal: abort.signal,
+-        directory: props.directory,
+-        fetch: props.fetch,
+-        headers: props.headers,
+-      })
++    const sdk = createOpencodeClient({
++      baseUrl: props.url,
++      signal: abort.signal,
++      directory: props.directory,
++      fetch: props.fetch,
++      headers: props.headers,
++    })
++
 +    const request = (path: string, init?: RequestInit) => {
 +      const headers = new Headers(props.headers)
 +      new Headers(init?.headers).forEach((value, key) => headers.set(key, value))
@@ -3008,58 +3075,211 @@ index 93180c6e21da227c1a5b8bd326a11999ed9df140..bd9ed172b37888c576847a07efa98c48
 +      if (props.directory && !url.searchParams.has("directory") && !headers.has("x-opencode-directory"))
 +        url.searchParams.set("directory", props.directory)
 +      return (props.fetch ?? fetch)(url, { ...init, headers })
-+    }
-+
+     }
+ 
+-    let sdk = createSDK()
+-
      const handlers = new Set<(event: GlobalEvent) => void>()
      const emitter = {
        emit(_type: "event", event: GlobalEvent) {
-@@ -88,20 +98,24 @@ export const { use: useSDK, provider: SDKProvider } = createSimpleContext({
-         while (true) {
-           if (abort.signal.aborted || ctrl.signal.aborted) break
+@@ -48,14 +56,16 @@ export const { use: useSDK, provider: SDKProvider } = createSimpleContext({
+     let queue: GlobalEvent[] = []
+     let timer: Timer | undefined
+     let last = 0
++    const idleTimeout = 45_000
+     const retryDelay = 1000
+     const maxRetryDelay = 30000
  
--          const events = await sdk.global.event({
--            signal: ctrl.signal,
--            sseMaxRetryAttempts: 0,
--          })
-+          try {
-+            const events = await sdk.global.event({
-+              signal: ctrl.signal,
-+              sseMaxRetryAttempts: 0,
-+            })
+     const flush = () => {
++      clearTimeout(timer)
++      timer = undefined
+       if (queue.length === 0) return
+       const events = queue
+       queue = []
+-      timer = undefined
+       last = Date.now()
+       // Batch all event emissions so all store updates result in a single render
+       batch(() => {
+@@ -66,6 +76,7 @@ export const { use: useSDK, provider: SDKProvider } = createSimpleContext({
+     }
  
+     const handleEvent = (event: GlobalEvent) => {
++      if (abort.signal.aborted) return
+       queue.push(event)
+       const elapsed = Date.now() - last
+ 
+@@ -79,69 +90,127 @@ export const { use: useSDK, provider: SDKProvider } = createSimpleContext({
+       flush()
+     }
+ 
+-    function startSSE() {
+-      sse?.abort()
+-      const ctrl = new AbortController()
+-      sse = ctrl
+-      ;(async () => {
+-        let attempt = 0
+-        while (true) {
+-          if (abort.signal.aborted || ctrl.signal.aborted) break
++    let workspacesStarted = false
++    function startWorkspaces() {
++      if (!Flag.OPENCODE_EXPERIMENTAL_WORKSPACES || workspacesStarted) return
++      workspacesStarted = true
++      void sdk.sync.start(undefined, { throwOnError: true }).catch(() => {
++        workspacesStarted = false
++      })
++    }
+ 
++    async function startSSE() {
++      let attempt = 0
++      while (!abort.signal.aborted) {
++        const ctrl = new AbortController()
++        const cancel = () => ctrl.abort()
++        abort.signal.addEventListener("abort", cancel, { once: true })
++        let watchdog: Timer | undefined
++        let connectedAt: number | undefined
++        const openedAt = Date.now()
++        let lastActivity = openedAt
++        let failure = "EOF"
++        const touch = () => {
++          lastActivity = Date.now()
++          clearTimeout(watchdog)
++          watchdog = setTimeout(() => {
++            failure = "idle timeout"
++            ctrl.abort()
++          }, idleTimeout)
++        }
++        touch()
++        try {
+           const events = await sdk.global.event({
+             signal: ctrl.signal,
+             sseMaxRetryAttempts: 0,
++            onSseEvent: () => {
++              if (connectedAt !== undefined) touch()
++            },
++            onSseError: (error) => {
++              if (!ctrl.signal.aborted) failure = String(error)
++            },
+           })
+-
 -          if (Flag.OPENCODE_EXPERIMENTAL_WORKSPACES) {
 -            // Start syncing workspaces, it's important to do this after
 -            // we've started listening to events
 -            await sdk.sync.start().catch(() => {})
 -          }
-+            if (Flag.OPENCODE_EXPERIMENTAL_WORKSPACES) {
-+              // Start syncing workspaces, it's important to do this after
-+              // we've started listening to events
-+              await sdk.sync.start().catch(() => {})
+-
+           for await (const event of events.stream) {
+             if (ctrl.signal.aborted) break
++            if (connectedAt === undefined) {
++              if (event.payload.type !== "server.connected") {
++                failure = "missing server handshake"
++                break
++              }
++              connectedAt = Date.now()
++              touch()
++              setConnection("connected")
++              console.debug("TUI event stream connected", { openedAt, connectedAt, attempt })
++              startWorkspaces()
 +            }
- 
--          for await (const event of events.stream) {
--            if (ctrl.signal.aborted) break
--            handleEvent(event)
-+            for await (const event of events.stream) {
-+              if (ctrl.signal.aborted) break
-+              handleEvent(event)
-+            }
-+          } catch {
-+            if (abort.signal.aborted || ctrl.signal.aborted) break
+             handleEvent(event)
            }
+-
+-          if (timer) clearTimeout(timer)
+-          if (queue.length > 0) flush()
+-          attempt += 1
+-          if (abort.signal.aborted || ctrl.signal.aborted) break
+-
+-          // Exponential backoff
+-          const backoff = Math.min(retryDelay * 2 ** (attempt - 1), maxRetryDelay)
+-          await new Promise((resolve) => setTimeout(resolve, backoff))
++        } catch (error) {
++          if (!ctrl.signal.aborted) failure = String(error)
++        } finally {
++          clearTimeout(watchdog)
++          abort.signal.removeEventListener("abort", cancel)
++          ctrl.abort()
+         }
+-      })().catch(() => {})
++        if (abort.signal.aborted) return
++        flush()
++        generation++
++        reading.abort()
++        reading = new AbortController()
++        setConnection("reconnecting")
++        if (connectedAt !== undefined && lastActivity - connectedAt >= retryDelay) attempt = 0
++        const backoff = Math.min(retryDelay * 2 ** attempt++, maxRetryDelay)
++        console.debug("TUI event stream disconnected", { openedAt, lastActivity, failure, backoff })
++        await new Promise<void>((resolve) => {
++          const done = () => {
++            clearTimeout(retry)
++            abort.signal.removeEventListener("abort", done)
++            resolve()
++          }
++          const retry = setTimeout(done, backoff)
++          abort.signal.addEventListener("abort", done, { once: true })
++        })
++      }
+     }
  
-           if (timer) clearTimeout(timer)
-@@ -142,6 +156,7 @@ export const { use: useSDK, provider: SDKProvider } = createSimpleContext({
-       get client() {
-         return sdk
-       },
+-    onMount(async () => {
+-      if (props.events) {
+-        const unsub = await props.events.subscribe(handleEvent)
+-        onCleanup(unsub)
+-
+-        if (Flag.OPENCODE_EXPERIMENTAL_WORKSPACES) {
+-          // Start syncing workspaces, it's important to do this after
+-          // we've started listening to events
+-          await sdk.sync.start().catch(() => {})
+-        }
+-      } else {
+-        startSSE()
++    onMount(() => {
++      if (!props.events) {
++        void startSSE()
++        return
+       }
++      void props.events.subscribe(handleEvent)
++        .then((unsubscribe) => {
++          if (abort.signal.aborted) {
++            unsubscribe()
++            return
++          }
++          abort.signal.addEventListener("abort", unsubscribe, { once: true })
++          setConnection("connected")
++          startWorkspaces()
++        })
++        .catch((error) => {
++          if (abort.signal.aborted) return
++          setConnection("reconnecting")
++          console.debug("TUI event subscription failed", { error: String(error) })
++        })
+     })
+ 
+     onCleanup(() => {
+       abort.abort()
+-      sse?.abort()
+-      if (timer) clearTimeout(timer)
++      reading.abort()
++      clearTimeout(timer)
++      queue = []
+       handlers.clear()
+     })
+ 
+     return {
+-      get client() {
+-        return sdk
+-      },
++      client: sdk,
++      connection,
++      flushEvents: flush,
++      generation: () => generation,
++      readSignal: () => AbortSignal.any([reading.signal, AbortSignal.timeout(15_000)]),
++      signal: abort.signal,
 +      request,
        directory: props.directory,
        event: emitter,
        fetch: props.fetch ?? fetch,
 diff --git c/packages/tui/src/context/sync.tsx i/packages/tui/src/context/sync.tsx
-index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c475248bf 100644
+index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88d42f8bc7 100644
 --- c/packages/tui/src/context/sync.tsx
 +++ i/packages/tui/src/context/sync.tsx
 @@ -4,6 +4,8 @@ import type {
@@ -3079,18 +3299,20 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
  } from "@opencode-ai/sdk/v2"
  import { createStore, produce, reconcile } from "solid-js/store"
  import { useProject } from "./project"
-@@ -28,16 +31,68 @@ import { useTuiStartup } from "./runtime"
+@@ -28,16 +31,70 @@ import { useTuiStartup } from "./runtime"
  import { createSimpleContext } from "./helper"
  import { useExit } from "./exit"
  import { useArgs } from "./args"
 -import { batch, onMount } from "solid-js"
-+import { batch, createSignal, onMount } from "solid-js"
++import { batch, createSignal, onCleanup, onMount, untrack } from "solid-js"
 +import { sessionListFilter } from "../component/session-list-target"
  import path from "path"
  import { useKV } from "./kv"
  import { usePermission } from "./permission"
 +import { operationFromStructured } from "../util/operation"
 +import { toolDisplayMetadata } from "../util/tool-display"
++
++type PendingQuestion = QuestionRequest & { source?: "v2" }
  
  const emptyConsoleState: ConsoleState = {
    consoleManagedProviders: [],
@@ -3149,7 +3371,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
  function search<T>(items: T[], target: string, key: (item: T) => string) {
    let left = 0
    let right = items.length - 1
-@@ -55,8 +110,226 @@ function compareMessage(a: Message, b: Message) {
+@@ -55,8 +112,244 @@ function compareMessage(a: Message, b: Message) {
    return a.time.created - b.time.created || a.id.localeCompare(b.id)
  }
  
@@ -3218,6 +3440,24 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
 +    }
 +  }
 +  return { info: info as unknown as Message, parts }
++}
++
++function mergeSessionMessages(sessionID: string, legacy: { info: Message; parts: Part[] }[], v2: unknown[]) {
++  const byID = new Map(legacy.map((message) => [message.info.id, message]))
++  for (const message of v2) {
++    const adapted = adaptV2Message(sessionID, message)
++    if (!adapted) continue
++    const existing = byID.get(adapted.info.id)
++    if (!existing) {
++      byID.set(adapted.info.id, adapted)
++      continue
++    }
++    const info = existing.info.role === "user" && adapted.info.role === "user"
++      ? { ...adapted.info, agent: existing.info.agent, model: existing.info.model }
++      : adapted.info
++    byID.set(info.id, { info, parts: existing.parts })
++  }
++  return [...byID.values()]
 +}
 +
 +function adaptV2Permission(input: {
@@ -3376,7 +3616,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
  export const {
    context: SyncContext,
    use: useSync,
-@@ -87,6 +360,7 @@ export const {
+@@ -87,6 +380,7 @@ export const {
        }
        config: Config
        session: Session[]
@@ -3384,7 +3624,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
        session_status: {
          [sessionID: string]: SessionStatus
        }
-@@ -132,6 +406,7 @@ export const {
+@@ -132,6 +426,7 @@ export const {
        provider_default: {},
        session: [],
        session_status: {},
@@ -3392,17 +3632,52 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
        session_diff: {},
        todo: {},
        message: {},
-@@ -148,8 +423,41 @@ export const {
+@@ -148,16 +443,161 @@ export const {
      const sdk = useSDK()
  
      const fullSyncedSessions = new Set<string>()
+-    const syncingSessions = new Map<string, Promise<void>>()
+-    const hydratingSessions = new Map<string, { messages: Set<string>; parts: Set<string> }>()
++    const deletedSessions = new Set<string>()
++    const transcriptRevisions = new Map<string, number>()
++    const todoRevisions = new Map<string, number>()
++    const questionRevisions = new Map<string, number>()
++    const seenEvents = new Set<string>()
++    let connectionRevision = 0
++    let connected = false
++    let viewRevision = 0
++    let active: { sessionID: string; pending: () => string[] } | undefined
++    let reconnectTimer: Timer | undefined
++    let reconnecting = false
++    let reconcileAgain = false
++    const [reconciliation, setReconciliation] = createSignal<"current" | "syncing" | "stale">("current")
++    const updateTranscript = (sessionID: string) => {
++      transcriptRevisions.set(sessionID, (transcriptRevisions.get(sessionID) ?? 0) + 1)
++    }
++    const readGuard = (sessionID: string) => {
++      const generation = sdk.generation()
++      const connection = connectionRevision
++      const scope = project.workspace.revision()
++      const session = result.session.get(sessionID)
++      const directory = session?.directory
++      const sessionWorkspace = session?.workspaceID
++      const subdirectory = session?.path
++      return () => {
++        const current = result.session.get(sessionID)
++        return !sdk.signal.aborted && !deletedSessions.has(sessionID) &&
++          generation === sdk.generation() && connection === connectionRevision &&
++          scope === project.workspace.revision() &&
++          (!session || (current?.directory === directory && current?.workspaceID === sessionWorkspace &&
++            current?.path === subdirectory))
++      }
++    }
 +    const sessionMessageWindow = 30
 +    const sessionSourcePageSize = Math.ceil(sessionMessageWindow / 2)
-     const syncingSessions = new Map<string, Promise<void>>()
++    const syncingSessions = new Map<string, { task: Promise<void>; valid: () => boolean }>()
 +    const syncingDiffs = new Map<string, Promise<void>>()
 +    const previousV2Cursor = new Map<string, string>()
 +    const previousLegacyCursor = new Map<string, string>()
-     const hydratingSessions = new Map<string, { messages: Set<string>; parts: Set<string> }>()
++    const hydratingSessions = new Map<string, { messages: Set<string>; parts: Set<string>; missedUpdate: boolean }>()
 +    const sessionRevisions = new Map<string, number>()
 +    const permissionRevisions = new Map<string, number>()
 +    const permissionRefreshes = new Map<string, Promise<void>>()
@@ -3432,13 +3707,21 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
 +      return permissionRevisions.get(sessionID)!
 +    }
      const touchMessage = (sessionID: string, messageID: string) => {
++      updateTranscript(sessionID)
        hydratingSessions.get(sessionID)?.messages.add(messageID)
      }
-@@ -157,7 +465,78 @@ export const {
+     const touchPart = (sessionID: string, partID: string) => {
++      updateTranscript(sessionID)
        hydratingSessions.get(sessionID)?.parts.add(partID)
      }
  
 -    function sessionListQuery(): { scope?: "project"; path?: string } {
++    const missedUpdate = (sessionID: string) => {
++      updateTranscript(sessionID)
++      const hydration = hydratingSessions.get(sessionID)
++      if (hydration) hydration.missedUpdate = true
++    }
++
 +    // The default session renderer consumes the legacy-shaped message/part
 +    // stores below. V2 sessions never emit the legacy `message.*` events, so
 +    // the `session.next.*` cases further down upsert the same shapes live,
@@ -3514,7 +3797,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
        if (!kv.get("session_directory_filter_enabled", true)) return { scope: "project" }
        if (!project.data.instance.path.worktree || !project.data.instance.path.directory) return { scope: "project" }
        return {
-@@ -167,22 +546,208 @@ export const {
+@@ -167,22 +607,314 @@ export const {
        }
      }
  
@@ -3531,6 +3814,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
          .then((x) => (x.data ?? []).toSorted((a, b) => a.id.localeCompare(b.id)))
      }
  
+-    event.subscribe((event, { directory, workspace }) => {
 +    function applySessionList(sessions: Session[], revisions: Map<string, number>) {
 +      const current = new Map(store.session.map((session) => [session.id, session]))
 +      const listed = new Map(sessions.map((session) => [session.id, session]))
@@ -3567,11 +3851,14 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
 +      }
 +      const pending = workspaceRequests.get(key)
 +      if (!force && pending) return pending
++      const generation = sdk.generation()
++      const scope = project.workspace.revision()
 +      const revision = (workspaceRequestRevisions.get(key) ?? 0) + 1
 +      workspaceRequestRevisions.set(key, revision)
 +      const task = request(workspace)
 +        .then((value) => {
-+          if (project.workspace.current() !== workspace || workspaceRequestRevisions.get(key) !== revision) return
++          if (sdk.signal.aborted || generation !== sdk.generation() || scope !== project.workspace.revision() ||
++              workspaceRequestRevisions.get(key) !== revision) return
 +          workspaceValues.set(key, value)
 +          apply(value)
 +          workspaceLoaded.add(key)
@@ -3661,21 +3948,36 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
 +    function refreshPermissions(sessionIDs: string[]) {
 +      const targets = [...new Set(sessionIDs)]
 +      if (targets.length === 0) return Promise.resolve()
-+      const key = targets.toSorted().join(",")
++      const first = result.session.get(targets[0])
++      const workspace = first ? first.workspaceID : project.workspace.current()
++      const directory = first?.directory
++      const guards = targets.map(readGuard)
++      const key = JSON.stringify([connectionRevision, sdk.generation(), workspace, directory, targets])
 +      const pending = permissionRefreshes.get(key)
 +      if (pending) return pending
++      const signal = sdk.readSignal()
 +      const revisions = new Map(targets.map((sessionID) => [sessionID, permissionRevisions.get(sessionID) ?? 0]))
 +      const task = Promise.all([
-+        sdk.client.permission.list(undefined, { throwOnError: true }),
-+        ...targets.map((sessionID) => sdk.client.v2.session.permission.list({ sessionID }, { throwOnError: true })),
++        sdk.client.permission.list({ directory, workspace }, { signal, throwOnError: true }),
++        ...targets.map((sessionID) => sdk.client.v2.session.permission.list({ sessionID }, { signal, throwOnError: true })),
 +      ])
 +        .then(([legacy, ...v2]) => {
++          sdk.flushEvents()
 +          for (const [index, sessionID] of targets.entries()) {
++            if (!guards[index]()) continue
 +            if ((permissionRevisions.get(sessionID) ?? 0) !== revisions.get(sessionID)) continue
 +            const requests = [
 +              ...(legacy.data ?? []).filter((request) => request.sessionID === sessionID),
 +              ...(v2[index].data?.data ?? []).map(adaptV2Permission),
 +            ].toSorted((a, b) => a.id.localeCompare(b.id))
++            for (const request of store.permission[sessionID] ?? []) permissionScopes.delete(permissionKey(request))
++            for (const request of requests) {
++              permissionScopes.set(permissionKey(request), {
++                directory: result.session.get(sessionID)?.directory ?? directory ?? sdk.directory ?? "",
++                workspace,
++                generation: revisions.get(sessionID) ?? 0,
++              })
++            }
 +            setStore("permission", sessionID, reconcile(requests))
 +          }
 +        })
@@ -3686,10 +3988,80 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
 +      return task
 +    }
 +
-+    function forgetSession(sessionID: string) {
++    async function refreshQuestions(sessionIDs: string[]) {
++      if (sessionIDs.length === 0) return
++      const first = result.session.get(sessionIDs[0])
++      const reads = sessionIDs.map((sessionID) => ({
++        sessionID,
++        valid: readGuard(sessionID),
++        revision: questionRevisions.get(sessionID),
++      }))
++      const signal = sdk.readSignal()
++      const [legacy, ...v2] = await Promise.all([
++        sdk.client.question.list(
++          { directory: first?.directory, workspace: first?.workspaceID },
++          { signal, throwOnError: true },
++        ),
++        ...sessionIDs.map((sessionID) => sdk.client.v2.session.question.list({ sessionID }, { signal, throwOnError: true })),
++      ])
++      sdk.flushEvents()
++      if (!Array.isArray(legacy.data)) throw new Error("Invalid question response")
++      for (const [index, read] of reads.entries()) {
++        if (!read.valid() || questionRevisions.get(read.sessionID) !== read.revision) continue
++        const requests: PendingQuestion[] = [
++          ...legacy.data.filter((request) => request.sessionID === read.sessionID),
++          ...(v2[index].data?.data ?? []).map((request) => ({ ...request, source: "v2" as const })),
++        ]
++        setStore("question", read.sessionID, reconcile(requests.toSorted((a, b) => a.id.localeCompare(b.id))))
++      }
++    }
++
++    const pendingRefreshes = new Map<string, Promise<void>>()
++
++    function refreshPending(sessionIDs: string[]) {
++      const scopes = new Map<string, string[]>()
++      for (const sessionID of new Set(sessionIDs)) {
++        if (deletedSessions.has(sessionID)) continue
++        const session = result.session.get(sessionID)
++        const scope = JSON.stringify([session?.directory, session?.workspaceID])
++        const entries = scopes.get(scope) ?? []
++        entries.push(sessionID)
++        scopes.set(scope, entries)
++      }
++      const key = JSON.stringify([sdk.generation(), connectionRevision, project.workspace.revision(), [...scopes]])
++      const existing = pendingRefreshes.get(key)
++      if (existing) return existing
++      const guards = new Map(sessionIDs.map((sessionID) => [sessionID, readGuard(sessionID)]))
++      const task = (async () => {
++        const errors: unknown[] = []
++        for (const entries of scopes.values()) {
++          for (let index = 0; index < entries.length; index += 4) {
++            const targets = entries.slice(index, index + 4).filter((id) => guards.get(id)?.())
++            if (!targets.length) continue
++            const results = await Promise.allSettled([refreshPermissions(targets), refreshQuestions(targets)])
++            for (const outcome of results) if (outcome.status === "rejected") errors.push(outcome.reason)
++          }
++        }
++        if (errors.length) throw new AggregateError(errors, "Could not refresh pending requests")
++      })().finally(() => pendingRefreshes.delete(key))
++      pendingRefreshes.set(key, task)
++      return task
++    }
++
++    function invalidateHistory(sessionID: string) {
 +      fullSyncedSessions.delete(sessionID)
++      syncingSessions.delete(sessionID)
++      hydratingSessions.delete(sessionID)
 +      previousLegacyCursor.delete(sessionID)
 +      previousV2Cursor.delete(sessionID)
++    }
++
++    function forgetSession(sessionID: string) {
++      deletedSessions.add(sessionID)
++      invalidateHistory(sessionID)
++      transcriptRevisions.delete(sessionID)
++      questionRevisions.delete(sessionID)
++      todoRevisions.delete(sessionID)
 +      permissionRevisions.delete(sessionID)
 +      diffRevisions.delete(sessionID)
 +      for (const key of permissionScopes.keys()) {
@@ -3709,23 +4081,43 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
 +      )
 +    }
 +
-     event.subscribe((event, { directory, workspace }) => {
++    const unsubscribe = event.subscribe((event, { directory, workspace }) => {
++      if (event.id) {
++        if (seenEvents.has(event.id)) return
++        seenEvents.add(event.id)
++        if (seenEvents.size > 8192) seenEvents.delete(seenEvents.values().next().value!)
++      }
++      const properties = event.properties
++      if (properties && "sessionID" in properties && typeof properties.sessionID === "string" &&
++          deletedSessions.has(properties.sessionID)) return
        switch (event.type) {
-         case "server.instance.disposed":
-           void bootstrap()
+-        case "server.instance.disposed":
+-          void bootstrap()
++        case "server.connected": {
++          const initial = !connected && sdk.generation() === 0
++          connected = true
++          if (!initial) resetConnectionReads()
            break
++        }
++        case "server.instance.disposed":
++          if (directory === (active ? result.session.get(active.sessionID)?.directory : project.instance.directory()))
++            resetConnectionReads()
++          break
++        case "global.disposed":
++          resetConnectionReads()
++          break
 +        case "permission.v2.replied":
          case "permission.replied": {
++          markPermissionChanged(event.properties.sessionID)
            const requests = store.permission[event.properties.sessionID]
            if (!requests) break
            const match = search(requests, event.properties.requestID, (r) => r.id)
            if (!match.found) break
-+          markPermissionChanged(event.properties.sessionID)
 +          permissionScopes.delete(`${event.properties.sessionID}:${event.properties.requestID}`)
            setStore(
              "permission",
              event.properties.sessionID,
-@@ -193,37 +758,32 @@ export const {
+@@ -193,39 +925,38 @@ export const {
            break
          }
  
@@ -3782,10 +4174,35 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
 +          break
 +        }
 +
++        case "question.v2.replied":
++        case "question.v2.rejected":
          case "question.replied":
          case "question.rejected": {
++          const sessionID = event.properties.sessionID
++          questionRevisions.set(sessionID, (questionRevisions.get(sessionID) ?? 0) + 1)
            const requests = store.question[event.properties.sessionID]
-@@ -267,10 +827,13 @@ export const {
+           if (!requests) break
+           const match = search(requests, event.properties.requestID, (r) => r.id)
+@@ -240,8 +971,12 @@ export const {
+           break
+         }
+ 
++        case "question.v2.asked":
+         case "question.asked": {
+-          const request = event.properties
++          const request: PendingQuestion = event.type === "question.v2.asked"
++            ? { ...event.properties, source: "v2" }
++            : event.properties
++          questionRevisions.set(request.sessionID, (questionRevisions.get(request.sessionID) ?? 0) + 1)
+           const requests = store.question[request.sessionID]
+           if (!requests) {
+             setStore("question", request.sessionID, [request])
+@@ -263,14 +998,18 @@ export const {
+         }
+ 
+         case "todo.updated":
++          todoRevisions.set(event.properties.sessionID, (todoRevisions.get(event.properties.sessionID) ?? 0) + 1)
+           setStore("todo", event.properties.sessionID, event.properties.todos)
            break
  
          case "session.diff":
@@ -3799,23 +4216,34 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
            const result = search(store.session, event.properties.info.id, (s) => s.id)
            if (result.found) {
              setStore(
-@@ -283,6 +846,7 @@ export const {
+@@ -283,8 +1022,16 @@ export const {
            break
          }
          case "session.updated": {
++          if (deletedSessions.has(event.properties.info.id)) break
 +          markSessionChanged(event.properties.info.id)
            const result = search(store.session, event.properties.info.id, (s) => s.id)
            if (result.found) {
++            const current = store.session[result.index]
++            if (current.directory !== event.properties.info.directory ||
++                current.workspaceID !== event.properties.info.workspaceID) {
++              invalidateHistory(current.id)
++              if (active?.sessionID === current.id) scheduleReconciliation()
++            }
              setStore("session", result.index, reconcile(event.properties.info))
-@@ -298,6 +862,7 @@ export const {
+             break
+           }
+@@ -298,6 +1045,9 @@ export const {
          }
  
          case "session.next.moved": {
++          invalidateHistory(event.properties.sessionID)
++          if (active?.sessionID === event.properties.sessionID) scheduleReconciliation()
 +          markSessionChanged(event.properties.sessionID)
            const result = search(store.session, event.properties.sessionID, (s) => s.id)
            if (!result.found) break
            setStore(
-@@ -313,49 +878,302 @@ export const {
+@@ -313,56 +1063,322 @@ export const {
            break
          }
  
@@ -3900,10 +4328,13 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
 +
 +        case "session.next.step.ended": {
 +          const props = event.properties
-+          touchMessage(props.sessionID, props.assistantMessageID)
 +          const messages = store.message[props.sessionID]
 +          const index = messages?.findIndex((item) => item.id === props.assistantMessageID) ?? -1
-+          if (index === -1) break
++          if (index === -1) {
++            missedUpdate(props.sessionID)
++            break
++          }
++          touchMessage(props.sessionID, props.assistantMessageID)
 +          setStore(
 +            "message",
 +            props.sessionID,
@@ -3921,10 +4352,13 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
 +
 +        case "session.next.step.failed": {
 +          const props = event.properties
-+          touchMessage(props.sessionID, props.assistantMessageID)
 +          const messages = store.message[props.sessionID]
 +          const index = messages?.findIndex((item) => item.id === props.assistantMessageID) ?? -1
-+          if (index === -1) break
++          if (index === -1) {
++            missedUpdate(props.sessionID)
++            break
++          }
++          touchMessage(props.sessionID, props.assistantMessageID)
 +          setStore(
 +            "message",
 +            props.sessionID,
@@ -3955,7 +4389,10 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
 +          const props = event.properties
 +          const parts = store.part[props.assistantMessageID]
 +          const index = parts?.findIndex((part) => part.id === props.textID) ?? -1
-+          if (index === -1) break
++          if (index === -1) {
++            missedUpdate(props.sessionID)
++            break
++          }
 +          touchPart(props.sessionID, props.textID)
 +          setStore(
 +            "part",
@@ -3998,7 +4435,10 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
 +          const props = event.properties
 +          const parts = store.part[props.assistantMessageID]
 +          const index = parts?.findIndex((part) => part.id === props.reasoningID) ?? -1
-+          if (index === -1) break
++          if (index === -1) {
++            missedUpdate(props.sessionID)
++            break
++          }
 +          touchPart(props.sessionID, props.reasoningID)
 +          setStore(
 +            "part",
@@ -4101,6 +4541,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
 +            }
 +          })()
 +          if (part) upsertPart(part)
++          else if (!previous) missedUpdate(props.sessionID)
 +          break
 +        }
 +
@@ -4156,7 +4597,16 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
            break
          }
          case "message.removed": {
-@@ -374,24 +1192,7 @@ export const {
+           touchMessage(event.properties.sessionID, event.properties.messageID)
+           const messages = store.message[event.properties.sessionID]
+-          const index = messages.findIndex((message) => message.id === event.properties.messageID)
+-          if (index !== -1) {
++          const index = messages?.findIndex((message) => message.id === event.properties.messageID)
++          if (index !== undefined && index !== -1) {
+             setStore(
+               "message",
+               event.properties.sessionID,
+@@ -374,32 +1390,17 @@ export const {
            break
          }
          case "message.part.updated": {
@@ -4182,7 +4632,29 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
            break
          }
  
-@@ -431,14 +1232,18 @@ export const {
+         case "message.part.delta": {
+           const parts = store.part[event.properties.messageID]
+-          if (!parts) break
+-          const result = search(parts, event.properties.partID, (part) => part.id)
+-          if (!result.found) break
++          const result = search(parts ?? [], event.properties.partID, (part) => part.id)
++          if (!result.found) {
++            missedUpdate(event.properties.sessionID)
++            break
++          }
+           touchPart(event.properties.sessionID, event.properties.partID)
+           setStore(
+             "part",
+@@ -417,7 +1418,7 @@ export const {
+         case "message.part.removed": {
+           touchPart(event.properties.sessionID, event.properties.partID)
+           const parts = store.part[event.properties.messageID]
+-          const result = search(parts, event.properties.partID, (part) => part.id)
++          const result = search(parts ?? [], event.properties.partID, (part) => part.id)
+           if (result.found) {
+             setStore(
+               "part",
+@@ -431,14 +1432,18 @@ export const {
          }
  
          case "lsp.updated": {
@@ -4204,7 +4676,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
            }
            break
          }
-@@ -450,105 +1255,62 @@ export const {
+@@ -450,105 +1455,62 @@ export const {
  
      async function bootstrap(input: { fatal?: boolean } = {}) {
        const fatal = input.fatal ?? true
@@ -4354,9 +4826,17 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
      }
  
      onMount(() => {
-@@ -558,6 +1320,100 @@ export const {
+@@ -557,7 +1519,108 @@ export const {
+ 
      const result = {
        data: store,
++      reconciliation,
++      transportStatus() {
++        if (sdk.connection() === "connecting") return "Connecting…"
++        if (sdk.connection() === "reconnecting") return "Reconnecting…"
++        if (reconciliation() === "syncing") return "Refreshing session…"
++        if (reconciliation() === "stale") return "Session may be out of date"
++      },
        set: setStore,
 +      load: {
 +        consoleState(force = false) {
@@ -4455,7 +4935,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
        get status() {
          return store.status
        },
-@@ -577,9 +1433,19 @@ export const {
+@@ -577,9 +1640,19 @@ export const {
          query() {
            return sessionListQuery()
          },
@@ -4477,40 +4957,71 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
          },
          status(sessionID: string) {
            const session = result.session.get(sessionID)
-@@ -597,21 +1463,50 @@ export const {
-           if (syncing) return syncing
-           const tracker = { messages: new Set<string>(), parts: new Set<string>() }
+@@ -591,27 +1664,77 @@ export const {
+           if (last.role === "user") return "working"
+           return last.time.completed ? "idle" : "working"
+         },
++        recover(sessionID: string) {
++          if (active?.sessionID !== sessionID) return
++          setReconciliation("stale")
++          scheduleReconciliation(3000)
++        },
++        activate(sessionID: string, pending: () => string[]) {
++          const view = { sessionID, pending }
++          viewRevision++
++          active = view
++          if (untrack(reconciliation) !== "current") scheduleReconciliation()
++          return () => {
++            if (active !== view) return
++            viewRevision++
++            active = undefined
++          }
++        },
+         async sync(sessionID: string) {
+-          if (fullSyncedSessions.has(sessionID)) return
++          if (deletedSessions.has(sessionID) || fullSyncedSessions.has(sessionID)) return
++          const guard = readGuard(sessionID)
++          const view = active?.sessionID === sessionID ? viewRevision : undefined
++          const valid = () => guard() && (view === undefined || view === viewRevision)
++          const todoRevision = todoRevisions.get(sessionID)
+           const syncing = syncingSessions.get(sessionID)
+-          if (syncing) return syncing
+-          const tracker = { messages: new Set<string>(), parts: new Set<string>() }
++          if (syncing?.valid()) return syncing.task
++          const tracker = { messages: new Set<string>(), parts: new Set<string>(), missedUpdate: false }
            hydratingSessions.set(sessionID, tracker)
 +          const sessionRevision = sessionRevisions.get(sessionID) ?? 0
            const task = (async () => {
 -            const [session, messages, todo, diff] = await Promise.all([
-+            const [session, messages, v2Messages, todo] = await Promise.all([
-               sdk.client.session.get({ sessionID }, { throwOnError: true }),
+-              sdk.client.session.get({ sessionID }, { throwOnError: true }),
 -              sdk.client.session.messages({ sessionID, limit: 100 }),
-+              sdk.client.session.messages({ sessionID, limit: sessionSourcePageSize }, { throwOnError: true }),
+-              sdk.client.session.todo({ sessionID }),
+-              sdk.client.session.diff({ sessionID }),
++            const signal = sdk.readSignal()
++            const [session, messages, v2Messages, todo] = await Promise.allSettled([
++              sdk.client.session.get({ sessionID }, { signal }),
++              sdk.client.session.messages({ sessionID, limit: sessionSourcePageSize }, { signal, throwOnError: true }),
 +              sdk.client.v2.session.messages(
 +                { sessionID, limit: sessionSourcePageSize },
-+                { throwOnError: true },
++                { signal, throwOnError: true },
 +              ),
-               sdk.client.session.todo({ sessionID }),
--              sdk.client.session.diff({ sessionID }),
++              sdk.client.session.todo({ sessionID }, { signal }),
              ])
-+            if (!Array.isArray(messages.data)) throw new Error("Invalid session messages response")
-+            if (!Array.isArray(v2Messages.data?.data)) throw new Error("Invalid V2 session messages response")
-+            if (!session.data) throw new Error("Invalid session response")
-+            const byID = new Map((messages.data ?? []).map((message) => [message.info.id, message]))
-+            for (const message of v2Messages.data.data) {
-+              const adapted = adaptV2Message(sessionID, message)
-+              if (adapted) {
-+                const legacy = byID.get(adapted.info.id)
-+                const info =
-+                  legacy?.info.role === "user" && adapted.info.role === "user"
-+                    ? { ...adapted.info, agent: legacy.info.agent, model: legacy.info.model }
-+                    : adapted.info
-+                byID.set(adapted.info.id, legacy ? { info, parts: legacy.parts } : adapted)
-+              }
++            sdk.flushEvents()
++            if (!valid()) return
++            if (session.status === "fulfilled" && session.value.response.status === 404) {
++              markSessionChanged(sessionID)
++              forgetSession(sessionID)
++              setStore("session", (sessions) => sessions.filter((item) => item.id !== sessionID))
++              return
 +            }
-+            const combinedMessages = [...byID.values()]
++            if (session.status === "rejected") throw session.reason
++            if (messages.status === "rejected") throw messages.reason
++            if (v2Messages.status === "rejected") throw v2Messages.reason
++            if (!Array.isArray(messages.value.data)) throw new Error("Invalid session messages response")
++            if (!Array.isArray(v2Messages.value.data?.data)) throw new Error("Invalid V2 session messages response")
++            if (!session.value.data) throw new Error("Invalid session response")
++            const combinedMessages = mergeSessionMessages(sessionID, messages.value.data, v2Messages.value.data.data)
              setStore(
                produce((draft) => {
                  const match = search(draft.session, sessionID, (s) => s.id)
@@ -4521,21 +5032,22 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
 +                const sessionInfo =
 +                  (sessionRevisions.get(sessionID) ?? 0) !== sessionRevision && currentSession
 +                    ? currentSession
-+                    : session.data!
++                    : session.value.data!
 +                if (match.found) draft.session[match.index] = sessionInfo
 +                if (!match.found) {
 +                  // A list captured before hydration must preserve this entry.
 +                  markSessionChanged(sessionID)
-+                  draft.session.splice(match.index, 0, session.data!)
++                  draft.session.splice(match.index, 0, session.value.data!)
 +                }
-+                if (todo.data) draft.todo[sessionID] = todo.data
++                if (todo.status === "fulfilled" && todo.value.data && todoRevisions.get(sessionID) === todoRevision)
++                  draft.todo[sessionID] = todo.value.data
                  const currentMessages = draft.message[sessionID] ?? []
 -                const infos = (messages.data ?? []).flatMap((message) => {
 +                const infos = combinedMessages.flatMap((message) => {
                    if (!tracker.messages.has(message.info.id)) return [message.info]
                    const current = currentMessages.find((item) => item.id === message.info.id)
                    return current ? [current] : []
-@@ -622,10 +1517,10 @@ export const {
+@@ -622,10 +1745,10 @@ export const {
                    ),
                  )
                  infos.sort(compareMessage)
@@ -4549,62 +5061,79 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
                    if (!visibleIDs.has(message.info.id)) {
                      delete draft.part[message.info.id]
                      continue
-@@ -654,9 +1549,13 @@ export const {
+@@ -652,22 +1775,158 @@ export const {
+                   )
+                   draft.part[message.info.id] = parts
                  }
-                 for (const message of removed) delete draft.part[message.id]
+-                for (const message of removed) delete draft.part[message.id]
++                for (const message of [...currentMessages, ...removed]) {
++                  if (!visibleIDs.has(message.id)) delete draft.part[message.id]
++                }
                  draft.message[sessionID] = visible
 -                draft.session_diff[sessionID] = diff.data ?? []
                }),
              )
-+            const legacyCursor = messages.response.headers.get("x-next-cursor")
++            const legacyCursor = messages.value.response.headers.get("x-next-cursor")
 +            if (legacyCursor) previousLegacyCursor.set(sessionID, legacyCursor)
 +            else previousLegacyCursor.delete(sessionID)
-+            if (v2Messages.data.cursor?.next) previousV2Cursor.set(sessionID, v2Messages.data.cursor.next)
++            if (v2Messages.value.data.cursor?.next) previousV2Cursor.set(sessionID, v2Messages.value.data.cursor.next)
 +            else previousV2Cursor.delete(sessionID)
++            // An incremental event can arrive before its message or tool exists locally.
++            if (tracker.missedUpdate && active?.sessionID === sessionID) {
++              scheduleReconciliation(250)
++              return
++            }
              fullSyncedSessions.add(sessionID)
            })().finally(() => {
-             syncingSessions.delete(sessionID)
-@@ -665,9 +1564,85 @@ export const {
-           syncingSessions.set(sessionID, task)
+-            syncingSessions.delete(sessionID)
+-            hydratingSessions.delete(sessionID)
++            if (syncingSessions.get(sessionID)?.task === task) syncingSessions.delete(sessionID)
++            if (hydratingSessions.get(sessionID) === tracker) hydratingSessions.delete(sessionID)
+           })
+-          syncingSessions.set(sessionID, task)
++          syncingSessions.set(sessionID, { task, valid })
            return task
          },
 +        diff(sessionID: string) {
 +          return loadSessionDiff(sessionID)
 +        },
 +        async previous(sessionID: string) {
++          if (sdk.connection() === "reconnecting") return
++          if (!fullSyncedSessions.has(sessionID)) return false
++          const valid = readGuard(sessionID)
++          const view = viewRevision
++          const revision = transcriptRevisions.get(sessionID)
 +          const legacyCursor = previousLegacyCursor.get(sessionID)
 +          const v2Cursor = previousV2Cursor.get(sessionID)
 +          if (!legacyCursor && !v2Cursor) return false
-+          const [legacyResponse, v2Response] = await Promise.all([
++          const signal = sdk.readSignal()
++          const [legacy, v2] = await Promise.allSettled([
 +            legacyCursor
 +              ? sdk.client.session.messages(
 +                  { sessionID, limit: sessionSourcePageSize, before: legacyCursor },
-+                  { throwOnError: true },
++                  { signal, throwOnError: true },
 +                )
 +              : undefined,
 +            v2Cursor
 +              ? sdk.client.v2.session.messages(
 +                  { sessionID, limit: sessionSourcePageSize, cursor: v2Cursor },
-+                  { throwOnError: true },
++                  { signal, throwOnError: true },
 +                )
 +              : undefined,
 +          ])
++          sdk.flushEvents()
++          if (!valid() || view !== viewRevision || revision !== transcriptRevisions.get(sessionID) ||
++              legacyCursor !== previousLegacyCursor.get(sessionID) || v2Cursor !== previousV2Cursor.get(sessionID)) return
++          if (legacy.status === "rejected") throw legacy.reason
++          if (v2.status === "rejected") throw v2.reason
++          const legacyResponse = legacy.value
++          const v2Response = v2.value
 +          if (legacyResponse && !Array.isArray(legacyResponse.data))
 +            throw new Error("Invalid legacy session messages response")
 +          if (v2Response && !Array.isArray(v2Response.data?.data))
 +            throw new Error("Invalid V2 session messages response")
-+          const byID = new Map((legacyResponse?.data ?? []).map((message) => [message.info.id, message]))
-+          for (const message of v2Response?.data?.data ?? []) {
-+            const adapted = adaptV2Message(sessionID, message)
-+            if (!adapted) continue
-+            const legacy = byID.get(adapted.info.id)
-+            const info =
-+              legacy?.info.role === "user" && adapted.info.role === "user"
-+                ? { ...adapted.info, agent: legacy.info.agent, model: legacy.info.model }
-+                : adapted.info
-+            byID.set(adapted.info.id, legacy ? { info, parts: legacy.parts } : { info, parts: adapted.parts })
-+          }
-+          const messages = [...byID.values()].toSorted((a, b) => compareMessage(a.info, b.info))
++          const messages = mergeSessionMessages(sessionID, legacyResponse?.data ?? [], v2Response?.data?.data ?? [])
++            .sort((a, b) => compareMessage(a.info, b.info))
 +          setStore(
 +            produce((draft) => {
 +              const visible = messages.map((message) => message.info)
@@ -4615,6 +5144,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
 +              draft.message[sessionID] = visible
 +            }),
 +          )
++          updateTranscript(sessionID)
 +          const nextLegacyCursor = legacyResponse?.response.headers.get("x-next-cursor")
 +          if (nextLegacyCursor) previousLegacyCursor.set(sessionID, nextLegacyCursor)
 +          else previousLegacyCursor.delete(sessionID)
@@ -4623,6 +5153,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
 +          return true
 +        },
 +      },
++      pending: { refresh: refreshPending },
 +      permission: {
 +        refresh(sessionIDs: string[]) {
 +          return refreshPermissions(sessionIDs)
@@ -4634,17 +5165,61 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c
        bootstrap,
      }
 +
-+    event.subscribe((event) => {
-+      if (event.type !== "server.connected") return
-+      const sessions = [...fullSyncedSessions]
++    function scheduleReconciliation(delay = 0) {
++      clearTimeout(reconnectTimer)
++      if (sdk.signal.aborted || sdk.connection() === "reconnecting") return
++      if (reconnecting) {
++        reconcileAgain = true
++        return
++      }
++      reconnectTimer = setTimeout(() => void reconcileActive(), delay)
++    }
++
++    async function reconcileActive() {
++      const view = active
++      if (!view) {
++        setReconciliation("current")
++        return
++      }
++      const generation = sdk.generation()
++      const revision = connectionRevision
++      const valid = () => !sdk.signal.aborted && generation === sdk.generation() && revision === connectionRevision
++      reconnecting = true
++      setReconciliation("syncing")
++      const started = Date.now()
++      const history = await Promise.allSettled([result.session.sync(view.sessionID)])
++      const targets = [...new Set([view.sessionID, ...view.pending()])].filter((id) => !deletedSessions.has(id))
++      const pending = valid() && active === view && !deletedSessions.has(view.sessionID)
++        ? await Promise.allSettled([refreshPending(targets), result.load.sessionStatus(true)])
++        : []
++      const results = [...history, ...pending]
++      reconnecting = false
++      const failed = results.some((outcome) => outcome.status === "rejected")
++      if (valid() && active === view) {
++        setReconciliation(failed ? "stale" : "current")
++        console.debug("TUI session reconciled", { sessionID: view.sessionID, elapsed: Date.now() - started, failed })
++      }
++      if (reconcileAgain || (valid() && active !== view)) {
++        reconcileAgain = false
++        scheduleReconciliation()
++      } else if (valid() && failed) scheduleReconciliation(3000)
++    }
++
++    function resetConnectionReads() {
++      connectionRevision++
 +      fullSyncedSessions.clear()
++      syncingSessions.clear()
++      hydratingSessions.clear()
 +      previousLegacyCursor.clear()
 +      previousV2Cursor.clear()
-+      void bootstrap({ fatal: false })
-+        .catch(() => undefined)
-+        .finally(() => {
-+          for (const sessionID of sessions) void result.session.sync(sessionID).catch(() => undefined)
-+        })
++      setReconciliation("syncing")
++      scheduleReconciliation()
++      void bootstrap({ fatal: false }).catch(() => undefined)
++    }
++
++    onCleanup(() => {
++      clearTimeout(reconnectTimer)
++      unsubscribe()
 +    })
 +
      return result
@@ -5805,7 +6380,7 @@ index b7d01842060b31f4a6127b82d65ee22c3e45a6f4..8728ac602db6249ffefb4fa889b7cd70
            title: "Fork",
            value: "session.fork",
 diff --git c/packages/tui/src/routes/session/index.tsx i/packages/tui/src/routes/session/index.tsx
-index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff33435fc1f 100644
+index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c3185de4a 100644
 --- c/packages/tui/src/routes/session/index.tsx
 +++ i/packages/tui/src/routes/session/index.tsx
 @@ -73,6 +73,7 @@ import { setPreLayoutSiblingMargin } from "../../util/layout"
@@ -5990,16 +6565,17 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff3
    const questions = createMemo(() => {
      if (session()?.parentID) return []
      return children().flatMap((x) => sync.data.question[x.id] ?? [])
-@@ -240,6 +356,8 @@ export function Session() {
+@@ -240,6 +356,9 @@ export function Session() {
    const visible = createMemo(() => !session()?.parentID && permissions().length === 0 && questions().length === 0)
    const disabled = createMemo(() => permissions().length > 0 || questions().length > 0)
  
-+  createEffect(on(permissionIDs, (sessionIDs) => void sync.permission.refresh(sessionIDs), { defer: true }))
++  createEffect(on(() => route.sessionID, (sessionID) => onCleanup(sync.session.activate(sessionID, permissionIDs))))
++  createEffect(on(permissionIDs, (sessionIDs) => void sync.pending.refresh(sessionIDs).catch(() => {}), { defer: true }))
 +
    const pending = createMemo(() => {
      const completed = messages().findLastIndex((message) => message.role === "assistant" && message.time.completed)
      const pending = messages().findLastIndex(
-@@ -266,6 +384,8 @@ export function Session() {
+@@ -266,6 +385,8 @@ export function Session() {
    const [diffWrapMode] = kv.signal<"word" | "none">("diff_wrap_mode", "word")
    const [_animationsEnabled, _setAnimationsEnabled] = kv.signal("animations_enabled", true)
    const [showGenericToolOutput, setShowGenericToolOutput] = kv.signal("generic_tool_output_visibility", false)
@@ -6008,15 +6584,40 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff3
  
    const wide = createMemo(() => dimensions().width > 120)
    const sidebarVisible = createMemo(() => {
-@@ -311,6 +431,7 @@ export function Session() {
+@@ -285,9 +406,12 @@ export function Session() {
+ 
+   createEffect(() => {
+     const sessionID = route.sessionID
++    let current = true
++    onCleanup(() => { current = false })
+     void (async () => {
+       const previousWorkspace = untrack(() => project.workspace.current())
+       const result = await sdk.client.session.get({ sessionID }, { throwOnError: true })
++      if (!current) return
+       if (!result.data) {
+         toast.show({
+           message: `Session not found: ${sessionID}`,
+@@ -309,11 +433,17 @@ export function Session() {
+           await sync.bootstrap({ fatal: false })
+         } catch {}
        }
++      if (!current) return
        editor.reconnect(result.data.directory)
        await sync.session.sync(sessionID)
+-      if (route.sessionID === sessionID && scroll) scroll.scrollBy(100_000)
 +      void sync.session.load().catch(() => {})
-       if (route.sessionID === sessionID && scroll) scroll.scrollBy(100_000)
++      if (current && scroll) scroll.scrollBy(100_000)
      })().catch((error) => {
-       if (route.sessionID !== sessionID) return
-@@ -427,6 +548,11 @@ export function Session() {
+-      if (route.sessionID !== sessionID) return
++      if (!current) return
++      if (sync.data.message[sessionID]) {
++        sync.session.recover(sessionID)
++        return
++      }
+       toast.show({
+         message: errorMessage(error),
+         variant: "error",
+@@ -427,6 +557,11 @@ export function Session() {
      }, 50)
    }
  
@@ -6028,7 +6629,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff3
    const local = useLocal()
  
    function enterChild(sessionID: string) {
-@@ -607,6 +733,40 @@ export function Session() {
+@@ -607,6 +742,40 @@ export function Session() {
          dialog.clear()
        },
      },
@@ -6069,7 +6670,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff3
      {
        title: "Undo previous message",
        value: "session.undo",
-@@ -614,34 +774,7 @@ export function Session() {
+@@ -614,34 +783,7 @@ export function Session() {
        slash: {
          name: "undo",
        },
@@ -6105,7 +6706,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff3
      },
      {
        title: "Redo",
-@@ -651,23 +784,7 @@ export function Session() {
+@@ -651,23 +793,7 @@ export function Session() {
        slash: {
          name: "redo",
        },
@@ -6130,7 +6731,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff3
      },
      {
        title: sidebarVisible() ? "Hide sidebar" : "Show sidebar",
-@@ -730,6 +847,19 @@ export function Session() {
+@@ -730,6 +856,19 @@ export function Session() {
          dialog.clear()
        },
      },
@@ -6150,17 +6751,24 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff3
      {
        title: "Toggle session scrollbar",
        value: "session.toggle.scrollbar",
-@@ -813,7 +943,8 @@ export function Session() {
+@@ -813,8 +952,14 @@ export function Session() {
        value: "session.first",
        category: "Session",
        hidden: true,
 -      run: () => {
+-        scroll.scrollTo(0)
 +      run: async () => {
-+        await sync.session.previous(route.sessionID)
-         scroll.scrollTo(0)
++        try {
++          const sessionID = route.sessionID
++          const previous = await sync.session.previous(sessionID)
++          if (previous !== undefined && route.sessionID === sessionID) scroll.scrollTo(0)
++        } catch (error) {
++          toast.show({ message: errorMessage(error), variant: "error" })
++        }
          dialog.clear()
        },
-@@ -982,7 +1113,7 @@ export function Session() {
+     },
+@@ -982,7 +1127,7 @@ export function Session() {
  
            if (options.openWithoutSaving) {
              // Just open in editor without saving
@@ -6169,7 +6777,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff3
                renderer,
                value: transcript,
                cwd:
-@@ -990,6 +1121,7 @@ export function Session() {
+@@ -990,6 +1135,7 @@ export function Session() {
                  project.instance.directory() ||
                  paths.cwd,
              })
@@ -6177,7 +6785,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff3
            } else {
              const exportDir = paths.cwd
              const filename = options.filename.trim()
-@@ -1006,8 +1138,9 @@ export function Session() {
+@@ -1006,8 +1152,9 @@ export function Session() {
                  project.instance.directory() ||
                  paths.cwd,
              })
@@ -6189,7 +6797,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff3
              }
  
              toast.show({ message: `Session exported to ${filename}`, variant: "success" })
-@@ -1169,6 +1302,10 @@ export function Session() {
+@@ -1169,6 +1316,10 @@ export function Session() {
            showDetails,
            showGenericToolOutput,
            diffWrapMode,
@@ -6200,7 +6808,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff3
            providers,
            sync,
            tui: tuiConfig,
-@@ -1285,6 +1422,10 @@ export function Session() {
+@@ -1285,6 +1436,10 @@ export function Session() {
                        <Match when={message.role === "assistant"}>
                          <AssistantMessage
                            last={lastAssistant()?.id === message.id}
@@ -6211,7 +6819,14 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff3
                            message={message as AssistantMessage}
                            parts={sync.data.part[message.id] ?? []}
                          />
-@@ -1298,6 +1439,7 @@ export function Session() {
+@@ -1294,42 +1449,51 @@ export function Session() {
+                 </For>
+               </scrollbox>
+               <box flexShrink={0}>
++                <Show when={sync.transportStatus()}>
++                  {(status) => <text fg={theme.warning}>{status()}</text>}
++                </Show>
+                 <Show when={permissions().length > 0}>
                    <PermissionPrompt
                      request={permissions()[0]}
                      directory={sync.session.get(permissions()[0].sessionID)?.directory}
@@ -6219,7 +6834,12 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff3
                    />
                  </Show>
                  <Show when={permissions().length === 0 && questions().length > 0}>
-@@ -1309,27 +1451,31 @@ export function Session() {
+                   <QuestionPrompt
+                     request={questions()[0]}
+                     directory={sync.session.get(questions()[0].sessionID)?.directory}
++                    workspace={sync.session.get(questions()[0].sessionID)?.workspaceID}
+                   />
+                 </Show>
                  <Show when={session()?.parentID}>
                    <SubagentFooter />
                  </Show>
@@ -6270,7 +6890,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff3
                  </Show>
                </box>
              </Show>
-@@ -1466,7 +1612,20 @@ function UserMessage(props: {
+@@ -1466,7 +1630,20 @@ function UserMessage(props: {
    )
  }
  
@@ -6292,7 +6912,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff3
    const ctx = use()
    const local = useLocal()
    const { theme } = useTheme()
-@@ -1483,28 +1642,117 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
+@@ -1483,28 +1660,117 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
      if (!props.message.time.completed) return 0
      const user = messages().find((x) => x.role === "user" && x.id === props.message.parentID)
      if (!user || !user.time) return 0
@@ -6425,7 +7045,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff3
        </For>
        <Show when={props.parts.some((x) => x.type === "tool" && x.tool === "task")}>
          <box paddingTop={1} paddingLeft={3}>
-@@ -1564,6 +1812,9 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
+@@ -1564,6 +1830,9 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
                <Show when={duration()}>
                  <span style={{ fg: theme.textMuted }}> · {Locale.duration(duration())}</span>
                </Show>
@@ -6435,7 +7055,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff3
                <Show when={props.message.error?.name === "MessageAbortedError"}>
                  <span style={{ fg: theme.textMuted }}> · interrupted</span>
                </Show>
-@@ -1586,6 +1837,7 @@ const INLINE_TOOL_ICON_WIDTH = 2
+@@ -1586,6 +1855,7 @@ const INLINE_TOOL_ICON_WIDTH = 2
  function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: AssistantMessage }) {
    const { theme } = useTheme()
    const ctx = use()
@@ -6443,7 +7063,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff3
    // Collapsed by default in hide mode: a single line throughout, so the
    // layout never shifts. Click to open the full markdown block, click to close.
    const [expanded, setExpanded] = createSignal(false)
-@@ -1604,7 +1856,7 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
+@@ -1604,7 +1874,7 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
      return end === undefined ? 0 : Math.max(0, end - props.part.time.start)
    })
    const summary = createMemo(() => reasoningSummary(content()))
@@ -6452,7 +7072,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff3
  
    const toggle = () => {
      if (!inMinimal() || opaque()) return
-@@ -1632,10 +1884,8 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
+@@ -1632,10 +1902,8 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
          </box>
          <Show when={!opaque() && (!inMinimal() || expanded()) && summary().body}>
            <box paddingLeft={inMinimal() ? 2 : 0} marginTop={1}>
@@ -6465,7 +7085,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff3
                syntaxStyle={syntax()}
                content={summary().body}
                conceal={ctx.conceal()}
-@@ -1683,22 +1933,24 @@ function ReasoningHeader(props: {
+@@ -1683,22 +1951,24 @@ function ReasoningHeader(props: {
    )
  }
  
@@ -6502,7 +7122,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff3
        </box>
      </Show>
    )
-@@ -1725,7 +1977,10 @@ function ToolPart(props: { last: boolean; part: ToolPart; message: AssistantMess
+@@ -1725,7 +1995,10 @@ function ToolPart(props: { last: boolean; part: ToolPart; message: AssistantMess
        return props.part.state.input ?? {}
      },
      get output() {
@@ -6514,7 +7134,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff3
      },
      get tool() {
        return props.part.tool
-@@ -2214,13 +2469,14 @@ function WebSearch(props: ToolProps) {
+@@ -2214,13 +2487,14 @@ function WebSearch(props: ToolProps) {
  
  function Task(props: ToolProps) {
    const { theme } = useTheme()
@@ -6634,6 +7254,73 @@ index fbe3aacbe247eeeec82ff7b30e4b10f129bdf60f..bbb276f92cd529e2903557878fc69c00
          </box>
        </box>
        <box
+diff --git c/packages/tui/src/routes/session/question.tsx i/packages/tui/src/routes/session/question.tsx
+index 5ab467a351d3b6c8f4ed700b15403db8d302ee16..ef71810600fc1c247c23bb59f5838e64282eca77 100644
+--- c/packages/tui/src/routes/session/question.tsx
++++ i/packages/tui/src/routes/session/question.tsx
+@@ -11,7 +11,7 @@ import { useBindings, useOpencodeModeStack } from "../../keymap"
+ 
+ const QUESTION_MODE = "question"
+ 
+-export function QuestionPrompt(props: { request: QuestionRequest; directory?: string }) {
++export function QuestionPrompt(props: { request: QuestionRequest & { source?: "v2" }; directory?: string; workspace?: string }) {
+   const sdk = useSDK()
+   const { theme } = useTheme()
+   const renderer = useRenderer()
+@@ -45,20 +45,30 @@ export function QuestionPrompt(props: { request: QuestionRequest; directory?: st
+     return store.answers[store.tab]?.includes(value) ?? false
+   })
+ 
++  function reply(answers: QuestionAnswer[]) {
++    const requestID = props.request.id
++    if (props.request.source === "v2") {
++      void sdk.client.v2.session.question.reply({
++        sessionID: props.request.sessionID,
++        requestID,
++        questionV2Reply: { answers },
++      })
++      return
++    }
++    void sdk.client.question.reply({ requestID, directory: props.directory, workspace: props.workspace, answers })
++  }
++
+   function submit() {
+-    const answers = questions().map((_, i) => store.answers[i] ?? [])
+-    void sdk.client.question.reply({
+-      requestID: props.request.id,
+-      directory: props.directory,
+-      answers,
+-    })
++    reply(questions().map((_, i) => store.answers[i] ?? []))
+   }
+ 
+   function reject() {
+-    void sdk.client.question.reject({
+-      requestID: props.request.id,
+-      directory: props.directory,
+-    })
++    const requestID = props.request.id
++    if (props.request.source === "v2") {
++      void sdk.client.v2.session.question.reject({ sessionID: props.request.sessionID, requestID })
++      return
++    }
++    void sdk.client.question.reject({ requestID, directory: props.directory, workspace: props.workspace })
+   }
+ 
+   function pick(answer: string, custom: boolean = false) {
+@@ -71,11 +81,7 @@ export function QuestionPrompt(props: { request: QuestionRequest; directory?: st
+       setStore("custom", inputs)
+     }
+     if (single()) {
+-      void sdk.client.question.reply({
+-        requestID: props.request.id,
+-        directory: props.directory,
+-        answers: [[answer]],
+-      })
++      reply([[answer]])
+       return
+     }
+     setStore("tab", store.tab + 1)
 diff --git c/packages/tui/src/theme/index.ts i/packages/tui/src/theme/index.ts
 index e8a5f2c5a97384f95219a9e95d5d491beeb294ec..feb7f8a1ba5d32a26a1bfcd3457303ed9eda7fba 100644
 --- c/packages/tui/src/theme/index.ts
@@ -6940,7 +7627,7 @@ index f81c4401a61a0f0b81955dd2db75520fadd88cd8..266ac83178101b865fdd5e8cb56865ed
            <SDKProvider url="http://test" directory={directory} fetch={calls.fetch} events={events.source}>
              <PermissionProvider>
 diff --git c/packages/tui/test/cli/cmd/tui/sync-live-hydration.test.tsx i/packages/tui/test/cli/cmd/tui/sync-live-hydration.test.tsx
-index de7d4eb2fafe8fa4b5701915997716dd2ac48ee6..34327c9e1548d21f095d389681ff87851114b45e 100644
+index de7d4eb2fafe8fa4b5701915997716dd2ac48ee6..f7c9976ea83b2cdda592d15fb5431ad4e39376ac 100644
 --- c/packages/tui/test/cli/cmd/tui/sync-live-hydration.test.tsx
 +++ i/packages/tui/test/cli/cmd/tui/sync-live-hydration.test.tsx
 @@ -199,7 +199,7 @@ test("hydration does not clear text streamed before it starts", async () => {
@@ -6961,6 +7648,195 @@ index de7d4eb2fafe8fa4b5701915997716dd2ac48ee6..34327c9e1548d21f095d389681ff8785
      expect(sync.data.message[sessionID].at(-1)?.id).toBe(live.id)
      expect(sync.data.message[sessionID].some((message) => message.id === "msg_000")).toBe(false)
      expect(sync.data.part.msg_000).toBeUndefined()
+@@ -283,3 +283,188 @@ test("a message removed during hydration does not regain stale parts", async ()
+     app.renderer.destroy()
+   }
+ })
++
++test("a previous page cannot publish after live events, view changes, or reconnection", async () => {
++  let release: ((response: Response) => void) | undefined
++  let reads = 0
++  const path = `/session/${sessionID}/message`
++  const text = (value: string) => ({ id: partID, messageID, sessionID, type: "text" as const, text: value })
++  const { app, sync, emit, project } = await mount((url) => {
++    if (url.pathname === `/session/${sessionID}`) return json(session)
++    if (url.pathname === `/session/${sessionID}/todo`) return json([])
++    if (url.pathname !== path) return
++    if (url.searchParams.has("before")) {
++      expect(url.searchParams.get("before")).toBe("tail")
++      return new Promise<Response>((resolve) => { release = resolve })
++    }
++    reads++
++    return json([{ info: assistant, parts: [text("current")] }], { headers: { "x-next-cursor": "tail" } })
++  })
++  const pending = () => [sessionID]
++  let deactivate = sync.session.activate(sessionID, pending)
++  const connect = (id: string) => emit(global({ id, type: "server.connected", properties: {} }))
++  const old = () => json([{ info: { ...assistant, id: "msg_older" }, parts: [] }],
++    { headers: { "x-next-cursor": "obsolete" } })
++  try {
++    connect("evt_connected_1")
++    await sync.session.sync(sessionID)
++    for (const change of [
++      async () => {
++        const delta = global({
++          id: "evt_once",
++          type: "message.part.delta",
++          properties: { sessionID, messageID, partID, field: "text", delta: " live" },
++        })
++        emit(delta)
++        emit(delta)
++        await wait(() => sync.data.part[messageID]?.[0]?.type === "text" &&
++          sync.data.part[messageID][0].text === "current live")
++      },
++      async () => {
++        project.workspace.set("ws_other")
++        project.workspace.set()
++      },
++      async () => {
++        deactivate()
++        deactivate = sync.session.activate(sessionID, pending)
++      },
++      async () => {
++        connect("evt_connected_2")
++        await wait(() => reads === 2 && sync.reconciliation() === "current")
++      },
++    ]) {
++      release = undefined
++      const page = sync.session.previous(sessionID)
++      await wait(() => !!release)
++      await change()
++      release!(old())
++      expect(await page).toBeUndefined()
++      expect(sync.data.message[sessionID].map((message) => message.id)).toEqual([messageID])
++    }
++
++    release = undefined
++    const page = sync.session.previous(sessionID)
++    await wait(() => !!release)
++    const current = sync.session.get(sessionID)!
++    emit(global({ id: "evt_moved", type: "session.updated", properties: {
++      sessionID,
++      info: { ...current, directory: "/tmp/moved" },
++    } }))
++    await wait(() => sync.session.get(sessionID)?.directory === "/tmp/moved")
++    release!(old())
++    expect(await page).toBeUndefined()
++  } finally {
++    deactivate()
++    app.renderer.destroy()
++  }
++})
++
++test("a deleted session cannot be restored by a captured hydration", async () => {
++  let release: ((response: Response) => void) | undefined
++  const { app, sync, emit } = await mount((url) => {
++    if (url.pathname === `/session/${sessionID}`) return json(session)
++    if (url.pathname === `/session/${sessionID}/todo`) return json([])
++    if (url.pathname === `/session/${sessionID}/message`) {
++      return new Promise<Response>((resolve) => { release = resolve })
++    }
++  })
++  try {
++    const hydration = sync.session.sync(sessionID)
++    await wait(() => !!release)
++    emit(global({
++      id: "evt_deleted",
++      type: "session.deleted",
++      properties: { sessionID, info: { ...session, projectID: "proj_test", slug: "race" } },
++    }))
++    await Bun.sleep(30)
++    release!(json([{ info: assistant, parts: [] }], { headers: { "x-next-cursor": "obsolete" } }))
++    await hydration
++    expect(sync.session.get(sessionID)).toBeUndefined()
++    expect(sync.data.message[sessionID]).toBeUndefined()
++    expect(await sync.session.previous(sessionID)).toBe(false)
++  } finally {
++    app.renderer.destroy()
++  }
++})
++
++test("a pending question resolved during reconciliation stays resolved", async () => {
++  const question = { id: "que_fixture", sessionID, questions: [] }
++  let release: ((response: Response) => void) | undefined
++  const { app, sync, emit } = await mount((url) => {
++    if (url.pathname === `/session/${sessionID}`) return json(session)
++    if (url.pathname === `/session/${sessionID}/todo`) return json([])
++    if (url.pathname === `/session/${sessionID}/message`) return json([])
++    if (url.pathname === `/api/session/${sessionID}/question`) {
++      return new Promise<Response>((resolve) => { release = resolve })
++    }
++  })
++  const deactivate = sync.session.activate(sessionID, () => [sessionID])
++  try {
++    emit(global({ id: "evt_asked", type: "question.v2.asked", properties: question }))
++    await wait(() => sync.data.question[sessionID]?.length === 1)
++    // The worker delivers global disposal via RPC when its instance state is reloaded.
++    emit(global({ id: "evt_disposal", type: "global.disposed", properties: {} }))
++    await wait(() => !!release)
++    emit(global({
++      id: "evt_replied",
++      type: "question.v2.replied",
++      properties: { sessionID, requestID: question.id, answers: [["yes"]] },
++    }))
++    release!(json({ data: [question] }))
++    await wait(() => sync.reconciliation() === "current")
++    expect(sync.data.question[sessionID]).toEqual([])
++  } finally {
++    deactivate()
++    app.renderer.destroy()
++  }
++})
++
++test("a tool event without its base projection triggers another tail read", async () => {
++  const callID = "call_missing_base"
++  const projected = (status: "running" | "completed") => json({
++    data: [{
++      id: messageID,
++      type: "assistant",
++      time: { created: 1 },
++      content: [{
++        id: callID,
++        type: "tool",
++        name: "read",
++        time: { created: 1, ran: 2, completed: 3 },
++        state: { status, input: { path: "note" }, content: [{ type: "text", text: "done" }] },
++      }],
++    }],
++  })
++  let release: ((response: Response) => void) | undefined
++  const { app, sync, emit } = await mount((url) => {
++    if (url.pathname === `/session/${sessionID}`) return json(session)
++    if (url.pathname === `/session/${sessionID}/todo`) return json([])
++    if (url.pathname === `/session/${sessionID}/message`) return json([])
++    if (url.pathname === `/api/session/${sessionID}/message`) {
++      if (release) return projected("completed")
++      return new Promise<Response>((resolve) => { release = resolve })
++    }
++  })
++  const deactivate = sync.session.activate(sessionID, () => [sessionID])
++  try {
++    const hydration = sync.session.sync(sessionID)
++    await wait(() => !!release)
++    emit(global({
++      id: "evt_tool_completed",
++      type: "session.next.tool.success",
++      properties: {
++        sessionID, assistantMessageID: messageID, callID, timestamp: 3,
++        content: [], structured: {}, provider: { executed: false },
++      },
++    }))
++    release!(projected("running"))
++    await hydration
++    await wait(() => {
++      const part = sync.data.part[messageID]?.[0]
++      return part?.type === "tool" && part.state.status === "completed"
++    })
++  } finally {
++    deactivate()
++    app.renderer.destroy()
++  }
++})
 diff --git c/packages/tui/test/cli/cmd/tui/sync-undefined-messages.test.tsx i/packages/tui/test/cli/cmd/tui/sync-undefined-messages.test.tsx
 index 6aea128692614d6c352983e6af78d22787be4890..a509ddf969baae6c1438999d04aac3987e5b1a42 100644
 --- c/packages/tui/test/cli/cmd/tui/sync-undefined-messages.test.tsx
@@ -8733,7 +9609,7 @@ index 9ad33a8766ca3e2dc475fe29e01019e6bfea3b05..3372fda446d4523a7150b5152ec7183c
 +  await rm(dir, { recursive: true, force: true })
 +})
 diff --git c/packages/tui/test/fixture/tui-sdk.ts i/packages/tui/test/fixture/tui-sdk.ts
-index d1cf3c7dfc2af1c548598bd6c9fc8bdf6f6a3c04..13bb71bb7568e61b4d61cd960504601dbb9fc77d 100644
+index d1cf3c7dfc2af1c548598bd6c9fc8bdf6f6a3c04..d49f42f1e7661932edfec5228560069cb52d97dc 100644
 --- c/packages/tui/test/fixture/tui-sdk.ts
 +++ i/packages/tui/test/fixture/tui-sdk.ts
 @@ -100,7 +100,10 @@ export function createFetch(override?: FetchHandler, events?: ReturnType<typeof
@@ -8741,9 +9617,9 @@ index d1cf3c7dfc2af1c548598bd6c9fc8bdf6f6a3c04..13bb71bb7568e61b4d61cd960504601d
      if (url.pathname === "/api/reference")
        return json({ location: { directory, project: { id: "proj_test", directory } }, data: [] })
 +    if (/^\/api\/session\/[^/]+\/message$/.test(url.pathname)) return json({ data: [] })
-+    if (/^\/api\/session\/[^/]+\/permission$/.test(url.pathname)) return json({ data: [] })
++    if (/^\/api\/session\/[^/]+\/(permission|question)$/.test(url.pathname)) return json({ data: [] })
      if (url.pathname === "/provider") return json({ all: [], default: {}, connected: [] })
-+    if (url.pathname === "/permission") return json([])
++    if (["/permission", "/question"].includes(url.pathname)) return json([])
      if (url.pathname === "/session") return json([])
      if (url.pathname === "/vcs") return json({ branch: "main" })
      throw new Error(`unexpected request: ${url.pathname}`)

@@ -7457,17 +7457,17 @@ index 0000000000000000000000000000000000000000..4fd6c40622559ca665a95a26010a5ddf
 +})
 diff --git c/packages/opencode/test/cli/tui/worker.test.ts i/packages/opencode/test/cli/tui/worker.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..b62eb33f9732f86ce752854c4e03852f7f6f9fef
+index 0000000000000000000000000000000000000000..292e2837fdf382c4eca7fa39207a164da73ba404
 --- /dev/null
 +++ i/packages/opencode/test/cli/tui/worker.test.ts
-@@ -0,0 +1,188 @@
+@@ -0,0 +1,200 @@
 +import { describe, expect, test } from "bun:test"
 +import { Effect, Schema } from "effect"
 +import { Note } from "@positronic/journal/note"
 +import { BundleStore } from "@positronic/journal"
 +import { Paths } from "@positronic/projects"
 +import { Tokens } from "@positronic/global-agent"
-+import { createOpencodeClient } from "@opencode-ai/sdk/v2"
++import { createOpencodeClient, type GlobalEvent } from "@opencode-ai/sdk/v2"
 +import { createWorkerFetch } from "../../../src/cli/tui/fetch"
 +import { Rpc } from "../../../src/util/rpc"
 +import type { rpc } from "../../../src/cli/tui/worker"
@@ -7642,6 +7642,18 @@ index 0000000000000000000000000000000000000000..b62eb33f9732f86ce752854c4e03852f
 +        })
 +        expect(authenticated.status).toBe(200)
 +        await authenticated.body?.cancel()
++
++        // The in-process event transport carries disposal across RPC without an SSE handshake.
++        const disposed: GlobalEvent[] = []
++        const unsubscribe = client.on<GlobalEvent>("global.event", (event) => {
++          if (event.payload.type === "global.disposed") disposed.push(event)
++        })
++        try {
++          await client.call("reload", undefined)
++          expect(disposed.map((event) => event.directory)).toEqual(["global"])
++        } finally {
++          unsubscribe()
++        }
 +      } finally {
 +        worker.terminate()
 +      }

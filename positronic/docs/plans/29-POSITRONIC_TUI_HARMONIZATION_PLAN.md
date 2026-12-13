@@ -1,6 +1,6 @@
 # Plano 29 — Harmonização da TUI do Positronic com o OpenCode
 
-**Fases 0 e 1 concluídas em 2026-12-13.** Corrigir divergências da TUI principal que afetam a execução de sessões, a atualidade da interface e a preservação do trabalho digitado. Usar o comportamento do OpenCode como referência para cada correção que se aplique aos contratos do Positronic. O diagnóstico de origem é a [comparação de 13 de dezembro](../reports/POSITRONIC_OPENCODE_TUI_COMPARISON_2026-12-13.md#achados).
+**Fases 0 a 2 concluídas em 2026-12-13.** Corrigir divergências da TUI principal que afetam a execução de sessões, a atualidade da interface e a preservação do trabalho digitado. Usar o comportamento do OpenCode como referência para cada correção que se aplique aos contratos do Positronic. O diagnóstico de origem é a [comparação de 13 de dezembro](../reports/POSITRONIC_OPENCODE_TUI_COMPARISON_2026-12-13.md#achados).
 
 ## Escopo e dependências
 
@@ -59,15 +59,15 @@ Executar as fases em ordem. Na Fase 0, registrar cada sintoma como observado, re
 
 ### 2.1 Stream aberto, mas silencioso — achado 3
 
-- [ ] Instrumentar a vida útil da conexão, incluindo abertura, última atividade, desconexão, novo handshake e sync. Cobrir silêncio antes do primeiro evento e depois de conexão saudável. Adaptar um watchdog ao transporte usado no attach. O heartbeat atual de 10 segundos e a janela de 45 segundos da referência upstream dão pontos iniciais para calibrar a detecção em fixture.
-- [ ] Fazer o watchdog abortar somente a conexão que está monitorando. Reusar o loop de retry, reiniciar seu backoff após atividade sustentada e cancelar timers e inscrições ao sair. Confirmar se o worker já fornece controle equivalente e aplicar a correção no transporte que possui os bytes ou eventos. Expor conexão e reconciliação no status da TUI sem notificação a cada retry.
-- [ ] Exercitar silêncio com socket vivo, EOF, erro HTTP, volta da conexão, falhas intermitentes e encerramento da TUI durante o backoff. Medir tempo de detecção e recuperação, conferir que há apenas um leitor ativo por origem e que retomar a leitura não reenvia prompts ou mutações. [SSE da TUI](../../../packages/tui/src/context/sdk.tsx) · [Heartbeat do servidor](../../../packages/opencode/src/server/routes/instance/httpapi/handlers/global.ts#L132)
+- [x] Instrumentar a vida útil da conexão, incluindo abertura, última atividade, desconexão, novo handshake e sync. Cobrir silêncio antes do primeiro evento e depois de conexão saudável. Adaptar um watchdog ao transporte usado no attach. O heartbeat atual de 10 segundos e a janela de 45 segundos da referência upstream dão pontos iniciais para calibrar a detecção em fixture.
+- [x] Fazer o watchdog abortar somente a conexão que está monitorando. Reusar o loop de retry, reiniciar seu backoff após atividade sustentada e cancelar timers e inscrições ao sair. Confirmar se o worker já fornece controle equivalente e aplicar a correção no transporte que possui os bytes ou eventos. Expor conexão e reconciliação no status da TUI sem notificação a cada retry.
+- [x] Exercitar silêncio com socket vivo, EOF, erro HTTP, volta da conexão, falhas intermitentes e encerramento da TUI durante o backoff. Medir tempo de detecção e recuperação, conferir que há apenas um leitor ativo por origem e que retomar a leitura não reenvia prompts ou mutações. [SSE da TUI](../../../packages/tui/src/context/sdk.tsx) · [Heartbeat do servidor](../../../packages/opencode/src/server/routes/instance/httpapi/handlers/global.ts#L132)
 
 ### 2.2 Reidratação e respostas atrasadas — achado 7
 
-- [ ] Reproduzir página ou hidratação antiga em voo quando a sessão recebe eventos ou muda de conexão, aba ou Location. Estender os mecanismos locais de revisão e deduplicação, para que uma leitura anterior à invalidação não publique dados nem cursores obsoletos. Reconciliar eventos recebidos durante a leitura e descartar o resultado se a sessão foi removida. O evento identificado como duplicado deve produzir o mesmo estado.
-- [ ] Dar precedência à sessão visível e às solicitações pendentes do escopo ativo ao reconectar. Revalidar outras sessões quando necessário e limitar releituras concorrentes. Uma falha de atualização preserva a última visualização conhecida com sinal de desatualização até a recuperação. A origem de sessão, permissão ou pergunta continua sendo a autoridade de seu estado.
-- [ ] Atrasar a página anterior, cortar SSE, avançar mensagem e ferramenta no servidor, reconectar e liberar a resposta antiga. Testar também resposta pendente resolvida pela segunda TUI, sessão removida nesse intervalo e falha temporária de uma das fontes do histórico. Confirmar identidade, cursores, ausência de duplicação e a continuidade do histórico recente. [Hidratação ao vivo](../../../packages/tui/test/cli/cmd/tui/sync-live-hydration.test.tsx) · [Permissões](../../../packages/tui/test/routes/session-permissions.test.ts) · [Lifecycle](../../../packages/tui/test/app-lifecycle.test.tsx)
+- [x] Reproduzir página ou hidratação antiga em voo quando a sessão recebe eventos ou muda de conexão, aba ou Location. Estender os mecanismos locais de revisão e deduplicação, para que uma leitura anterior à invalidação não publique dados nem cursores obsoletos. Reconciliar eventos recebidos durante a leitura e descartar o resultado se a sessão foi removida. O evento identificado como duplicado deve produzir o mesmo estado.
+- [x] Dar precedência à sessão visível e às solicitações pendentes do escopo ativo ao reconectar. Revalidar outras sessões quando necessário e limitar releituras concorrentes. Uma falha de atualização preserva a última visualização conhecida com sinal de desatualização até a recuperação. A origem de sessão, permissão ou pergunta continua sendo a autoridade de seu estado.
+- [x] Atrasar a página anterior, cortar SSE, avançar mensagem e ferramenta no servidor, reconectar e liberar a resposta antiga. Testar também resposta pendente resolvida pela segunda TUI, sessão removida nesse intervalo e falha temporária de uma das fontes do histórico. Confirmar identidade, cursores, ausência de duplicação e a continuidade do histórico recente. [Hidratação ao vivo](../../../packages/tui/test/cli/cmd/tui/sync-live-hydration.test.tsx) · [Permissões](../../../packages/tui/test/routes/session-permissions.test.ts) · [Lifecycle](../../../packages/tui/test/app-lifecycle.test.tsx)
 
 **Conclusão da fase.** A TUI recupera a conexão silenciosa em tempo previsível no cenário da fixture e chega ao estado confirmado da sessão. Respostas antigas não desfazem mensagens, ferramentas ou solicitações mais recentes. Cada cenário informa se foi exercitado por attach, worker ou ambos.
 
@@ -316,3 +316,63 @@ reaplicado foi `a263328fbb1cdc491d2959f7dabb0502caaaa1ee885ec2d5e5cd9509086e1d0c
 
 A evidência da fase vale para o checkout em Linux e a autoridade isolada.
 A candidata empacotada e a qualificação de release pertencem à Fase 6.
+
+
+### Fase 2 — Execução em 2026-12-13
+
+Bill autorizou executar a Fase 2 e registrar seu commit. O lote parte de
+`542cf33d5e` com Bun `1.4.2` (`744846f84`) e OpenTUI `0.9.9` em Linux
+x86-64. O watchdog de 45 segundos e a retomada do backoff após atividade
+sustentada adaptam a semântica do snapshot local OpenCode 2.5.1 descrito
+no relatório, sobre o SDK, os eventos e a composição já usados pelo
+Positronic. O lote mantém a implementação local sem incorporar um commit
+upstream. O contrato resultante está na [ADR 0060](../decisions/0060-tui-execution-and-projection.md#transporte-de-eventos-e-reconciliação).
+
+A partir da raiz, executar
+`python3 positronic/tests/tui-harmonization-baseline.py --phase2 --bun /caminho/para/bun-1.4.2`.
+A [fixture da fase](../../tests/tui_harmonization_phase2.py) usa `opencode serve`,
+attach autenticado em PTYs e proxies loopback. O processo do ensaio usa
+HOME, XDG e banco descartáveis. A rodada em
+`/tmp/positronic-plan29-fa3nyigr` produziu `result.json`
+(`f8fa48f7d8e8c1224517af1cdc4e5e21cfc98a2e4a07c97223364dc30078c595`)
+e `traffic.json`
+(`1ae0d1d87bab7020f0f3cacd7c0090cf1faa2534982c80bbfc8441bb08e1d800`).
+
+- **Attach e transporte.** Os novos pedidos ocorreram 44,955 s após a
+  abertura da conexão sem handshake e 42,874 s após suprimir os frames
+  de uma conexão saudável, contados a partir da abertura e do início
+  da retenção, respectivamente. Um HTTP 503 acrescentou 2,002 s de
+  backoff. Após receber heartbeat, o EOF recuperou o intervalo de
+  1,002 s. O proxy observou no máximo um leitor por origem. Sair no
+  backoff impediu um novo pedido e os clientes observados enviaram
+  zero POSTs durante os ensaios de reconexão.
+- **Attach e reconciliação.** Um HTTP 503 da projeção V2 mostrou o
+  aviso de sessão desatualizada enquanto a TUI mantinha sua janela.
+  A segunda TUI resolveu a permissão. A recuperação observou a
+  mensagem `msg_plan29_phase2`, a chamada `call_phase2_read` e a
+  resposta posterior à ferramenta. A verificação completou em 8,154 s
+  desde o corte, incluindo a falha injetada e a liberação da página
+  antiga. O cursor da nova cauda continuou utilizável. Um segundo
+  corte ocultou a exclusão da sessão e o HTTP 404 removeu a janela
+  antes de liberar a página capturada.
+- **Superfície compartilhada e worker.** Os testes de hidratação
+  cobriram página concorrente com delta duplicado, aba, workspace,
+  Location e handshake, além da exclusão durante a hidratação. A
+  projeção relê a cauda quando uma atualização incremental chega
+  sem sua parte base. Um teste de descarte por fonte de eventos
+  direta cobriu a pergunta V2 resolvida durante a leitura. O teste
+  do worker real confirmou `global.disposed` via RPC nos dois modos
+  de credenciais e reexercitou as leituras do Journal pela mesma
+  superfície. Os cenários de socket e HTTP 503 são de attach.
+
+A suíte de TUI teve **971 aprovados, 1 pulado e 0 falhas**. O caso
+pulado de ordenação de arquivos em `diff-viewer-file-tree.test.tsx` já
+estava desabilitado. Os dois testes do worker e o typecheck de
+`packages/tui` e `packages/opencode` passaram. A checagem de arquitetura
+validou 28 patches. O replay do catálogo
+`928f8a1681cb76d9066f9dd624b3e9bd9321899a47282448d4aad900f89114e6`
+reconstruiu as fontes gerenciadas a partir de
+`3dd1b3053979971d8eb03ef37b29de07b892d95c` sem conflitos ou ajustes manuais.
+
+A evidência desta fase se aplica ao checkout e às autoridades
+descartáveis. A qualificação da release nativa empacotada pertence à Fase 6.

@@ -283,3 +283,188 @@ test("a message removed during hydration does not regain stale parts", async () 
     app.renderer.destroy()
   }
 })
+
+test("a previous page cannot publish after live events, view changes, or reconnection", async () => {
+  let release: ((response: Response) => void) | undefined
+  let reads = 0
+  const path = `/session/${sessionID}/message`
+  const text = (value: string) => ({ id: partID, messageID, sessionID, type: "text" as const, text: value })
+  const { app, sync, emit, project } = await mount((url) => {
+    if (url.pathname === `/session/${sessionID}`) return json(session)
+    if (url.pathname === `/session/${sessionID}/todo`) return json([])
+    if (url.pathname !== path) return
+    if (url.searchParams.has("before")) {
+      expect(url.searchParams.get("before")).toBe("tail")
+      return new Promise<Response>((resolve) => { release = resolve })
+    }
+    reads++
+    return json([{ info: assistant, parts: [text("current")] }], { headers: { "x-next-cursor": "tail" } })
+  })
+  const pending = () => [sessionID]
+  let deactivate = sync.session.activate(sessionID, pending)
+  const connect = (id: string) => emit(global({ id, type: "server.connected", properties: {} }))
+  const old = () => json([{ info: { ...assistant, id: "msg_older" }, parts: [] }],
+    { headers: { "x-next-cursor": "obsolete" } })
+  try {
+    connect("evt_connected_1")
+    await sync.session.sync(sessionID)
+    for (const change of [
+      async () => {
+        const delta = global({
+          id: "evt_once",
+          type: "message.part.delta",
+          properties: { sessionID, messageID, partID, field: "text", delta: " live" },
+        })
+        emit(delta)
+        emit(delta)
+        await wait(() => sync.data.part[messageID]?.[0]?.type === "text" &&
+          sync.data.part[messageID][0].text === "current live")
+      },
+      async () => {
+        project.workspace.set("ws_other")
+        project.workspace.set()
+      },
+      async () => {
+        deactivate()
+        deactivate = sync.session.activate(sessionID, pending)
+      },
+      async () => {
+        connect("evt_connected_2")
+        await wait(() => reads === 2 && sync.reconciliation() === "current")
+      },
+    ]) {
+      release = undefined
+      const page = sync.session.previous(sessionID)
+      await wait(() => !!release)
+      await change()
+      release!(old())
+      expect(await page).toBeUndefined()
+      expect(sync.data.message[sessionID].map((message) => message.id)).toEqual([messageID])
+    }
+
+    release = undefined
+    const page = sync.session.previous(sessionID)
+    await wait(() => !!release)
+    const current = sync.session.get(sessionID)!
+    emit(global({ id: "evt_moved", type: "session.updated", properties: {
+      sessionID,
+      info: { ...current, directory: "/tmp/moved" },
+    } }))
+    await wait(() => sync.session.get(sessionID)?.directory === "/tmp/moved")
+    release!(old())
+    expect(await page).toBeUndefined()
+  } finally {
+    deactivate()
+    app.renderer.destroy()
+  }
+})
+
+test("a deleted session cannot be restored by a captured hydration", async () => {
+  let release: ((response: Response) => void) | undefined
+  const { app, sync, emit } = await mount((url) => {
+    if (url.pathname === `/session/${sessionID}`) return json(session)
+    if (url.pathname === `/session/${sessionID}/todo`) return json([])
+    if (url.pathname === `/session/${sessionID}/message`) {
+      return new Promise<Response>((resolve) => { release = resolve })
+    }
+  })
+  try {
+    const hydration = sync.session.sync(sessionID)
+    await wait(() => !!release)
+    emit(global({
+      id: "evt_deleted",
+      type: "session.deleted",
+      properties: { sessionID, info: { ...session, projectID: "proj_test", slug: "race" } },
+    }))
+    await Bun.sleep(30)
+    release!(json([{ info: assistant, parts: [] }], { headers: { "x-next-cursor": "obsolete" } }))
+    await hydration
+    expect(sync.session.get(sessionID)).toBeUndefined()
+    expect(sync.data.message[sessionID]).toBeUndefined()
+    expect(await sync.session.previous(sessionID)).toBe(false)
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("a pending question resolved during reconciliation stays resolved", async () => {
+  const question = { id: "que_fixture", sessionID, questions: [] }
+  let release: ((response: Response) => void) | undefined
+  const { app, sync, emit } = await mount((url) => {
+    if (url.pathname === `/session/${sessionID}`) return json(session)
+    if (url.pathname === `/session/${sessionID}/todo`) return json([])
+    if (url.pathname === `/session/${sessionID}/message`) return json([])
+    if (url.pathname === `/api/session/${sessionID}/question`) {
+      return new Promise<Response>((resolve) => { release = resolve })
+    }
+  })
+  const deactivate = sync.session.activate(sessionID, () => [sessionID])
+  try {
+    emit(global({ id: "evt_asked", type: "question.v2.asked", properties: question }))
+    await wait(() => sync.data.question[sessionID]?.length === 1)
+    // The worker delivers global disposal via RPC when its instance state is reloaded.
+    emit(global({ id: "evt_disposal", type: "global.disposed", properties: {} }))
+    await wait(() => !!release)
+    emit(global({
+      id: "evt_replied",
+      type: "question.v2.replied",
+      properties: { sessionID, requestID: question.id, answers: [["yes"]] },
+    }))
+    release!(json({ data: [question] }))
+    await wait(() => sync.reconciliation() === "current")
+    expect(sync.data.question[sessionID]).toEqual([])
+  } finally {
+    deactivate()
+    app.renderer.destroy()
+  }
+})
+
+test("a tool event without its base projection triggers another tail read", async () => {
+  const callID = "call_missing_base"
+  const projected = (status: "running" | "completed") => json({
+    data: [{
+      id: messageID,
+      type: "assistant",
+      time: { created: 1 },
+      content: [{
+        id: callID,
+        type: "tool",
+        name: "read",
+        time: { created: 1, ran: 2, completed: 3 },
+        state: { status, input: { path: "note" }, content: [{ type: "text", text: "done" }] },
+      }],
+    }],
+  })
+  let release: ((response: Response) => void) | undefined
+  const { app, sync, emit } = await mount((url) => {
+    if (url.pathname === `/session/${sessionID}`) return json(session)
+    if (url.pathname === `/session/${sessionID}/todo`) return json([])
+    if (url.pathname === `/session/${sessionID}/message`) return json([])
+    if (url.pathname === `/api/session/${sessionID}/message`) {
+      if (release) return projected("completed")
+      return new Promise<Response>((resolve) => { release = resolve })
+    }
+  })
+  const deactivate = sync.session.activate(sessionID, () => [sessionID])
+  try {
+    const hydration = sync.session.sync(sessionID)
+    await wait(() => !!release)
+    emit(global({
+      id: "evt_tool_completed",
+      type: "session.next.tool.success",
+      properties: {
+        sessionID, assistantMessageID: messageID, callID, timestamp: 3,
+        content: [], structured: {}, provider: { executed: false },
+      },
+    }))
+    release!(projected("running"))
+    await hydration
+    await wait(() => {
+      const part = sync.data.part[messageID]?.[0]
+      return part?.type === "tool" && part.state.status === "completed"
+    })
+  } finally {
+    deactivate()
+    app.renderer.destroy()
+  }
+})

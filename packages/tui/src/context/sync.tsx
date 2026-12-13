@@ -31,13 +31,15 @@ import { useTuiStartup } from "./runtime"
 import { createSimpleContext } from "./helper"
 import { useExit } from "./exit"
 import { useArgs } from "./args"
-import { batch, createSignal, onMount } from "solid-js"
+import { batch, createSignal, onCleanup, onMount, untrack } from "solid-js"
 import { sessionListFilter } from "../component/session-list-target"
 import path from "path"
 import { useKV } from "./kv"
 import { usePermission } from "./permission"
 import { operationFromStructured } from "../util/operation"
 import { toolDisplayMetadata } from "../util/tool-display"
+
+type PendingQuestion = QuestionRequest & { source?: "v2" }
 
 const emptyConsoleState: ConsoleState = {
   consoleManagedProviders: [],
@@ -175,6 +177,24 @@ export function adaptV2Message(sessionID: string, input: unknown): { info: Messa
     }
   }
   return { info: info as unknown as Message, parts }
+}
+
+function mergeSessionMessages(sessionID: string, legacy: { info: Message; parts: Part[] }[], v2: unknown[]) {
+  const byID = new Map(legacy.map((message) => [message.info.id, message]))
+  for (const message of v2) {
+    const adapted = adaptV2Message(sessionID, message)
+    if (!adapted) continue
+    const existing = byID.get(adapted.info.id)
+    if (!existing) {
+      byID.set(adapted.info.id, adapted)
+      continue
+    }
+    const info = existing.info.role === "user" && adapted.info.role === "user"
+      ? { ...adapted.info, agent: existing.info.agent, model: existing.info.model }
+      : adapted.info
+    byID.set(info.id, { info, parts: existing.parts })
+  }
+  return [...byID.values()]
 }
 
 function adaptV2Permission(input: {
@@ -423,13 +443,46 @@ export const {
     const sdk = useSDK()
 
     const fullSyncedSessions = new Set<string>()
+    const deletedSessions = new Set<string>()
+    const transcriptRevisions = new Map<string, number>()
+    const todoRevisions = new Map<string, number>()
+    const questionRevisions = new Map<string, number>()
+    const seenEvents = new Set<string>()
+    let connectionRevision = 0
+    let connected = false
+    let viewRevision = 0
+    let active: { sessionID: string; pending: () => string[] } | undefined
+    let reconnectTimer: Timer | undefined
+    let reconnecting = false
+    let reconcileAgain = false
+    const [reconciliation, setReconciliation] = createSignal<"current" | "syncing" | "stale">("current")
+    const updateTranscript = (sessionID: string) => {
+      transcriptRevisions.set(sessionID, (transcriptRevisions.get(sessionID) ?? 0) + 1)
+    }
+    const readGuard = (sessionID: string) => {
+      const generation = sdk.generation()
+      const connection = connectionRevision
+      const scope = project.workspace.revision()
+      const session = result.session.get(sessionID)
+      const directory = session?.directory
+      const sessionWorkspace = session?.workspaceID
+      const subdirectory = session?.path
+      return () => {
+        const current = result.session.get(sessionID)
+        return !sdk.signal.aborted && !deletedSessions.has(sessionID) &&
+          generation === sdk.generation() && connection === connectionRevision &&
+          scope === project.workspace.revision() &&
+          (!session || (current?.directory === directory && current?.workspaceID === sessionWorkspace &&
+            current?.path === subdirectory))
+      }
+    }
     const sessionMessageWindow = 30
     const sessionSourcePageSize = Math.ceil(sessionMessageWindow / 2)
-    const syncingSessions = new Map<string, Promise<void>>()
+    const syncingSessions = new Map<string, { task: Promise<void>; valid: () => boolean }>()
     const syncingDiffs = new Map<string, Promise<void>>()
     const previousV2Cursor = new Map<string, string>()
     const previousLegacyCursor = new Map<string, string>()
-    const hydratingSessions = new Map<string, { messages: Set<string>; parts: Set<string> }>()
+    const hydratingSessions = new Map<string, { messages: Set<string>; parts: Set<string>; missedUpdate: boolean }>()
     const sessionRevisions = new Map<string, number>()
     const permissionRevisions = new Map<string, number>()
     const permissionRefreshes = new Map<string, Promise<void>>()
@@ -459,10 +512,18 @@ export const {
       return permissionRevisions.get(sessionID)!
     }
     const touchMessage = (sessionID: string, messageID: string) => {
+      updateTranscript(sessionID)
       hydratingSessions.get(sessionID)?.messages.add(messageID)
     }
     const touchPart = (sessionID: string, partID: string) => {
+      updateTranscript(sessionID)
       hydratingSessions.get(sessionID)?.parts.add(partID)
+    }
+
+    const missedUpdate = (sessionID: string) => {
+      updateTranscript(sessionID)
+      const hydration = hydratingSessions.get(sessionID)
+      if (hydration) hydration.missedUpdate = true
     }
 
     // The default session renderer consumes the legacy-shaped message/part
@@ -593,11 +654,14 @@ export const {
       }
       const pending = workspaceRequests.get(key)
       if (!force && pending) return pending
+      const generation = sdk.generation()
+      const scope = project.workspace.revision()
       const revision = (workspaceRequestRevisions.get(key) ?? 0) + 1
       workspaceRequestRevisions.set(key, revision)
       const task = request(workspace)
         .then((value) => {
-          if (project.workspace.current() !== workspace || workspaceRequestRevisions.get(key) !== revision) return
+          if (sdk.signal.aborted || generation !== sdk.generation() || scope !== project.workspace.revision() ||
+              workspaceRequestRevisions.get(key) !== revision) return
           workspaceValues.set(key, value)
           apply(value)
           workspaceLoaded.add(key)
@@ -687,21 +751,36 @@ export const {
     function refreshPermissions(sessionIDs: string[]) {
       const targets = [...new Set(sessionIDs)]
       if (targets.length === 0) return Promise.resolve()
-      const key = targets.toSorted().join(",")
+      const first = result.session.get(targets[0])
+      const workspace = first ? first.workspaceID : project.workspace.current()
+      const directory = first?.directory
+      const guards = targets.map(readGuard)
+      const key = JSON.stringify([connectionRevision, sdk.generation(), workspace, directory, targets])
       const pending = permissionRefreshes.get(key)
       if (pending) return pending
+      const signal = sdk.readSignal()
       const revisions = new Map(targets.map((sessionID) => [sessionID, permissionRevisions.get(sessionID) ?? 0]))
       const task = Promise.all([
-        sdk.client.permission.list(undefined, { throwOnError: true }),
-        ...targets.map((sessionID) => sdk.client.v2.session.permission.list({ sessionID }, { throwOnError: true })),
+        sdk.client.permission.list({ directory, workspace }, { signal, throwOnError: true }),
+        ...targets.map((sessionID) => sdk.client.v2.session.permission.list({ sessionID }, { signal, throwOnError: true })),
       ])
         .then(([legacy, ...v2]) => {
+          sdk.flushEvents()
           for (const [index, sessionID] of targets.entries()) {
+            if (!guards[index]()) continue
             if ((permissionRevisions.get(sessionID) ?? 0) !== revisions.get(sessionID)) continue
             const requests = [
               ...(legacy.data ?? []).filter((request) => request.sessionID === sessionID),
               ...(v2[index].data?.data ?? []).map(adaptV2Permission),
             ].toSorted((a, b) => a.id.localeCompare(b.id))
+            for (const request of store.permission[sessionID] ?? []) permissionScopes.delete(permissionKey(request))
+            for (const request of requests) {
+              permissionScopes.set(permissionKey(request), {
+                directory: result.session.get(sessionID)?.directory ?? directory ?? sdk.directory ?? "",
+                workspace,
+                generation: revisions.get(sessionID) ?? 0,
+              })
+            }
             setStore("permission", sessionID, reconcile(requests))
           }
         })
@@ -712,10 +791,80 @@ export const {
       return task
     }
 
-    function forgetSession(sessionID: string) {
+    async function refreshQuestions(sessionIDs: string[]) {
+      if (sessionIDs.length === 0) return
+      const first = result.session.get(sessionIDs[0])
+      const reads = sessionIDs.map((sessionID) => ({
+        sessionID,
+        valid: readGuard(sessionID),
+        revision: questionRevisions.get(sessionID),
+      }))
+      const signal = sdk.readSignal()
+      const [legacy, ...v2] = await Promise.all([
+        sdk.client.question.list(
+          { directory: first?.directory, workspace: first?.workspaceID },
+          { signal, throwOnError: true },
+        ),
+        ...sessionIDs.map((sessionID) => sdk.client.v2.session.question.list({ sessionID }, { signal, throwOnError: true })),
+      ])
+      sdk.flushEvents()
+      if (!Array.isArray(legacy.data)) throw new Error("Invalid question response")
+      for (const [index, read] of reads.entries()) {
+        if (!read.valid() || questionRevisions.get(read.sessionID) !== read.revision) continue
+        const requests: PendingQuestion[] = [
+          ...legacy.data.filter((request) => request.sessionID === read.sessionID),
+          ...(v2[index].data?.data ?? []).map((request) => ({ ...request, source: "v2" as const })),
+        ]
+        setStore("question", read.sessionID, reconcile(requests.toSorted((a, b) => a.id.localeCompare(b.id))))
+      }
+    }
+
+    const pendingRefreshes = new Map<string, Promise<void>>()
+
+    function refreshPending(sessionIDs: string[]) {
+      const scopes = new Map<string, string[]>()
+      for (const sessionID of new Set(sessionIDs)) {
+        if (deletedSessions.has(sessionID)) continue
+        const session = result.session.get(sessionID)
+        const scope = JSON.stringify([session?.directory, session?.workspaceID])
+        const entries = scopes.get(scope) ?? []
+        entries.push(sessionID)
+        scopes.set(scope, entries)
+      }
+      const key = JSON.stringify([sdk.generation(), connectionRevision, project.workspace.revision(), [...scopes]])
+      const existing = pendingRefreshes.get(key)
+      if (existing) return existing
+      const guards = new Map(sessionIDs.map((sessionID) => [sessionID, readGuard(sessionID)]))
+      const task = (async () => {
+        const errors: unknown[] = []
+        for (const entries of scopes.values()) {
+          for (let index = 0; index < entries.length; index += 4) {
+            const targets = entries.slice(index, index + 4).filter((id) => guards.get(id)?.())
+            if (!targets.length) continue
+            const results = await Promise.allSettled([refreshPermissions(targets), refreshQuestions(targets)])
+            for (const outcome of results) if (outcome.status === "rejected") errors.push(outcome.reason)
+          }
+        }
+        if (errors.length) throw new AggregateError(errors, "Could not refresh pending requests")
+      })().finally(() => pendingRefreshes.delete(key))
+      pendingRefreshes.set(key, task)
+      return task
+    }
+
+    function invalidateHistory(sessionID: string) {
       fullSyncedSessions.delete(sessionID)
+      syncingSessions.delete(sessionID)
+      hydratingSessions.delete(sessionID)
       previousLegacyCursor.delete(sessionID)
       previousV2Cursor.delete(sessionID)
+    }
+
+    function forgetSession(sessionID: string) {
+      deletedSessions.add(sessionID)
+      invalidateHistory(sessionID)
+      transcriptRevisions.delete(sessionID)
+      questionRevisions.delete(sessionID)
+      todoRevisions.delete(sessionID)
       permissionRevisions.delete(sessionID)
       diffRevisions.delete(sessionID)
       for (const key of permissionScopes.keys()) {
@@ -735,18 +884,36 @@ export const {
       )
     }
 
-    event.subscribe((event, { directory, workspace }) => {
+    const unsubscribe = event.subscribe((event, { directory, workspace }) => {
+      if (event.id) {
+        if (seenEvents.has(event.id)) return
+        seenEvents.add(event.id)
+        if (seenEvents.size > 8192) seenEvents.delete(seenEvents.values().next().value!)
+      }
+      const properties = event.properties
+      if (properties && "sessionID" in properties && typeof properties.sessionID === "string" &&
+          deletedSessions.has(properties.sessionID)) return
       switch (event.type) {
+        case "server.connected": {
+          const initial = !connected && sdk.generation() === 0
+          connected = true
+          if (!initial) resetConnectionReads()
+          break
+        }
         case "server.instance.disposed":
-          void bootstrap()
+          if (directory === (active ? result.session.get(active.sessionID)?.directory : project.instance.directory()))
+            resetConnectionReads()
+          break
+        case "global.disposed":
+          resetConnectionReads()
           break
         case "permission.v2.replied":
         case "permission.replied": {
+          markPermissionChanged(event.properties.sessionID)
           const requests = store.permission[event.properties.sessionID]
           if (!requests) break
           const match = search(requests, event.properties.requestID, (r) => r.id)
           if (!match.found) break
-          markPermissionChanged(event.properties.sessionID)
           permissionScopes.delete(`${event.properties.sessionID}:${event.properties.requestID}`)
           setStore(
             "permission",
@@ -784,8 +951,12 @@ export const {
           break
         }
 
+        case "question.v2.replied":
+        case "question.v2.rejected":
         case "question.replied":
         case "question.rejected": {
+          const sessionID = event.properties.sessionID
+          questionRevisions.set(sessionID, (questionRevisions.get(sessionID) ?? 0) + 1)
           const requests = store.question[event.properties.sessionID]
           if (!requests) break
           const match = search(requests, event.properties.requestID, (r) => r.id)
@@ -800,8 +971,12 @@ export const {
           break
         }
 
+        case "question.v2.asked":
         case "question.asked": {
-          const request = event.properties
+          const request: PendingQuestion = event.type === "question.v2.asked"
+            ? { ...event.properties, source: "v2" }
+            : event.properties
+          questionRevisions.set(request.sessionID, (questionRevisions.get(request.sessionID) ?? 0) + 1)
           const requests = store.question[request.sessionID]
           if (!requests) {
             setStore("question", request.sessionID, [request])
@@ -823,6 +998,7 @@ export const {
         }
 
         case "todo.updated":
+          todoRevisions.set(event.properties.sessionID, (todoRevisions.get(event.properties.sessionID) ?? 0) + 1)
           setStore("todo", event.properties.sessionID, event.properties.todos)
           break
 
@@ -846,9 +1022,16 @@ export const {
           break
         }
         case "session.updated": {
+          if (deletedSessions.has(event.properties.info.id)) break
           markSessionChanged(event.properties.info.id)
           const result = search(store.session, event.properties.info.id, (s) => s.id)
           if (result.found) {
+            const current = store.session[result.index]
+            if (current.directory !== event.properties.info.directory ||
+                current.workspaceID !== event.properties.info.workspaceID) {
+              invalidateHistory(current.id)
+              if (active?.sessionID === current.id) scheduleReconciliation()
+            }
             setStore("session", result.index, reconcile(event.properties.info))
             break
           }
@@ -862,6 +1045,8 @@ export const {
         }
 
         case "session.next.moved": {
+          invalidateHistory(event.properties.sessionID)
+          if (active?.sessionID === event.properties.sessionID) scheduleReconciliation()
           markSessionChanged(event.properties.sessionID)
           const result = search(store.session, event.properties.sessionID, (s) => s.id)
           if (!result.found) break
@@ -959,10 +1144,13 @@ export const {
 
         case "session.next.step.ended": {
           const props = event.properties
-          touchMessage(props.sessionID, props.assistantMessageID)
           const messages = store.message[props.sessionID]
           const index = messages?.findIndex((item) => item.id === props.assistantMessageID) ?? -1
-          if (index === -1) break
+          if (index === -1) {
+            missedUpdate(props.sessionID)
+            break
+          }
+          touchMessage(props.sessionID, props.assistantMessageID)
           setStore(
             "message",
             props.sessionID,
@@ -980,10 +1168,13 @@ export const {
 
         case "session.next.step.failed": {
           const props = event.properties
-          touchMessage(props.sessionID, props.assistantMessageID)
           const messages = store.message[props.sessionID]
           const index = messages?.findIndex((item) => item.id === props.assistantMessageID) ?? -1
-          if (index === -1) break
+          if (index === -1) {
+            missedUpdate(props.sessionID)
+            break
+          }
+          touchMessage(props.sessionID, props.assistantMessageID)
           setStore(
             "message",
             props.sessionID,
@@ -1014,7 +1205,10 @@ export const {
           const props = event.properties
           const parts = store.part[props.assistantMessageID]
           const index = parts?.findIndex((part) => part.id === props.textID) ?? -1
-          if (index === -1) break
+          if (index === -1) {
+            missedUpdate(props.sessionID)
+            break
+          }
           touchPart(props.sessionID, props.textID)
           setStore(
             "part",
@@ -1057,7 +1251,10 @@ export const {
           const props = event.properties
           const parts = store.part[props.assistantMessageID]
           const index = parts?.findIndex((part) => part.id === props.reasoningID) ?? -1
-          if (index === -1) break
+          if (index === -1) {
+            missedUpdate(props.sessionID)
+            break
+          }
           touchPart(props.sessionID, props.reasoningID)
           setStore(
             "part",
@@ -1160,6 +1357,7 @@ export const {
             }
           })()
           if (part) upsertPart(part)
+          else if (!previous) missedUpdate(props.sessionID)
           break
         }
 
@@ -1179,8 +1377,8 @@ export const {
         case "message.removed": {
           touchMessage(event.properties.sessionID, event.properties.messageID)
           const messages = store.message[event.properties.sessionID]
-          const index = messages.findIndex((message) => message.id === event.properties.messageID)
-          if (index !== -1) {
+          const index = messages?.findIndex((message) => message.id === event.properties.messageID)
+          if (index !== undefined && index !== -1) {
             setStore(
               "message",
               event.properties.sessionID,
@@ -1198,9 +1396,11 @@ export const {
 
         case "message.part.delta": {
           const parts = store.part[event.properties.messageID]
-          if (!parts) break
-          const result = search(parts, event.properties.partID, (part) => part.id)
-          if (!result.found) break
+          const result = search(parts ?? [], event.properties.partID, (part) => part.id)
+          if (!result.found) {
+            missedUpdate(event.properties.sessionID)
+            break
+          }
           touchPart(event.properties.sessionID, event.properties.partID)
           setStore(
             "part",
@@ -1218,7 +1418,7 @@ export const {
         case "message.part.removed": {
           touchPart(event.properties.sessionID, event.properties.partID)
           const parts = store.part[event.properties.messageID]
-          const result = search(parts, event.properties.partID, (part) => part.id)
+          const result = search(parts ?? [], event.properties.partID, (part) => part.id)
           if (result.found) {
             setStore(
               "part",
@@ -1319,6 +1519,13 @@ export const {
 
     const result = {
       data: store,
+      reconciliation,
+      transportStatus() {
+        if (sdk.connection() === "connecting") return "Connecting…"
+        if (sdk.connection() === "reconnecting") return "Reconnecting…"
+        if (reconciliation() === "syncing") return "Refreshing session…"
+        if (reconciliation() === "stale") return "Session may be out of date"
+      },
       set: setStore,
       load: {
         consoleState(force = false) {
@@ -1457,39 +1664,59 @@ export const {
           if (last.role === "user") return "working"
           return last.time.completed ? "idle" : "working"
         },
+        recover(sessionID: string) {
+          if (active?.sessionID !== sessionID) return
+          setReconciliation("stale")
+          scheduleReconciliation(3000)
+        },
+        activate(sessionID: string, pending: () => string[]) {
+          const view = { sessionID, pending }
+          viewRevision++
+          active = view
+          if (untrack(reconciliation) !== "current") scheduleReconciliation()
+          return () => {
+            if (active !== view) return
+            viewRevision++
+            active = undefined
+          }
+        },
         async sync(sessionID: string) {
-          if (fullSyncedSessions.has(sessionID)) return
+          if (deletedSessions.has(sessionID) || fullSyncedSessions.has(sessionID)) return
+          const guard = readGuard(sessionID)
+          const view = active?.sessionID === sessionID ? viewRevision : undefined
+          const valid = () => guard() && (view === undefined || view === viewRevision)
+          const todoRevision = todoRevisions.get(sessionID)
           const syncing = syncingSessions.get(sessionID)
-          if (syncing) return syncing
-          const tracker = { messages: new Set<string>(), parts: new Set<string>() }
+          if (syncing?.valid()) return syncing.task
+          const tracker = { messages: new Set<string>(), parts: new Set<string>(), missedUpdate: false }
           hydratingSessions.set(sessionID, tracker)
           const sessionRevision = sessionRevisions.get(sessionID) ?? 0
           const task = (async () => {
-            const [session, messages, v2Messages, todo] = await Promise.all([
-              sdk.client.session.get({ sessionID }, { throwOnError: true }),
-              sdk.client.session.messages({ sessionID, limit: sessionSourcePageSize }, { throwOnError: true }),
+            const signal = sdk.readSignal()
+            const [session, messages, v2Messages, todo] = await Promise.allSettled([
+              sdk.client.session.get({ sessionID }, { signal }),
+              sdk.client.session.messages({ sessionID, limit: sessionSourcePageSize }, { signal, throwOnError: true }),
               sdk.client.v2.session.messages(
                 { sessionID, limit: sessionSourcePageSize },
-                { throwOnError: true },
+                { signal, throwOnError: true },
               ),
-              sdk.client.session.todo({ sessionID }),
+              sdk.client.session.todo({ sessionID }, { signal }),
             ])
-            if (!Array.isArray(messages.data)) throw new Error("Invalid session messages response")
-            if (!Array.isArray(v2Messages.data?.data)) throw new Error("Invalid V2 session messages response")
-            if (!session.data) throw new Error("Invalid session response")
-            const byID = new Map((messages.data ?? []).map((message) => [message.info.id, message]))
-            for (const message of v2Messages.data.data) {
-              const adapted = adaptV2Message(sessionID, message)
-              if (adapted) {
-                const legacy = byID.get(adapted.info.id)
-                const info =
-                  legacy?.info.role === "user" && adapted.info.role === "user"
-                    ? { ...adapted.info, agent: legacy.info.agent, model: legacy.info.model }
-                    : adapted.info
-                byID.set(adapted.info.id, legacy ? { info, parts: legacy.parts } : adapted)
-              }
+            sdk.flushEvents()
+            if (!valid()) return
+            if (session.status === "fulfilled" && session.value.response.status === 404) {
+              markSessionChanged(sessionID)
+              forgetSession(sessionID)
+              setStore("session", (sessions) => sessions.filter((item) => item.id !== sessionID))
+              return
             }
-            const combinedMessages = [...byID.values()]
+            if (session.status === "rejected") throw session.reason
+            if (messages.status === "rejected") throw messages.reason
+            if (v2Messages.status === "rejected") throw v2Messages.reason
+            if (!Array.isArray(messages.value.data)) throw new Error("Invalid session messages response")
+            if (!Array.isArray(v2Messages.value.data?.data)) throw new Error("Invalid V2 session messages response")
+            if (!session.value.data) throw new Error("Invalid session response")
+            const combinedMessages = mergeSessionMessages(sessionID, messages.value.data, v2Messages.value.data.data)
             setStore(
               produce((draft) => {
                 const match = search(draft.session, sessionID, (s) => s.id)
@@ -1497,14 +1724,15 @@ export const {
                 const sessionInfo =
                   (sessionRevisions.get(sessionID) ?? 0) !== sessionRevision && currentSession
                     ? currentSession
-                    : session.data!
+                    : session.value.data!
                 if (match.found) draft.session[match.index] = sessionInfo
                 if (!match.found) {
                   // A list captured before hydration must preserve this entry.
                   markSessionChanged(sessionID)
-                  draft.session.splice(match.index, 0, session.data!)
+                  draft.session.splice(match.index, 0, session.value.data!)
                 }
-                if (todo.data) draft.todo[sessionID] = todo.data
+                if (todo.status === "fulfilled" && todo.value.data && todoRevisions.get(sessionID) === todoRevision)
+                  draft.todo[sessionID] = todo.value.data
                 const currentMessages = draft.message[sessionID] ?? []
                 const infos = combinedMessages.flatMap((message) => {
                   if (!tracker.messages.has(message.info.id)) return [message.info]
@@ -1547,60 +1775,70 @@ export const {
                   )
                   draft.part[message.info.id] = parts
                 }
-                for (const message of removed) delete draft.part[message.id]
+                for (const message of [...currentMessages, ...removed]) {
+                  if (!visibleIDs.has(message.id)) delete draft.part[message.id]
+                }
                 draft.message[sessionID] = visible
               }),
             )
-            const legacyCursor = messages.response.headers.get("x-next-cursor")
+            const legacyCursor = messages.value.response.headers.get("x-next-cursor")
             if (legacyCursor) previousLegacyCursor.set(sessionID, legacyCursor)
             else previousLegacyCursor.delete(sessionID)
-            if (v2Messages.data.cursor?.next) previousV2Cursor.set(sessionID, v2Messages.data.cursor.next)
+            if (v2Messages.value.data.cursor?.next) previousV2Cursor.set(sessionID, v2Messages.value.data.cursor.next)
             else previousV2Cursor.delete(sessionID)
+            // An incremental event can arrive before its message or tool exists locally.
+            if (tracker.missedUpdate && active?.sessionID === sessionID) {
+              scheduleReconciliation(250)
+              return
+            }
             fullSyncedSessions.add(sessionID)
           })().finally(() => {
-            syncingSessions.delete(sessionID)
-            hydratingSessions.delete(sessionID)
+            if (syncingSessions.get(sessionID)?.task === task) syncingSessions.delete(sessionID)
+            if (hydratingSessions.get(sessionID) === tracker) hydratingSessions.delete(sessionID)
           })
-          syncingSessions.set(sessionID, task)
+          syncingSessions.set(sessionID, { task, valid })
           return task
         },
         diff(sessionID: string) {
           return loadSessionDiff(sessionID)
         },
         async previous(sessionID: string) {
+          if (sdk.connection() === "reconnecting") return
+          if (!fullSyncedSessions.has(sessionID)) return false
+          const valid = readGuard(sessionID)
+          const view = viewRevision
+          const revision = transcriptRevisions.get(sessionID)
           const legacyCursor = previousLegacyCursor.get(sessionID)
           const v2Cursor = previousV2Cursor.get(sessionID)
           if (!legacyCursor && !v2Cursor) return false
-          const [legacyResponse, v2Response] = await Promise.all([
+          const signal = sdk.readSignal()
+          const [legacy, v2] = await Promise.allSettled([
             legacyCursor
               ? sdk.client.session.messages(
                   { sessionID, limit: sessionSourcePageSize, before: legacyCursor },
-                  { throwOnError: true },
+                  { signal, throwOnError: true },
                 )
               : undefined,
             v2Cursor
               ? sdk.client.v2.session.messages(
                   { sessionID, limit: sessionSourcePageSize, cursor: v2Cursor },
-                  { throwOnError: true },
+                  { signal, throwOnError: true },
                 )
               : undefined,
           ])
+          sdk.flushEvents()
+          if (!valid() || view !== viewRevision || revision !== transcriptRevisions.get(sessionID) ||
+              legacyCursor !== previousLegacyCursor.get(sessionID) || v2Cursor !== previousV2Cursor.get(sessionID)) return
+          if (legacy.status === "rejected") throw legacy.reason
+          if (v2.status === "rejected") throw v2.reason
+          const legacyResponse = legacy.value
+          const v2Response = v2.value
           if (legacyResponse && !Array.isArray(legacyResponse.data))
             throw new Error("Invalid legacy session messages response")
           if (v2Response && !Array.isArray(v2Response.data?.data))
             throw new Error("Invalid V2 session messages response")
-          const byID = new Map((legacyResponse?.data ?? []).map((message) => [message.info.id, message]))
-          for (const message of v2Response?.data?.data ?? []) {
-            const adapted = adaptV2Message(sessionID, message)
-            if (!adapted) continue
-            const legacy = byID.get(adapted.info.id)
-            const info =
-              legacy?.info.role === "user" && adapted.info.role === "user"
-                ? { ...adapted.info, agent: legacy.info.agent, model: legacy.info.model }
-                : adapted.info
-            byID.set(adapted.info.id, legacy ? { info, parts: legacy.parts } : { info, parts: adapted.parts })
-          }
-          const messages = [...byID.values()].toSorted((a, b) => compareMessage(a.info, b.info))
+          const messages = mergeSessionMessages(sessionID, legacyResponse?.data ?? [], v2Response?.data?.data ?? [])
+            .sort((a, b) => compareMessage(a.info, b.info))
           setStore(
             produce((draft) => {
               const visible = messages.map((message) => message.info)
@@ -1611,6 +1849,7 @@ export const {
               draft.message[sessionID] = visible
             }),
           )
+          updateTranscript(sessionID)
           const nextLegacyCursor = legacyResponse?.response.headers.get("x-next-cursor")
           if (nextLegacyCursor) previousLegacyCursor.set(sessionID, nextLegacyCursor)
           else previousLegacyCursor.delete(sessionID)
@@ -1619,6 +1858,7 @@ export const {
           return true
         },
       },
+      pending: { refresh: refreshPending },
       permission: {
         refresh(sessionIDs: string[]) {
           return refreshPermissions(sessionIDs)
@@ -1630,17 +1870,61 @@ export const {
       bootstrap,
     }
 
-    event.subscribe((event) => {
-      if (event.type !== "server.connected") return
-      const sessions = [...fullSyncedSessions]
+    function scheduleReconciliation(delay = 0) {
+      clearTimeout(reconnectTimer)
+      if (sdk.signal.aborted || sdk.connection() === "reconnecting") return
+      if (reconnecting) {
+        reconcileAgain = true
+        return
+      }
+      reconnectTimer = setTimeout(() => void reconcileActive(), delay)
+    }
+
+    async function reconcileActive() {
+      const view = active
+      if (!view) {
+        setReconciliation("current")
+        return
+      }
+      const generation = sdk.generation()
+      const revision = connectionRevision
+      const valid = () => !sdk.signal.aborted && generation === sdk.generation() && revision === connectionRevision
+      reconnecting = true
+      setReconciliation("syncing")
+      const started = Date.now()
+      const history = await Promise.allSettled([result.session.sync(view.sessionID)])
+      const targets = [...new Set([view.sessionID, ...view.pending()])].filter((id) => !deletedSessions.has(id))
+      const pending = valid() && active === view && !deletedSessions.has(view.sessionID)
+        ? await Promise.allSettled([refreshPending(targets), result.load.sessionStatus(true)])
+        : []
+      const results = [...history, ...pending]
+      reconnecting = false
+      const failed = results.some((outcome) => outcome.status === "rejected")
+      if (valid() && active === view) {
+        setReconciliation(failed ? "stale" : "current")
+        console.debug("TUI session reconciled", { sessionID: view.sessionID, elapsed: Date.now() - started, failed })
+      }
+      if (reconcileAgain || (valid() && active !== view)) {
+        reconcileAgain = false
+        scheduleReconciliation()
+      } else if (valid() && failed) scheduleReconciliation(3000)
+    }
+
+    function resetConnectionReads() {
+      connectionRevision++
       fullSyncedSessions.clear()
+      syncingSessions.clear()
+      hydratingSessions.clear()
       previousLegacyCursor.clear()
       previousV2Cursor.clear()
-      void bootstrap({ fatal: false })
-        .catch(() => undefined)
-        .finally(() => {
-          for (const sessionID of sessions) void result.session.sync(sessionID).catch(() => undefined)
-        })
+      setReconciliation("syncing")
+      scheduleReconciliation()
+      void bootstrap({ fatal: false }).catch(() => undefined)
+    }
+
+    onCleanup(() => {
+      clearTimeout(reconnectTimer)
+      unsubscribe()
     })
 
     return result

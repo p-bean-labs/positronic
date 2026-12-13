@@ -9641,7 +9641,7 @@
       "adr": "positronic/docs/decisions/0037-cli-commands.md",
       "kind": "owned",
       "path": "patches/0037-cli-commands-owned.patch",
-      "sha256": "407b29b8771421572ec9bf5efd7f08e7a416cf4f2be3c5fe6c2a969a1a0a4fae",
+      "sha256": "812c68b497801b01349e5e3f6ff7aa7c24eed62619cd5140ea664b54b5bfbca7",
       "files": [
         {
           "path": "packages/opencode/src/cli/cmd/positronic-dream.ts",
@@ -9958,7 +9958,7 @@
         {
           "path": "packages/opencode/test/cli/tui/worker.test.ts",
           "status": "A",
-          "sha256": "93350c85a9a020d09db83f90570e9404a86d42ec2cdff4fde4f574921c5317a8",
+          "sha256": "0cb5d7b58899d2a4352a8f631c73eab9627aa36e05b9baa6e7fcd7d7e6fa3d02",
           "mode": "100644"
         },
         {
@@ -12194,7 +12194,7 @@
       "adr": "positronic/docs/decisions/0040-tui-capabilities.md",
       "kind": "upstream",
       "path": "patches/0040-tui-capabilities-upstream.patch",
-      "sha256": "f8873372caba5d7a63db17f61ef496a708dab0770742f016c4c888150c57a281",
+      "sha256": "2036c7afab9994d1e5b7d3b377ea8fe90842ab457b47624f54e4215d57d2af65",
       "files": [
         {
           "path": "packages/plugin/src/tui.ts",
@@ -12247,7 +12247,7 @@
         {
           "path": "packages/tui/src/component/dialog-status.tsx",
           "status": "M",
-          "sha256": "70186750660b6f2ab068136436836b0c4af902c6457862104da42afbb203cada",
+          "sha256": "fbd45a5985fccfc340448533700342001d2e3034bedc053a3c0669e045614463",
           "mode": "100644"
         },
         {
@@ -12313,7 +12313,7 @@
         {
           "path": "packages/tui/src/context/project.tsx",
           "status": "M",
-          "sha256": "c8b6daf1fa631121044ba82ed317e0da4293412aee67c466c6b3516f4e89d801",
+          "sha256": "453630ff53aa0e79de0cb8031a44044498679c840f1661dcdf09411cb17960a2",
           "mode": "100644"
         },
         {
@@ -12325,13 +12325,13 @@
         {
           "path": "packages/tui/src/context/sdk.tsx",
           "status": "M",
-          "sha256": "6e8e539fc633313071a06c69fa41640511dec04fc7f39e727d4cb49abfdd6d55",
+          "sha256": "edf99f723090892b174fbc9f26263a69b95ba81391fcd55be7d1340babc5f926",
           "mode": "100644"
         },
         {
           "path": "packages/tui/src/context/sync.tsx",
           "status": "M",
-          "sha256": "6e4bc75aaa83a58393b535c72a8b3a6633f94140ec1589c20b51bc189ee7742d",
+          "sha256": "d0e5d4fde7fbdaaeb8cea90faa8c57971336a22c060c9a1b1c80a98faa3c6aca",
           "mode": "100644"
         },
         {
@@ -12451,13 +12451,19 @@
         {
           "path": "packages/tui/src/routes/session/index.tsx",
           "status": "M",
-          "sha256": "8750c85b9416a1a5e0943751bbd7917d6956183022705d93df2f60f96208959d",
+          "sha256": "343819e2852602d3525bac3856956f85940f8a6a40a655010cd02a4d3d2c69be",
           "mode": "100644"
         },
         {
           "path": "packages/tui/src/routes/session/permission.tsx",
           "status": "M",
           "sha256": "fc505dd21eb19fdcd1872d30f944c0d405cd7879b02aae706077243827c6aae6",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/tui/src/routes/session/question.tsx",
+          "status": "M",
+          "sha256": "75bbe12a807b38e1a2e8a703cb0af0bed0338ce0e25f951255b6fa522a08fd28",
           "mode": "100644"
         },
         {
@@ -12511,7 +12517,7 @@
         {
           "path": "packages/tui/test/cli/cmd/tui/sync-live-hydration.test.tsx",
           "status": "M",
-          "sha256": "f264be81c355200108ff7c622ed80b80cfc6154bc217e2060df017d23a692bde",
+          "sha256": "1a1540228f0c46a19e7a3d84442c9c5e3bb7a829eaf9d93610629aec9316c7b3",
           "mode": "100644"
         },
         {
@@ -12571,7 +12577,7 @@
         {
           "path": "packages/tui/test/fixture/tui-sdk.ts",
           "status": "M",
-          "sha256": "e3a2d8e3e72d8533cb5df3d4cf4a754f6d8f9f77befb8a3a384ae35891795572",
+          "sha256": "50a726cf3da71403229bca1aa3521cceb42c6cecbd1dae4bc5b841d09c3a816b",
           "mode": "100644"
         },
         {
