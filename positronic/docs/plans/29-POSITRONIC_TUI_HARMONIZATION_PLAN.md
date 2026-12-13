@@ -1,6 +1,6 @@
 # Plano 29 — Harmonização da TUI do Positronic com o OpenCode
 
-**Fase 0 concluída em 2026-12-13.** Corrigir divergências da TUI principal que afetam a execução de sessões, a atualidade da interface e a preservação do trabalho digitado. Usar o comportamento do OpenCode como referência para cada correção que se aplique aos contratos do Positronic. O diagnóstico de origem é a [comparação de 13 de dezembro](../reports/POSITRONIC_OPENCODE_TUI_COMPARISON_2026-12-13.md#achados).
+**Fases 0 e 1 concluídas em 2026-12-13.** Corrigir divergências da TUI principal que afetam a execução de sessões, a atualidade da interface e a preservação do trabalho digitado. Usar o comportamento do OpenCode como referência para cada correção que se aplique aos contratos do Positronic. O diagnóstico de origem é a [comparação de 13 de dezembro](../reports/POSITRONIC_OPENCODE_TUI_COMPARISON_2026-12-13.md#achados).
 
 ## Escopo e dependências
 
@@ -35,23 +35,23 @@ Executar as fases em ordem. Na Fase 0, registrar cada sintoma como observado, re
 
 ### 1.1 Interrupção e undo — achado 1
 
-- [ ] Traçar Esc, ação de cancelamento e undo até o executor que possui a operação ativa. Exercitar a mesma sessão com prompt V2 e com shell legado em momentos distintos. A escolha da rota deve vir de informação autoritativa sobre a operação, pois o mesmo ID de sessão pode aparecer nos dois caminhos. Reutilizar `/api/session/:sessionID/interrupt` para o V2 e a rota de abort legado para a execução legada. Se a interface atual não expuser a informação necessária, tratar a escolha no ponto que conhece a execução, preservando os handlers existentes quando a adaptação couber.
-- [ ] Amarrar o Esc armado à execução e à sessão atuais. Limpar a armação ao terminar o turno ou sair de sua rota e evitar que um timer de um turno anterior desarme o turno seguinte. Mostrar falha de interrupção. Tratar o 204 do V2 como resposta ao pedido e verificar o encerramento pela autoridade antes de apresentar o desfecho.
-- [ ] Fazer undo em execução aguardar a fronteira de interrupção observável. Se o encerramento ficar incerto, preservar a sessão e explicar o estado ao usuário. Exercitar undo e redo com mensagens visíveis, entrada `steer` e fila `queue`. Preservar a ordem e as fronteiras de admissão e promoção. [Atalho atual](../../../packages/tui/src/component/prompt/index.tsx#L448) · [Handler V2](../../../packages/server/src/handlers/session.ts#L387) · [OpenCode #68085](https://github.com/anomalyco/opencode/pull/68085) · [OpenCode #68219](https://github.com/anomalyco/opencode/pull/68219)
+- [x] Traçar Esc, ação de cancelamento e undo até o executor que possui a operação ativa. Exercitar a mesma sessão com prompt V2 e com shell legado em momentos distintos. A escolha da rota deve vir de informação autoritativa sobre a operação, pois o mesmo ID de sessão pode aparecer nos dois caminhos. Reutilizar `/api/session/:sessionID/interrupt` para o V2 e a rota de abort legado para a execução legada. Se a interface atual não expuser a informação necessária, tratar a escolha no ponto que conhece a execução, preservando os handlers existentes quando a adaptação couber.
+- [x] Amarrar o Esc armado à execução e à sessão atuais. Limpar a armação ao terminar o turno ou sair de sua rota e evitar que um timer de um turno anterior desarme o turno seguinte. Mostrar falha de interrupção. Tratar o 204 do V2 como resposta ao pedido e verificar o encerramento pela autoridade antes de apresentar o desfecho.
+- [x] Fazer undo em execução aguardar a fronteira de interrupção observável. Se o encerramento ficar incerto, preservar a sessão e explicar o estado ao usuário. Exercitar undo e redo com mensagens visíveis, entrada `steer` e fila `queue`. Preservar a ordem e as fronteiras de admissão e promoção. [Atalho atual](../../../packages/tui/src/component/prompt/index.tsx#L448) · [Handler V2](../../../packages/server/src/handlers/session.ts#L387) · [OpenCode #68085](https://github.com/anomalyco/opencode/pull/68085) · [OpenCode #68219](https://github.com/anomalyco/opencode/pull/68219)
 
 **Verificação.** Dois Esc interrompem apenas a operação alvo. Esc único seguido do início de outro turno deixa o novo turno desarmado. Duas sessões ativas, erro e repetição do pedido, mudança de aba, compositor sem foco e undo com turno ativo têm desfecho verificável pela fixture. Reusar os testes de coordenação e ações de sessão. [Coordenação da execução](../../../packages/core/test/session-run-coordinator.test.ts) · [Ações HTTP](../../../packages/opencode/test/server/session-actions.test.ts)
 
 ### 1.2 Ferramentas V2 na timeline — achado 2
 
-- [ ] Capturar, na conexão real da fixture, `session.next.tool.*` e eventual atualização legada equivalente. Comparar o snapshot HTTP com o que a TUI já exibiu usando ID de mensagem, parte e chamada. Reusar o adaptador existente para representar o ciclo V2 no renderer atual ou estendê-lo no ponto comum em que a forma precisar mudar.
-- [ ] Cobrir entrada da ferramenta quando disponível, chamada, progresso, sucesso, falha e interrupção conforme a sinalização que o servidor realmente entrega. Aceitar eventos duplicados sem cartões duplicados e evitar regressão de um estado final para um estado anterior. Manter as permissões ligadas à sessão e à Location do pedido. Tratar conclusão da chamada e andamento de trabalho em segundo plano segundo o Plano 23.
-- [ ] Testar uma ferramenta inofensiva com conclusão controlada e duas chamadas na mesma mensagem. Verificar cartão antes de completar, atualização de progresso, permissão quando aplicável, resultado depois de reabrir e consistência com histórico agrupado e detalhado. [Eventos do runner](../../../packages/core/test/session-runner-tool-events.test.ts) · [Progresso](../../../packages/core/test/session-tool-progress.test.ts) · [Sync V2 ao vivo](../../../packages/tui/test/cli/cmd/tui/sync-v2-live.test.tsx) · [Fixture PTY de ferramenta](../../tests/native-tui-tool-stall-fixture.py)
+- [x] Capturar, na conexão real da fixture, `session.next.tool.*` e eventual atualização legada equivalente. Comparar o snapshot HTTP com o que a TUI já exibiu usando ID de mensagem, parte e chamada. Reusar o adaptador existente para representar o ciclo V2 no renderer atual ou estendê-lo no ponto comum em que a forma precisar mudar.
+- [x] Cobrir entrada da ferramenta quando disponível, chamada, progresso, sucesso, falha e interrupção conforme a sinalização que o servidor realmente entrega. Aceitar eventos duplicados sem cartões duplicados e evitar regressão de um estado final para um estado anterior. Manter as permissões ligadas à sessão e à Location do pedido. Tratar conclusão da chamada e andamento de trabalho em segundo plano segundo o Plano 23.
+- [x] Testar uma ferramenta inofensiva com conclusão controlada e duas chamadas na mesma mensagem. Verificar cartão antes de completar, atualização de progresso, permissão quando aplicável, resultado depois de reabrir e consistência com histórico agrupado e detalhado. [Eventos do runner](../../../packages/core/test/session-runner-tool-events.test.ts) · [Progresso](../../../packages/core/test/session-tool-progress.test.ts) · [Sync V2 ao vivo](../../../packages/tui/test/cli/cmd/tui/sync-v2-live.test.tsx) · [Fixture PTY de ferramenta](../../tests/native-tui-tool-stall-fixture.py)
 
 ### 1.3 Shell, comandos slash e placement — achado 5
 
-- [ ] Tratar a resposta HTTP e a falha de transporte em shell e comandos slash do servidor. Distinguir rejeição conhecida, operação confirmada e resultado incerto. Na ausência de recibo confiável, informar incerteza e impedir replay automático. Preservar a reconciliação por IDs do envio V2 existente.
-- [ ] Vincular limpeza do editor, histórico e navegação à operação capturada. Manter texto, partes, cursor e modo que o usuário alterou durante a espera, inclusive com seleção de projeto ou navegação concorrente. Confirmar a sessão criada ou adotada antes de navegar e recuperar o estado de submissão quando houver falha. Manter a distinção entre slash local, slash do servidor e shell.
-- [ ] Injetar 409, 500, resposta bem-sucedida, queda antes da resposta e mudança de destino durante o envio. Conferir quantidade de operações, rascunho remanescente, feedback e estado da sessão original e da nova. [Admissão de prompt](../../../packages/tui/test/prompt/admission.test.ts) · [Corrida de envio](../../../packages/tui/test/cli/tui/prompt-submit-race.test.ts)
+- [x] Tratar a resposta HTTP e a falha de transporte em shell e comandos slash do servidor. Distinguir rejeição conhecida, operação confirmada e resultado incerto. Na ausência de recibo confiável, informar incerteza e impedir replay automático. Preservar a reconciliação por IDs do envio V2 existente.
+- [x] Vincular limpeza do editor, histórico e navegação à operação capturada. Manter texto, partes, cursor e modo que o usuário alterou durante a espera, inclusive com seleção de projeto ou navegação concorrente. Confirmar a sessão criada ou adotada antes de navegar e recuperar o estado de submissão quando houver falha. Manter a distinção entre slash local, slash do servidor e shell.
+- [x] Injetar 409, 500, resposta bem-sucedida, queda antes da resposta e mudança de destino durante o envio. Conferir quantidade de operações, rascunho remanescente, feedback e estado da sessão original e da nova. [Admissão de prompt](../../../packages/tui/test/prompt/admission.test.ts) · [Corrida de envio](../../../packages/tui/test/cli/tui/prompt-submit-race.test.ts)
 
 **Conclusão da fase.** As três correções passam na menor regressão apropriada. A evidência segue até o servidor isolado para as alegações sobre o executor, a entrega de eventos e os efeitos de chamadas com resultado incerto.
 
@@ -251,3 +251,68 @@ casos de navegação e perda de trabalho aqui registrados. O cenário saudável
 de seleção dá um controle para os casos ainda abertos da Fase 4.
 
 Ao concluir cada lote, marcar os itens efetivamente verificados e registrar commit, origem upstream quando houver, identificação do ambiente e do artefato, cenários executados, resultado, medições pertinentes e limitações relevantes. Usar o mesmo registro para hipóteses descartadas e bloqueios confirmados.
+
+### Fase 1 — Execução em 2026-12-13
+
+Bill autorizou executar a Fase 1 e registrar seu commit. A implementação
+parte de `ed9d099110` e usa Bun `1.4.2` e OpenTUI `0.9.9`. O contrato de
+execução e projeção está na [ADR 0060](../decisions/0060-tui-execution-and-projection.md)
+e a interface de interrupção está na [referência HTTP](../../../docs/reference/api.md#targeted-session-interruption).
+
+A partir da raiz, executar
+`python3 positronic/tests/tui-harmonization-baseline.py --phase1 --bun /caminho/para/bun-1.4.2`.
+A [fixture da fase](../../tests/tui_harmonization_phase1.py) usa a autoridade
+`opencode serve`, processos independentes `opencode attach`, PTYs nativas,
+provider sintético e proxies em loopback. Banco, HOME, XDG, projetos e
+credenciais são descartáveis. Cada rodada guarda JSON de resultados,
+tráfego HTTP/SSE e transcrições ANSI no diretório impresso pelo comando.
+A rodada concluída em `/tmp/positronic-plan29-s59avlhz` saiu com código 0.
+Os SHA-256 de `result.json` e `traffic.json` são, respectivamente,
+`56638da776d74bb8224a04c45f8197428bdd723dbc7d49930352f754689ceddb` e
+`9a1f4eaf09a3a090ec4e37bb141deadd418767fee0071bbded24552f8355f894`.
+
+- **Interrupção e undo.** Na mesma sessão, a TUI usou o interrupt V2
+  (204) para o drain e o abort legado (200) para o shell. O servidor
+  preservou o sucessor quando recebeu o identificador vencido. Outro
+  drain ficou ativo enquanto o alvo era encerrado. A troca de aba e o
+  fim natural da operação desarmaram o atalho. A falha HTTP 500 foi
+  exibida e permitiu repetir o pedido. A interrupção pelo atalho
+  remapeado funcionou com o compositor oculto por permissão. Undo com
+  interrupção incerta preservou a fronteira. Na repetição confirmada,
+  stage usou o ID da mensagem visível anterior, redo limpou a fronteira
+  e o SQLite manteve `steer` e `queue` pendentes na ordem de admissão.
+- **Ferramentas V2.** Read e bash compartilharam uma mensagem com dois
+  IDs de chamada distintos. A primeira TUI exibiu a chamada antes de
+  completar, a segunda respondeu à permissão e o bash publicou
+  progresso antes de o processo sair. O SSE e o HTTP concordaram nos
+  IDs. O resultado apareceu ao vivo e após reabrir. O histórico agrupado
+  exibiu as chamadas da mesma mensagem.
+  A fixture e a regressão do Sync cobrem interrupção, eventos duplicados
+  e atualizações que chegam após o estado final.
+- **Envios e placement.** A fixture observou um POST por operação.
+  Shell 409 preservou a composição e mostrou rejeição. Slash 500 e
+  perda da resposta de shell confirmada como 200 pela autoridade
+  exibiram incerteza e preservaram a composição. O novo caractere
+  digitado e o cursor confirmaram a recuperação pelo editor. A
+  resposta 200 atrasada preservou a edição concorrente. Outro envio
+  concluiu no destino original enquanto a TUI editava o rascunho
+  de outra sessão e Location.
+
+A suíte completa de TUI teve **967 aprovados, 1 pulado, 0 falhas**.
+As regressões focadas do Core tiveram **132 aprovados** e o cliente
+teve **16 aprovados**. Runner legado e ações HTTP tiveram **29 aprovados**.
+O teste complementar do worker local teve **2 aprovados** em XDG isolado,
+após uma execução concorrente exceder o limite do primeiro teste. A
+prova PTY usa attach autenticado. O typecheck passou em TUI, OpenCode, Core,
+Schema, Protocol, Server, Client e SDK JS. Os dois geradores de SDK
+foram executados. A regeneração absorveu divergências anteriores de
+artefatos gerados que já estavam presentes nas fontes versionadas.
+
+O catálogo foi regenerado sem incorporar o `AGENTS.md` local que o Git
+ignora. A validação conferiu 28 patches e o replay reconstruiu a árvore
+gerenciada sem conflitos ou ajustes manuais a partir de
+`3dd1b3053979971d8eb03ef37b29de07b892d95c`. O SHA-256 do catálogo
+reaplicado foi `a263328fbb1cdc491d2959f7dabb0502caaaa1ee885ec2d5e5cd9509086e1d0c`.
+
+A evidência da fase vale para o checkout em Linux e a autoridade isolada.
+A candidata empacotada e a qualificação de release pertencem à Fase 6.

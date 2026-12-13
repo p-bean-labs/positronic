@@ -199,9 +199,15 @@ const Endpoint3_14 = (raw: RawClient["server.session"]) => (input: Endpoint3_14I
   )
 
 type Endpoint3_15Request = Parameters<RawClient["server.session"]["session.interrupt"]>[0]
-type Endpoint3_15Input = { readonly sessionID: Endpoint3_15Request["params"]["sessionID"] }
+type Endpoint3_15Input = {
+  readonly sessionID: Endpoint3_15Request["params"]["sessionID"]
+  readonly operationID?: Endpoint3_15Request["query"]["operationID"]
+}
 const Endpoint3_15 = (raw: RawClient["server.session"]) => (input: Endpoint3_15Input) =>
-  raw["session.interrupt"]({ params: { sessionID: input["sessionID"] } }).pipe(Effect.mapError(mapClientError))
+  raw["session.interrupt"]({
+    params: { sessionID: input["sessionID"] },
+    query: { operationID: input["operationID"] },
+  }).pipe(Effect.mapError(mapClientError))
 
 type Endpoint3_16Request = Parameters<RawClient["server.session"]["session.message"]>[0]
 type Endpoint3_16Input = {

@@ -89,6 +89,7 @@ import { createGroupState } from "./group-state"
 import { groupedItems, type GroupedItem } from "./grouping"
 import { OperationNote } from "./operation-note"
 import { operationStates } from "../../util/operation"
+import { sessionExecution, stopSessionExecution } from "../../util/session-execution"
 
 addDefaultParsers(parsers.parsers)
 
@@ -127,6 +128,7 @@ const sessionBindingCommands = [
   "session.fork",
   "session.compact",
   "session.unshare",
+  "session.interrupt",
   "session.undo",
   "session.redo",
   "session.sidebar.toggle",
@@ -196,7 +198,8 @@ export function Session() {
   }
   const pluginRuntime = usePluginRuntime()
   const route = useRouteData("session")
-  const { navigate } = useRoute()
+  const router = useRoute()
+  const { navigate } = router
   const sync = useSync()
   const event = useEvent()
   const project = useProject()
@@ -223,6 +226,108 @@ export function Session() {
       .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   })
   const messages = createMemo(() => sync.data.message[route.sessionID] ?? [])
+  let changingRevert = false
+  const executionTarget = () => ({
+    sessionID: route.sessionID,
+    directory: location()?.directory,
+    workspace: location()?.workspaceID,
+  })
+
+  const [interruptArmed, setInterruptArmed] = createSignal(false)
+  let interruptTimer: ReturnType<typeof setTimeout> | undefined
+  let executionRevision = 0
+  let armed: { revision: number; operationID: string } | undefined
+  let interruptRequest = Promise.resolve()
+
+  function disarmInterrupt() {
+    clearTimeout(interruptTimer)
+    armed = undefined
+    setInterruptArmed(false)
+  }
+
+  createEffect(on(() => [router.data.type, route.sessionID, location()?.directory, location()?.workspaceID, sync.data.execution_revision?.[route.sessionID]], () => {
+    executionRevision++
+    disarmInterrupt()
+  }))
+  onCleanup(() => {
+    executionRevision++
+    disarmInterrupt()
+  })
+
+  const revertMessage = async (
+    target: ReturnType<typeof executionTarget>,
+    messageID: string,
+    boundaryID: string | undefined,
+    current: () => boolean,
+  ) => {
+    const signal = AbortSignal.timeout(10000)
+    const source = await sdk.client.v2.session.message({ sessionID: target.sessionID, messageID }, { signal })
+    if (!current()) return
+    if (source.data?.data) {
+      if (boundaryID) {
+        await sdk.client.v2.session.revert.stage(
+          { sessionID: target.sessionID, messageID: boundaryID, files: true },
+          { throwOnError: true, signal },
+        )
+        return
+      }
+      await sdk.client.v2.session.revert.clear({ sessionID: target.sessionID }, { throwOnError: true, signal })
+      return
+    }
+    if (source.response.status !== 404) throw new Error(`Unable to identify the message (HTTP ${source.response.status})`)
+    if (boundaryID) {
+      const response = await sdk.client.session.revert({ ...target, messageID: boundaryID }, { throwOnError: true, signal })
+      if (response.data?.revert?.messageID !== boundaryID) throw new Error("The server did not stage this message")
+      return
+    }
+    await sdk.client.session.unrevert(target, { throwOnError: true, signal })
+  }
+
+  async function changeRevert(direction: "undo" | "redo") {
+    if (changingRevert) return
+    const target = executionTarget()
+    const current = () => router.data.type === "session" && route.sessionID === target.sessionID &&
+      location()?.directory === target.directory && location()?.workspaceID === target.workspace
+    const cursor = session()?.revert?.messageID
+    const composer = prompt
+    const draft = JSON.stringify(composer?.current)
+    // Capture the visible message before stopping. Newly admitted input may
+    // still promote, and must not become the target of this undo.
+    const message = direction === "undo"
+      ? messagesBeforeRevert().findLast((item) => item.role === "user")
+      : messages().slice(messages().findIndex((item) => item.id === cursor) + 1).find((item) => item.role === "user")
+    if (direction === "undo" && !message || direction === "redo" && !cursor) return
+    changingRevert = true
+    dialog.clear()
+    try {
+      const execution = await sessionExecution(sdk, target)
+      if (!current()) return
+      if (execution) {
+        if (direction === "redo") throw new Error("The session is still executing")
+        await stopSessionExecution(sdk, target, execution, current)
+      }
+      if (!current()) return
+      if (session()?.revert?.messageID !== cursor) throw new Error("The revert boundary changed")
+      await revertMessage(target, message?.id ?? cursor!, message?.id, current)
+      if (!current()) return
+      toBottom()
+      if (prompt !== composer || JSON.stringify(composer?.current) !== draft) return
+      const parts = message ? sync.data.part[message.id] ?? [] : []
+      if (direction === "redo" && message) return
+      composer?.set(parts.reduce(
+        (result, part) => {
+          if (part.type === "text" && !part.synthetic) result.input += part.text
+          if (part.type === "file") result.parts.push(part)
+          return result
+        },
+        { input: "", parts: [] as PromptInfo["parts"] },
+      ))
+    } catch (error) {
+      toast.show({ message: `Unable to confirm ${direction}: ${errorMessage(error)}`, variant: "error" })
+    } finally {
+      changingRevert = false
+    }
+  }
   const messagesBeforeRevert = () => {
     const messageID = session()?.revert?.messageID
     if (!messageID) return messages()
@@ -629,40 +734,47 @@ export function Session() {
       },
     },
     {
+      title: "Interrupt session",
+      value: "session.interrupt",
+      category: "Session",
+      hidden: true,
+      run: () => {
+        if (dialog.stack.length || prompt?.autocompleteVisible) return
+        const target = executionTarget()
+        const revision = executionRevision
+        const slot = sync.data.execution_revision?.[target.sessionID]
+        const current = () => revision === executionRevision && slot === sync.data.execution_revision?.[target.sessionID]
+        interruptRequest = interruptRequest.then(async () => {
+          if (!current()) return
+          const previous = armed
+          try {
+            const execution = await sessionExecution(sdk, target)
+            if (!current() || !execution) return
+            if (previous && previous === armed && previous.revision === revision && previous.operationID === execution.operationID) {
+              disarmInterrupt()
+              await stopSessionExecution(sdk, target, execution, current)
+              toast.show({ message: "Session execution stopped", variant: "success" })
+              return
+            }
+            disarmInterrupt()
+            armed = { revision, operationID: execution.operationID }
+            setInterruptArmed(true)
+            interruptTimer = setTimeout(disarmInterrupt, 5000)
+          } catch (error) {
+            disarmInterrupt()
+            toast.show({ message: `Unable to confirm interruption: ${errorMessage(error)}`, variant: "error" })
+          }
+        })
+      },
+    },
+    {
       title: "Undo previous message",
       value: "session.undo",
       category: "Session",
       slash: {
         name: "undo",
       },
-      run: async () => {
-        const status = sync.data.session_status?.[route.sessionID]
-        if (status?.type !== "idle") await sdk.client.session.abort({ sessionID: route.sessionID }).catch(() => {})
-        const message = messagesBeforeRevert().findLast((item) => item.role === "user")
-        if (!message) return
-        void sdk.client.session
-          .revert({
-            sessionID: route.sessionID,
-            messageID: message.id,
-          })
-          .then(() => {
-            toBottom()
-          })
-        const parts = sync.data.part[message.id]
-        prompt?.set(
-          parts.reduce(
-            (agg, part) => {
-              if (part.type === "text") {
-                if (!part.synthetic) agg.input += part.text
-              }
-              if (part.type === "file") agg.parts.push(part)
-              return agg
-            },
-            { input: "", parts: [] as PromptInfo["parts"] },
-          ),
-        )
-        dialog.clear()
-      },
+      run: () => changeRevert("undo"),
     },
     {
       title: "Redo",
@@ -672,23 +784,7 @@ export function Session() {
       slash: {
         name: "redo",
       },
-      run: () => {
-        dialog.clear()
-        const messageID = session()?.revert?.messageID
-        if (!messageID) return
-        const message = messages().find((x) => x.role === "user" && x.id > messageID)
-        if (!message) {
-          void sdk.client.session.unrevert({
-            sessionID: route.sessionID,
-          })
-          prompt?.set({ input: "", parts: [] })
-          return
-        }
-        void sdk.client.session.revert({
-          sessionID: route.sessionID,
-          messageID: message.id,
-        })
-      },
+      run: () => changeRevert("redo"),
     },
     {
       title: sidebarVisible() ? "Hide sidebar" : "Show sidebar",
@@ -1355,25 +1451,31 @@ export function Session() {
                 <Show when={session()?.parentID}>
                   <SubagentFooter />
                 </Show>
-                <Show when={visible()}>
-                  <pluginRuntime.Slot
-                    name="session_prompt"
-                    mode="replace"
-                    session_id={route.sessionID}
-                    visible={visible()}
-                    disabled={disabled()}
-                    on_submit={onPromptSubmit}
-                    ref={bind}
-                  >
-                    <Prompt
+                <Show when={interruptArmed() && !visible()}>
+                  <text fg={theme.primary}>Press the interrupt shortcut again to interrupt</text>
+                </Show>
+                <Show when={visible() && route.sessionID} keyed>
+                  {(sessionID) => (
+                    <pluginRuntime.Slot
+                      name="session_prompt"
+                      mode="replace"
+                      session_id={sessionID}
                       visible={visible()}
-                      ref={bind}
                       disabled={disabled()}
-                      onSubmit={onPromptSubmit}
-                      sessionID={route.sessionID}
-                      right={<pluginRuntime.Slot name="session_prompt_right" session_id={route.sessionID} />}
-                    />
-                  </pluginRuntime.Slot>
+                      on_submit={onPromptSubmit}
+                      ref={bind}
+                    >
+                      <Prompt
+                        interruptArmed={interruptArmed()}
+                        visible={visible()}
+                        ref={bind}
+                        disabled={disabled()}
+                        onSubmit={onPromptSubmit}
+                        sessionID={sessionID}
+                        right={<pluginRuntime.Slot name="session_prompt_right" session_id={sessionID} />}
+                      />
+                    </pluginRuntime.Slot>
+                  )}
                 </Show>
               </box>
             </Show>
@@ -1875,7 +1977,10 @@ function ToolPart(props: { last: boolean; part: ToolPart; message: AssistantMess
       return props.part.state.input ?? {}
     },
     get output() {
-      return props.part.state.status === "completed" ? props.part.state.output : undefined
+      const state = props.part.state
+      if (state.status === "completed") return state.output
+      if (state.status === "running" || state.status === "error") return stringValue(state.metadata?.output)
+      return state.raw || undefined
     },
     get tool() {
       return props.part.tool
@@ -2364,7 +2469,8 @@ function WebSearch(props: ToolProps) {
 
 function Task(props: ToolProps) {
   const { theme } = useTheme()
-  const { navigate } = useRoute()
+  const router = useRoute()
+  const { navigate } = router
   const sync = useSync()
   const dialog = useDialog()
 

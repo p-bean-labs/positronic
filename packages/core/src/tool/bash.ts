@@ -20,6 +20,7 @@ import { ShellSupervisor } from "../shell-supervisor"
 import { ToolOutputStore } from "../tool-output-store"
 import { ToolRegistry } from "./registry"
 import { Tool } from "./tool"
+import { ToolProgress } from "./progress"
 import { Tools } from "./tools"
 
 export const name = "bash"
@@ -301,10 +302,24 @@ const layer = Layer.effectDiscard(
                 toolCallID: context.toolCallID,
                 reserve: { bytes: 256, lines: 4 },
               })
+              // Checkpoints keep a small preview while managed storage owns the full capture.
+              const progress = yield* ToolProgress
+              const decoder = new TextDecoder()
+              let checkpointAt = 0
+              let checkpoints = 0
+              let preview = ""
               const result = yield* appProcess
                 .runToSink(
                   command,
-                  (chunk) => writer.append(chunk),
+                  (chunk) => writer.append(chunk).pipe(Effect.andThen(Effect.suspend(() => {
+                    if (!progress || checkpoints >= 16) return Effect.void
+                    preview = (preview + decoder.decode(chunk.subarray(-4096), { stream: true })).slice(-2048)
+                    const now = Date.now()
+                    if (now < checkpointAt || !preview) return Effect.void
+                    checkpointAt = now + 2000
+                    checkpoints++
+                    return progress({ structured: {}, content: [{ type: "text", text: preview }] })
+                  }))),
                   {
                     timeout: Duration.millis(timeout),
                     maxBytes: outputLimits.maxStoredBytes,

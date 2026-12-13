@@ -426,3 +426,50 @@ test("a stale refresh cannot restore a permission resolved by another TUI", asyn
     app.renderer.destroy()
   }
 })
+
+test("two V2 tool calls retain their own lifecycle across duplicate and late events", async () => {
+  await using tmp = await tmpdir()
+  await Bun.write(`${tmp.path}/kv.json`, "{}")
+  const { app, emit, sync } = await mountDefault(tmp.path)
+  const send = (event: string, callID: string, properties: Record<string, unknown> = {}) =>
+    emit(reasoningEvent(crypto.randomUUID(), `session.next.tool.${event}`, {
+      timestamp: 10, sessionID, assistantMessageID, callID, ...properties,
+    }))
+  const parts = () => sync.data.part[assistantMessageID] ?? []
+  try {
+    emit(stepStarted())
+    send("input.started", "call_a", { name: "bash" })
+    send("input.ended", "call_a", { text: '{"command":"pwd"}' })
+    send("called", "call_b", { tool: "read", input: { path: "/fixture/note" } })
+    await wait(() => parts().length === 2)
+    expect(parts()[0]).toMatchObject({ callID: "call_a", state: { status: "pending", raw: '{"command":"pwd"}' } })
+    expect(parts()[1]).toMatchObject({ callID: "call_b", state: { status: "running", input: { filePath: "/fixture/note" } } })
+
+    send("called", "call_a", { tool: "bash", input: { command: "pwd" } })
+    send("progress", "call_a", { structured: {}, content: [{ type: "text", text: "checkpoint" }] })
+    await wait(() => {
+      const part = parts()[0]
+      return part?.type === "tool" && part.state.status === "running" && part.state.metadata?.output === "checkpoint"
+    })
+    const success = { structured: { exit: 0 }, content: [{ type: "text", text: "/fixture" }] }
+    send("success", "call_a", success)
+    send("success", "call_a", success)
+    send("called", "call_a", { tool: "bash", input: { command: "old" } })
+    send("progress", "call_a", { structured: {}, content: [{ type: "text", text: "old progress" }] })
+    send("failed", "call_b", { error: { type: "unknown", message: "Tool execution interrupted" } })
+    send("input.started", "call_b", { name: "read" })
+    await wait(() => {
+      const part = parts()[1]
+      return part?.type === "tool" && part.state.status === "error"
+    })
+    expect(parts()).toHaveLength(2)
+    expect(parts()[0]).toMatchObject({
+      callID: "call_a", state: { status: "completed", output: "/fixture", input: { command: "pwd" } },
+    })
+    expect(parts()[1]).toMatchObject({
+      callID: "call_b", state: { status: "error", error: "Tool execution interrupted" },
+    })
+  } finally {
+    app.renderer.destroy()
+  }
+})

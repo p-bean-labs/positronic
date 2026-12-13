@@ -4,6 +4,7 @@ import type {
   Provider,
   Session,
   Part,
+  ToolPart,
   AssistantMessage,
   Config,
   Todo,
@@ -255,27 +256,33 @@ function toolOutput(state: Record<string, unknown>) {
   return typeof state.result === "string" ? state.result : ""
 }
 
-function legacyToolPart(sessionID: string, messageID: string, item: Record<string, unknown>, created: number): Part | undefined {
+function legacyToolPart(sessionID: string, messageID: string, item: Record<string, unknown>, created: number): ToolPart | undefined {
   if (typeof item.id !== "string" || typeof item.name !== "string") return
   const state = record(item.state)
   const status = state.status
   const time = record(item.time)
   const start = epoch(time.ran, epoch(time.created, created)) ?? created
   const end = epoch(time.completed, start) ?? start
-  const input = record(state.input)
+  const input = { ...record(state.input) }
   // The session renderer prints read/write/edit from filePath.
   if (typeof input.path === "string" && typeof input.filePath !== "string") input.filePath = input.path
   // A call that started an operation outliving it reports the handle of that
   // operation, so the history can tell the state of the call from the state
   // of the work it started.
-  const operation = operationFromStructured(item.name, toolDisplayMetadata(state))
-  const metadata = operation ? { operation } : {}
+  const structured = toolDisplayMetadata(state)
+  const operation = operationFromStructured(item.name, structured)
+  const output = toolOutput(state)
+  const metadata = {
+    ...structured,
+    ...(output && typeof structured.output !== "string" ? { output } : {}),
+    ...(operation ? { operation } : {}),
+  }
   const base = { id: item.id, sessionID, messageID, type: "tool" as const, callID: item.id, tool: item.name }
   if (status === "pending") {
     return { ...base, state: { status: "pending", input, raw: typeof state.input === "string" ? state.input : "" } }
   }
   if (status === "running") {
-    return { ...base, state: { status: "running", input, time: { start } } }
+    return { ...base, state: { status: "running", input, metadata, time: { start } } }
   }
   if (status === "completed") {
     return {
@@ -283,7 +290,7 @@ function legacyToolPart(sessionID: string, messageID: string, item: Record<strin
       state: {
         status: "completed",
         input,
-        output: toolOutput(state),
+        output,
         title: item.name,
         metadata,
         time: { start, end },
@@ -353,6 +360,7 @@ export const {
       }
       config: Config
       session: Session[]
+      execution_revision: Record<string, number>
       session_status: {
         [sessionID: string]: SessionStatus
       }
@@ -398,6 +406,7 @@ export const {
       provider_default: {},
       session: [],
       session_status: {},
+      execution_revision: {},
       session_diff: {},
       todo: {},
       message: {},
@@ -509,6 +518,10 @@ export const {
       }
       const result = search(parts, part.id, (item) => item.id)
       if (result.found) {
+        const previous = parts[result.index]
+        if (previous.type === "tool" && part.type === "tool" &&
+          (previous.state.status === "completed" || previous.state.status === "error") &&
+          (part.state.status === "pending" || part.state.status === "running")) return
         setStore("part", part.messageID, result.index, reconcile(part))
         return
       }
@@ -717,6 +730,7 @@ export const {
           delete draft.todo[sessionID]
           delete draft.session_diff[sessionID]
           delete draft.session_status[sessionID]
+          delete draft.execution_revision[sessionID]
         }),
       )
     }
@@ -1085,8 +1099,76 @@ export const {
           break
         }
 
+        case "session.next.revert.staged":
+        case "session.next.revert.cleared": {
+          const props = event.properties
+          markSessionChanged(props.sessionID)
+          const result = search(store.session, props.sessionID, (session) => session.id)
+          if (result.found) {
+            const revert = "revert" in props ? props.revert : undefined
+            setStore("session", result.index, "revert", revert)
+          }
+          break
+        }
+
+        case "session.next.tool.input.started":
+        case "session.next.tool.input.ended":
+        case "session.next.tool.called":
+        case "session.next.tool.progress":
+        case "session.next.tool.success":
+        case "session.next.tool.failed": {
+          const props = event.properties
+          const previous = store.part[props.assistantMessageID]?.find((part) => part.id === props.callID)
+          if (previous && previous.type !== "tool") break
+          if (previous?.state.status === "completed" || previous?.state.status === "error") break
+          const time = millis(props.timestamp)
+          const start = previous?.state.status === "running" ? previous.state.time.start : time
+          const base = { id: props.callID, time: { created: start, ran: start, completed: time } }
+          const part = (() => {
+            switch (event.type) {
+              case "session.next.tool.input.started":
+                if (previous) return
+                return legacyToolPart(props.sessionID, props.assistantMessageID, {
+                  ...base, name: event.properties.name, state: { status: "pending", input: "" },
+                }, start)
+              case "session.next.tool.input.ended":
+                if (previous?.state.status !== "pending") return
+                return legacyToolPart(props.sessionID, props.assistantMessageID, {
+                  ...base, name: previous.tool, state: { status: "pending", input: event.properties.text },
+                }, start)
+              case "session.next.tool.called":
+                if (previous?.state.status === "running") return
+                return legacyToolPart(props.sessionID, props.assistantMessageID, {
+                  ...base, name: event.properties.tool, state: { status: "running", input: event.properties.input },
+                }, start)
+              case "session.next.tool.progress":
+              case "session.next.tool.success":
+              case "session.next.tool.failed": {
+                if (!previous || (event.type === "session.next.tool.progress" && previous.state.status !== "running")) return
+                const progress = event.properties
+                const status = event.type === "session.next.tool.progress" ? "running"
+                  : event.type === "session.next.tool.success" ? "completed" : "error"
+                return legacyToolPart(props.sessionID, props.assistantMessageID, {
+                  ...base, name: previous.tool, state: {
+                    status, input: previous.state.input, content: progress.content,
+                    structured: progress.structured ?? (previous.state.status === "running" ? previous.state.metadata : undefined),
+                    ...("error" in progress ? { error: progress.error } : {}),
+                    ...("result" in progress ? { result: progress.result } : {}),
+                  },
+                }, start)
+              }
+            }
+          })()
+          if (part) upsertPart(part)
+          break
+        }
+
         case "session.status": {
-          setStore("session_status", event.properties.sessionID, event.properties.status)
+          const { sessionID, status } = event.properties
+          if (store.session_status[sessionID]?.type !== status.type) {
+            setStore("execution_revision", sessionID, (revision) => (revision ?? 0) + 1)
+          }
+          setStore("session_status", sessionID, status)
           break
         }
 
@@ -1294,8 +1376,24 @@ export const {
         sessionStatus(force = false) {
           return loadWorkspaceData(
             "session-status",
-            (workspace) => sdk.client.session.status({ workspace }).then((response) => response.data ?? {}),
-            (value) => setStore("session_status", reconcile(value)),
+            async (workspace) => {
+              const revision = { ...store.execution_revision }
+              const [legacy, v2] = await Promise.all([
+                sdk.client.session.status({ workspace }, { throwOnError: true }),
+                sdk.client.v2.session.active({ throwOnError: true }).catch(() => undefined),
+              ])
+              const statuses: Record<string, SessionStatus> = { ...legacy.data }
+              for (const sessionID of Object.keys(v2?.data?.data ?? {})) {
+                statuses[sessionID] ??= { type: "busy" }
+              }
+              return { revision, statuses, complete: !!v2?.data?.data }
+            },
+            ({ revision, statuses, complete }) => {
+              for (const sessionID of new Set([...Object.keys(store.session_status), ...Object.keys(statuses)])) {
+                if (revision[sessionID] !== store.execution_revision[sessionID]) continue
+                if (complete || statuses[sessionID]) setStore("session_status", sessionID, statuses[sessionID])
+              }
+            },
             force,
           )
         },

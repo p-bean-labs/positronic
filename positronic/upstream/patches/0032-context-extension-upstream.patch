@@ -2338,7 +2338,7 @@ index 7da67673c31982abafc856f34fb52a2c82891525..beca0de23e1501a6ff4629833a825dbb
  }
  
 diff --git c/packages/core/src/model.ts i/packages/core/src/model.ts
-index 52fff98733b11acdd292115bd4dabe320ebc592f..01da47473d6b545806161255f081eb218815da88 100644
+index 52fff98733b11acdd292115bd4dabe320ebc592f..1e6d8a96c32f019692f48ebb71942102a0464e02 100644
 --- c/packages/core/src/model.ts
 +++ i/packages/core/src/model.ts
 @@ -30,6 +30,12 @@ export type MutableInfo = Omit<Types.DeepMutable<Info>, "api"> & {
@@ -2347,13 +2347,33 @@ index 52fff98733b11acdd292115bd4dabe320ebc592f..01da47473d6b545806161255f081eb21
  
 +export function supportedChatApi(api: { type: string; package?: string; url?: string }) {
 +  return api.type === "aisdk" &&
-+    (api.package === "@ai-sdk/openai" || api.package === "@ai-sdk/anthropic" ||
++    (api.package === "@ai-sdk/openai" || api.package === "@ai-sdk/anthropic" || api.package === "@ai-sdk/xai" ||
 +      (api.package === "@ai-sdk/openai-compatible" && api.url !== undefined))
 +}
 +
  export function parse(input: string): { providerID: ProviderV2.ID; modelID: ID } {
    const [providerID, ...modelID] = input.split("/")
    return {
+diff --git c/packages/core/src/plugin/internal.ts i/packages/core/src/plugin/internal.ts
+index d4ab71cb6b04d3c696b58bc865245b746cec5741..924cecf08090bda29ee3949ee879f2606ee6553c 100644
+--- c/packages/core/src/plugin/internal.ts
++++ i/packages/core/src/plugin/internal.ts
+@@ -29,6 +29,7 @@ import { State } from "../state"
+ import { FetchHttpClient, HttpClient } from "effect/unstable/http"
+ import { AgentPlugin } from "./agent"
+ import { CommandPlugin } from "./command"
++import { LegacyAuthPlugin } from "./legacy-auth"
+ import { ModelsDevPlugin } from "./models-dev"
+ import { ProviderPlugins } from "./provider"
+ import { SkillPlugin } from "./skill"
+@@ -112,6 +113,7 @@ const layer = Layer.effectDiscard(
+         yield* add(CommandPlugin.Plugin)
+         yield* add(SkillPlugin.Plugin)
+         yield* add(ModelsDevPlugin)
++        yield* add(LegacyAuthPlugin)
+         yield* add(ConfigAgentPlugin.Plugin)
+         yield* add(ConfigCommandPlugin.Plugin)
+         yield* add(ConfigSkillPlugin.Plugin)
 diff --git c/packages/core/src/process.ts i/packages/core/src/process.ts
 index 16e9118d1f59dfa1480008060b8392082044061d..833d740175b7a71276f6c82f83f0aeb8bc46b8b0 100644
 --- c/packages/core/src/process.ts
@@ -3275,10 +3295,10 @@ index 4d541691b29a3ebe31dca516b10c41c991602e3a..d110e0c04eae3d08fe20910eed01a32f
    }),
  )
 diff --git c/packages/core/src/tool/bash.ts i/packages/core/src/tool/bash.ts
-index 22423764bc672b82934b677f05a3cced4f10bd6f..02cc080f04bf97181a468f9d6e8245c3a307120d 100644
+index 22423764bc672b82934b677f05a3cced4f10bd6f..063bed1662e46c5503259395c0e78d9fcd00b978 100644
 --- c/packages/core/src/tool/bash.ts
 +++ i/packages/core/src/tool/bash.ts
-@@ -10,15 +10,24 @@ import { FSUtil } from "../fs-util"
+@@ -10,15 +10,25 @@ import { FSUtil } from "../fs-util"
  import { LocationMutation } from "../location-mutation"
  import { AppProcess } from "../process"
  import { PermissionV2 } from "../permission"
@@ -3292,6 +3312,7 @@ index 22423764bc672b82934b677f05a3cced4f10bd6f..02cc080f04bf97181a468f9d6e8245c3
 +import { ToolOutputStore } from "../tool-output-store"
  import { ToolRegistry } from "./registry"
  import { Tool } from "./tool"
++import { ToolProgress } from "./progress"
  import { Tools } from "./tools"
  
  export const name = "bash"
@@ -3304,7 +3325,7 @@ index 22423764bc672b82934b677f05a3cced4f10bd6f..02cc080f04bf97181a468f9d6e8245c3
  
  export const Input = Schema.Struct({
    command: Schema.String.annotate({ description: "Shell command string to execute" }),
-@@ -28,7 +37,18 @@ export const Input = Schema.Struct({
+@@ -28,7 +38,18 @@ export const Input = Schema.Struct({
    timeout: PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_TIMEOUT_MS))
      .pipe(Schema.optional)
      .annotate({
@@ -3324,7 +3345,7 @@ index 22423764bc672b82934b677f05a3cced4f10bd6f..02cc080f04bf97181a468f9d6e8245c3
      }),
  })
  
-@@ -36,6 +56,11 @@ const StructuredOutput = Schema.Struct({
+@@ -36,6 +57,11 @@ const StructuredOutput = Schema.Struct({
    exit: Schema.Number.pipe(Schema.optional),
    truncated: Schema.Boolean,
    timeout: Schema.Boolean.pipe(Schema.optional),
@@ -3336,7 +3357,7 @@ index 22423764bc672b82934b677f05a3cced4f10bd6f..02cc080f04bf97181a468f9d6e8245c3
  })
  
  const Output = Schema.Struct({
-@@ -46,19 +71,43 @@ const Output = Schema.Struct({
+@@ -46,19 +72,43 @@ const Output = Schema.Struct({
  
  type Output = typeof Output.Type
  
@@ -3385,7 +3406,7 @@ index 22423764bc672b82934b677f05a3cced4f10bd6f..02cc080f04bf97181a468f9d6e8245c3
  /**
   * Minimal V2 core shell boundary. Keep parity debt visible without pulling the
   * legacy shell runtime into core.
-@@ -70,11 +119,10 @@ const isTimeout = (error: AppProcess.AppProcessError) =>
+@@ -70,11 +120,10 @@ const isTimeout = (error: AppProcess.AppProcessError) =>
  // TODO: Add plugin shell.env environment augmentation once V2 plugin hooks exist.
  // TODO: Add durable/live progress metadata streaming for long-running commands once V2 tool invocation progress context is wired.
  // TODO: Persist background job status and define restart recovery before exposing remote observation.
@@ -3398,7 +3419,7 @@ index 22423764bc672b82934b677f05a3cced4f10bd6f..02cc080f04bf97181a468f9d6e8245c3
  
  const shellTokens = (command: string) => command.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? []
  const unquote = (value: string) => value.replace(/^(['"])(.*)\1$/, "$2")
-@@ -102,11 +150,39 @@ const layer = Layer.effectDiscard(
+@@ -102,11 +151,39 @@ const layer = Layer.effectDiscard(
      const appProcess = yield* AppProcess.Service
      const config = yield* Config.Service
      const permission = yield* PermissionV2.Service
@@ -3439,7 +3460,7 @@ index 22423764bc672b82934b677f05a3cced4f10bd6f..02cc080f04bf97181a468f9d6e8245c3
            input: Input,
            output: Output,
            structured: StructuredOutput,
-@@ -114,6 +190,11 @@ const layer = Layer.effectDiscard(
+@@ -114,6 +191,11 @@ const layer = Layer.effectDiscard(
              truncated: output.truncated,
              ...(output.exit === undefined ? {} : { exit: output.exit }),
              ...(output.timeout === undefined ? {} : { timeout: output.timeout }),
@@ -3451,7 +3472,7 @@ index 22423764bc672b82934b677f05a3cced4f10bd6f..02cc080f04bf97181a468f9d6e8245c3
            }),
            toModelOutput: ({ output }) => [
              { type: "text", text: output.output },
-@@ -162,38 +243,108 @@ const layer = Layer.effectDiscard(
+@@ -162,38 +244,122 @@ const layer = Layer.effectDiscard(
                  detached: process.platform !== "win32",
                  forceKillAfter: Duration.seconds(3),
                })
@@ -3527,10 +3548,24 @@ index 22423764bc672b82934b677f05a3cced4f10bd6f..02cc080f04bf97181a468f9d6e8245c3
 +                toolCallID: context.toolCallID,
 +                reserve: { bytes: 256, lines: 4 },
 +              })
++              // Checkpoints keep a small preview while managed storage owns the full capture.
++              const progress = yield* ToolProgress
++              const decoder = new TextDecoder()
++              let checkpointAt = 0
++              let checkpoints = 0
++              let preview = ""
 +              const result = yield* appProcess
 +                .runToSink(
 +                  command,
-+                  (chunk) => writer.append(chunk),
++                  (chunk) => writer.append(chunk).pipe(Effect.andThen(Effect.suspend(() => {
++                    if (!progress || checkpoints >= 16) return Effect.void
++                    preview = (preview + decoder.decode(chunk.subarray(-4096), { stream: true })).slice(-2048)
++                    const now = Date.now()
++                    if (now < checkpointAt || !preview) return Effect.void
++                    checkpointAt = now + 2000
++                    checkpoints++
++                    return progress({ structured: {}, content: [{ type: "text", text: preview }] })
++                  }))),
 +                  {
 +                    timeout: Duration.millis(timeout),
 +                    maxBytes: outputLimits.maxStoredBytes,
@@ -3581,7 +3616,7 @@ index 22423764bc672b82934b677f05a3cced4f10bd6f..02cc080f04bf97181a468f9d6e8245c3
          }),
        })
        .pipe(Effect.orDie)
-@@ -203,5 +354,16 @@ const layer = Layer.effectDiscard(
+@@ -203,5 +369,16 @@ const layer = Layer.effectDiscard(
  export const node = makeLocationNode({
    name: "tool/bash",
    layer,

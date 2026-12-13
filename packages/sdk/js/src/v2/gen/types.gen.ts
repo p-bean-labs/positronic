@@ -22,6 +22,7 @@ export type Event =
   | EventSessionNextPlacementChanged
   | EventSessionNextPrompted
   | EventSessionNextPromptAdmitted
+  | EventSessionNextPromptDispositioned
   | EventSessionNextPreparationFailed
   | EventSessionNextTitleUpdated
   | EventSessionNextContextUpdated
@@ -680,6 +681,7 @@ export type SessionStatus =
     }
   | {
       type: "retry"
+      operationID?: string
       attempt: number
       message: string
       action?: {
@@ -694,6 +696,7 @@ export type SessionStatus =
     }
   | {
       type: "busy"
+      operationID?: string
     }
 
 export type QuestionOption = {
@@ -877,6 +880,7 @@ export type GlobalEvent = {
           messageID: string
           prompt: Prompt
           delivery: "steer" | "queue"
+          origin?: SessionInputOrigin
         }
       }
     | {
@@ -888,6 +892,18 @@ export type GlobalEvent = {
           messageID: string
           prompt: Prompt
           delivery: "steer" | "queue"
+          origin?: SessionInputOrigin
+        }
+      }
+    | {
+        id: string
+        type: "session.next.prompt.dispositioned"
+        properties: {
+          timestamp: number
+          sessionID: string
+          messageID: string
+          disposition: "blocked" | "skipped"
+          reason: string
         }
       }
     | {
@@ -966,6 +982,8 @@ export type GlobalEvent = {
           assistantMessageID: string
           agent: string
           model: ModelRef
+          mode?: string
+          parentID?: string
           snapshot?: string
         }
       }
@@ -1075,6 +1093,7 @@ export type GlobalEvent = {
           sessionID: string
           assistantMessageID: string
           callID: string
+          origin?: SessionInputOrigin
           name: string
         }
       }
@@ -1086,6 +1105,7 @@ export type GlobalEvent = {
           sessionID: string
           assistantMessageID: string
           callID: string
+          origin?: SessionInputOrigin
           delta: string
         }
       }
@@ -1097,6 +1117,7 @@ export type GlobalEvent = {
           sessionID: string
           assistantMessageID: string
           callID: string
+          origin?: SessionInputOrigin
           text: string
         }
       }
@@ -1108,6 +1129,7 @@ export type GlobalEvent = {
           sessionID: string
           assistantMessageID: string
           callID: string
+          origin?: SessionInputOrigin
           tool: string
           input: {
             [key: string]: unknown
@@ -1126,6 +1148,7 @@ export type GlobalEvent = {
           sessionID: string
           assistantMessageID: string
           callID: string
+          origin?: SessionInputOrigin
           structured: {
             [key: string]: unknown
           }
@@ -1140,6 +1163,7 @@ export type GlobalEvent = {
           sessionID: string
           assistantMessageID: string
           callID: string
+          origin?: SessionInputOrigin
           structured: {
             [key: string]: unknown
           }
@@ -1160,6 +1184,7 @@ export type GlobalEvent = {
           sessionID: string
           assistantMessageID: string
           callID: string
+          origin?: SessionInputOrigin
           error: SessionFailure
           content?: Array<LlmToolContent>
           structured?: {
@@ -1665,6 +1690,7 @@ export type GlobalEvent = {
     | SyncEventSessionNextPlacementChanged
     | SyncEventSessionNextPrompted
     | SyncEventSessionNextPromptAdmitted
+    | SyncEventSessionNextPromptDispositioned
     | SyncEventSessionNextPreparationFailed
     | SyncEventSessionNextTitleUpdated
     | SyncEventSessionNextContextUpdated
@@ -3157,15 +3183,103 @@ export type PositronicGoal = {
     changedFiles: Array<string>
     limitations?: string
   }
+  revision?: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
+  continuation?: "off" | "on"
+  review?: {
+    state: string
+    decision?: string
+    reason?: string
+  }
 }
 
 export type PositronicGoalRead = {
   goal?: PositronicGoal
 }
 
+export type PositronicActivityOrigin =
+  | {
+      type: "human"
+    }
+  | {
+      type: "schedule"
+      scheduleID: string
+      runID: string
+    }
+  | {
+      type: "delegation"
+      delegationID: string
+    }
+  | {
+      type: "goal"
+      goalID: string
+      decisionID: string
+      revision: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
+    }
+
+export type PositronicActivityInput = {
+  messageID: string
+  delivery: "steer" | "queue"
+  state: "admitted" | "promoted" | "dispositioned"
+  admittedAt: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
+  origin?: PositronicActivityOrigin
+  disposition?: "blocked" | "skipped"
+}
+
+export type PositronicActivityDelegation = {
+  id: string
+  childSessionID: string
+  state: "registered" | "linked" | "admitted" | "started" | "terminal"
+  phase: "admitted" | "progress" | "active" | "queued" | "cancel_requested" | "terminal"
+  origin:
+    | {
+        type: "tool"
+        assistantMessageID: string
+        toolCallID: string
+      }
+    | {
+        type: "schedule"
+        scheduleID: string
+        runID: string
+      }
+  mode: "sync" | "background"
+  outcome?: "success" | "failure" | "cancelled" | "uncertain"
+  cancelRequested: boolean
+}
+
+export type PositronicActivityProcess = {
+  id: string
+  toolCallID: string
+  state: "reserved" | "running" | "completed" | "error" | "cancelled" | "uncertain"
+  cancelRequested: boolean
+  reason?: string
+}
+
+export type PositronicSessionActivity = {
+  sessionID: string
+  location: string
+  inbox: {
+    pending: Array<PositronicActivityInput>
+    pendingTotal: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
+    settled: Array<PositronicActivityInput>
+    settledTotal: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
+  }
+  delegations: Array<PositronicActivityDelegation>
+  delegationsTotal: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
+  processes: Array<PositronicActivityProcess>
+  processesTotal: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
+}
+
+export type PositronicActivityCancel = {
+  delegation?: PositronicActivityDelegation
+  process?: PositronicActivityProcess
+  confirmed: boolean
+  detail: string
+}
+
 export type PositronicGoalCreateRequest = {
   projectKeyOrName?: string
   objective: string
+  continuation?: "off" | "on"
 }
 
 export type PositronicGoalMutation = {
@@ -3174,6 +3288,7 @@ export type PositronicGoalMutation = {
 
 export type PositronicGoalEditRequest = {
   objective: string
+  continuation?: "off" | "on"
 }
 
 export type PositronicGoalLimitsUpdateRequest = {
@@ -3216,14 +3331,33 @@ export type PositronicScheduleSummary = {
     name: string
     enabled: boolean
     kind: "cron" | "interval" | "once"
-    trigger: "wake_session" | "run_skill" | "notify_only"
+    trigger: "wake_session" | "run_skill" | "notify_only" | "fixed_shell"
     prompt: string
+    action?: "shell"
+    command?: string
+    shell?: string
+    location?: string
+    directory?: string
+    deadlineMs?: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
+    directoryIdentity?: string
     cron?: string
     intervalMs?: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
     runAt?: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
     projectKey?: string
     projectPath?: string
     sessionID?: string
+    target?:
+      | {
+          generation: "v1"
+          sessionID: string
+        }
+      | {
+          generation: "v2"
+          sessionID: string
+          projectKey: string
+          projectPath: string
+          placementRevision?: number
+        }
     skill?: string
     grants?: Array<{
       permission: string
@@ -3237,10 +3371,23 @@ export type PositronicScheduleList = {
   schedules: Array<PositronicScheduleSummary>
 }
 
+export type PositronicScheduleSession = {
+  id: string
+  title: string
+  projectKey: string
+  projectPath: string
+  directory: string
+  updatedAt: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
+}
+
+export type PositronicScheduleSessionList = {
+  sessions: Array<PositronicScheduleSession>
+}
+
 export type PositronicScheduleCreateRequest = {
   name: string
   kind: "cron" | "interval" | "once"
-  trigger: "wake_session" | "run_skill" | "notify_only"
+  trigger: "wake_session" | "run_skill" | "notify_only" | "fixed_shell"
   prompt: string
   cron?: string
   intervalMs?: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
@@ -3248,6 +3395,18 @@ export type PositronicScheduleCreateRequest = {
   projectKey?: string
   projectPath?: string
   sessionID?: string
+  target?:
+    | {
+        generation: "v1"
+        sessionID: string
+      }
+    | {
+        generation: "v2"
+        sessionID: string
+        projectKey: string
+        projectPath: string
+        placementRevision?: number
+      }
   skill?: string
   grants?: Array<{
     permission: string
@@ -3262,14 +3421,34 @@ export type PositronicScheduleRead = {
     name: string
     enabled: boolean
     kind: "cron" | "interval" | "once"
-    trigger: "wake_session" | "run_skill" | "notify_only"
+    trigger: "wake_session" | "run_skill" | "notify_only" | "fixed_shell"
     prompt: string
+    action?: "shell"
+    command?: string
+    shell?: string
+    location?: string
+    directory?: string
+    deadlineMs?: number
+    directoryIdentity?: string
     cron?: string
     intervalMs?: number
     runAt?: number
     projectKey?: string
     projectPath?: string
     sessionID?: string
+    target?:
+      | {
+          generation: "v1"
+          sessionID: string
+        }
+      | {
+          generation: "v2"
+          sessionID: string
+          projectKey: string
+          projectPath: string
+          placementRevision?: number
+        }
+    authorizationInvalidatedAt?: number
     skill?: string
     grants?: Array<{
       permission: string
@@ -3292,14 +3471,34 @@ export type PositronicScheduleUpdateRequest = {
     name: string
     enabled: boolean
     kind: "cron" | "interval" | "once"
-    trigger: "wake_session" | "run_skill" | "notify_only"
+    trigger: "wake_session" | "run_skill" | "notify_only" | "fixed_shell"
     prompt: string
+    action?: "shell"
+    command?: string
+    shell?: string
+    location?: string
+    directory?: string
+    deadlineMs?: number
+    directoryIdentity?: string
     cron?: string
     intervalMs?: number
     runAt?: number
     projectKey?: string
     projectPath?: string
     sessionID?: string
+    target?:
+      | {
+          generation: "v1"
+          sessionID: string
+        }
+      | {
+          generation: "v2"
+          sessionID: string
+          projectKey: string
+          projectPath: string
+          placementRevision?: number
+        }
+    authorizationInvalidatedAt?: number
     skill?: string
     grants?: Array<{
       permission: string
@@ -3310,6 +3509,64 @@ export type PositronicScheduleUpdateRequest = {
     updatedAt: number
   }
   confirmAuthorizationInvalidation?: boolean
+}
+
+export type PositronicScheduleTargetUpdateRequest = {
+  target?:
+    | {
+        generation: "v1"
+        sessionID: string
+      }
+    | {
+        generation: "v2"
+        sessionID: string
+        projectKey: string
+        projectPath: string
+        placementRevision?: number
+      }
+  expected: {
+    schemaVersion: 1
+    id: string
+    name: string
+    enabled: boolean
+    kind: "cron" | "interval" | "once"
+    trigger: "wake_session" | "run_skill" | "notify_only" | "fixed_shell"
+    prompt: string
+    action?: "shell"
+    command?: string
+    shell?: string
+    location?: string
+    directory?: string
+    deadlineMs?: number
+    directoryIdentity?: string
+    cron?: string
+    intervalMs?: number
+    runAt?: number
+    projectKey?: string
+    projectPath?: string
+    sessionID?: string
+    target?:
+      | {
+          generation: "v1"
+          sessionID: string
+        }
+      | {
+          generation: "v2"
+          sessionID: string
+          projectKey: string
+          projectPath: string
+          placementRevision?: number
+        }
+    authorizationInvalidatedAt?: number
+    skill?: string
+    grants?: Array<{
+      permission: string
+      pattern: string
+    }>
+    approvalFingerprint?: string
+    createdAt: number
+    updatedAt: number
+  }
 }
 
 export type PositronicScheduleAuthorizationRequest = {
@@ -3323,14 +3580,34 @@ export type PositronicScheduleAuthorizationRequest = {
     name: string
     enabled: boolean
     kind: "cron" | "interval" | "once"
-    trigger: "wake_session" | "run_skill" | "notify_only"
+    trigger: "wake_session" | "run_skill" | "notify_only" | "fixed_shell"
     prompt: string
+    action?: "shell"
+    command?: string
+    shell?: string
+    location?: string
+    directory?: string
+    deadlineMs?: number
+    directoryIdentity?: string
     cron?: string
     intervalMs?: number
     runAt?: number
     projectKey?: string
     projectPath?: string
     sessionID?: string
+    target?:
+      | {
+          generation: "v1"
+          sessionID: string
+        }
+      | {
+          generation: "v2"
+          sessionID: string
+          projectKey: string
+          projectPath: string
+          placementRevision?: number
+        }
+    authorizationInvalidatedAt?: number
     skill?: string
     grants?: Array<{
       permission: string
@@ -3990,6 +4267,7 @@ export type ConflictError = {
 
 export type SessionActive = {
   type: "running"
+  operationID?: string
 }
 
 export type SessionNotFoundError = {
@@ -4024,6 +4302,7 @@ export type SessionDurableEvent =
   | SessionNextPlacementChanged
   | SessionNextPrompted
   | SessionNextPromptAdmitted
+  | SessionNextPromptDispositioned
   | SessionNextPreparationFailed
   | SessionNextTitleUpdated
   | SessionNextContextUpdated
@@ -4154,6 +4433,7 @@ export type V2Event =
   | SessionNextPlacementChanged
   | SessionNextPrompted
   | SessionNextPromptAdmitted
+  | SessionNextPromptDispositioned
   | SessionNextPreparationFailed
   | SessionNextTitleUpdated
   | SessionNextContextUpdated
@@ -4347,6 +4627,26 @@ export type PromptAgentAttachment = {
   name: string
   source?: PromptSource
 }
+
+export type SessionInputOrigin =
+  | {
+      type: "human"
+    }
+  | {
+      type: "schedule"
+      scheduleID: string
+      runID: string
+    }
+  | {
+      type: "delegation"
+      delegationID: string
+    }
+  | {
+      type: "goal"
+      goalID: string
+      decisionID: string
+      revision: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
+    }
 
 export type SessionErrorUnknown = {
   type: "unknown"
@@ -4739,6 +5039,7 @@ export type SyncEventSessionNextPrompted = {
       messageID: string
       prompt: Prompt
       delivery: "steer" | "queue"
+      origin?: SessionInputOrigin
     }
   }
 }
@@ -4757,6 +5058,25 @@ export type SyncEventSessionNextPromptAdmitted = {
       messageID: string
       prompt: Prompt
       delivery: "steer" | "queue"
+      origin?: SessionInputOrigin
+    }
+  }
+}
+
+export type SyncEventSessionNextPromptDispositioned = {
+  type: "sync"
+  id: string
+  syncEvent: {
+    type: "session.next.prompt.dispositioned.1"
+    id: string
+    seq: number
+    aggregateID: string
+    data: {
+      timestamp: number
+      sessionID: string
+      messageID: string
+      disposition: "blocked" | "skipped"
+      reason: string
     }
   }
 }
@@ -4884,6 +5204,8 @@ export type SyncEventSessionNextStepStarted = {
       assistantMessageID: string
       agent: string
       model: ModelRef
+      mode?: string
+      parentID?: string
       snapshot?: string
     }
   }
@@ -5020,6 +5342,7 @@ export type SyncEventSessionNextToolInputStarted = {
       sessionID: string
       assistantMessageID: string
       callID: string
+      origin?: SessionInputOrigin
       name: string
     }
   }
@@ -5038,6 +5361,7 @@ export type SyncEventSessionNextToolInputEnded = {
       sessionID: string
       assistantMessageID: string
       callID: string
+      origin?: SessionInputOrigin
       text: string
     }
   }
@@ -5056,6 +5380,7 @@ export type SyncEventSessionNextToolCalled = {
       sessionID: string
       assistantMessageID: string
       callID: string
+      origin?: SessionInputOrigin
       tool: string
       input: {
         [key: string]: unknown
@@ -5081,6 +5406,7 @@ export type SyncEventSessionNextToolProgress = {
       sessionID: string
       assistantMessageID: string
       callID: string
+      origin?: SessionInputOrigin
       structured: {
         [key: string]: unknown
       }
@@ -5102,6 +5428,7 @@ export type SyncEventSessionNextToolSuccess = {
       sessionID: string
       assistantMessageID: string
       callID: string
+      origin?: SessionInputOrigin
       structured: {
         [key: string]: unknown
       }
@@ -5129,6 +5456,7 @@ export type SyncEventSessionNextToolFailed = {
       sessionID: string
       assistantMessageID: string
       callID: string
+      origin?: SessionInputOrigin
       error: SessionFailure
       content?: Array<LlmToolContent>
       structured?: {
@@ -5363,6 +5691,8 @@ export type SessionInputAdmitted = {
   sessionID: string
   prompt: Prompt
   delivery: "steer" | "queue"
+  origin?: SessionInputOrigin
+  disposition?: "blocked" | "skipped"
   timeCreated: number
   promotedSeq?: number
 }
@@ -5539,6 +5869,8 @@ export type SessionMessageAssistant = {
   }
   type: "assistant"
   agent: string
+  mode?: string
+  parentID?: string
   model: ModelRef
   content: Array<SessionMessageAssistantText | SessionMessageAssistantReasoning | SessionMessageAssistantTool>
   snapshot?: {
@@ -5688,6 +6020,7 @@ export type SessionNextPrompted = {
     messageID: string
     prompt: Prompt
     delivery: "steer" | "queue"
+    origin?: SessionInputOrigin
   }
 }
 
@@ -5709,6 +6042,28 @@ export type SessionNextPromptAdmitted = {
     messageID: string
     prompt: Prompt
     delivery: "steer" | "queue"
+    origin?: SessionInputOrigin
+  }
+}
+
+export type SessionNextPromptDispositioned = {
+  id: string
+  metadata?: {
+    [key: string]: unknown
+  }
+  type: "session.next.prompt.dispositioned"
+  durable?: {
+    aggregateID: string
+    seq: number
+    version: number
+  }
+  location?: LocationRef
+  data: {
+    timestamp: number
+    sessionID: string
+    messageID: string
+    disposition: "blocked" | "skipped"
+    reason: string
   }
 }
 
@@ -5852,6 +6207,8 @@ export type SessionNextStepStarted = {
     assistantMessageID: string
     agent: string
     model: ModelRef
+    mode?: string
+    parentID?: string
     snapshot?: string
   }
 }
@@ -5966,6 +6323,7 @@ export type SessionNextToolInputStarted = {
     sessionID: string
     assistantMessageID: string
     callID: string
+    origin?: SessionInputOrigin
     name: string
   }
 }
@@ -5987,6 +6345,7 @@ export type SessionNextToolInputEnded = {
     sessionID: string
     assistantMessageID: string
     callID: string
+    origin?: SessionInputOrigin
     text: string
   }
 }
@@ -6008,6 +6367,7 @@ export type SessionNextToolCalled = {
     sessionID: string
     assistantMessageID: string
     callID: string
+    origin?: SessionInputOrigin
     tool: string
     input: {
       [key: string]: unknown
@@ -6036,6 +6396,7 @@ export type SessionNextToolProgress = {
     sessionID: string
     assistantMessageID: string
     callID: string
+    origin?: SessionInputOrigin
     structured: {
       [key: string]: unknown
     }
@@ -6060,6 +6421,7 @@ export type SessionNextToolSuccess = {
     sessionID: string
     assistantMessageID: string
     callID: string
+    origin?: SessionInputOrigin
     structured: {
       [key: string]: unknown
     }
@@ -6090,6 +6452,7 @@ export type SessionNextToolFailed = {
     sessionID: string
     assistantMessageID: string
     callID: string
+    origin?: SessionInputOrigin
     error: SessionFailure
     content?: Array<LlmToolContent>
     structured?: {
@@ -6265,6 +6628,26 @@ export type SessionNextRevertCommitted = {
   }
 }
 
+export type SessionInputOrigin3 =
+  | {
+      type: "human"
+    }
+  | {
+      type: "schedule"
+      scheduleID: string
+      runID: string
+    }
+  | {
+      type: "delegation"
+      delegationID: string
+    }
+  | {
+      type: "goal"
+      goalID: string
+      decisionID: string
+      revision: number | "NaN" | "Infinity" | "-Infinity"
+    }
+
 export type SessionErrorAuthentication1 = {
   type: "authentication"
   message: string
@@ -6317,6 +6700,26 @@ export type SessionErrorUnknownProvider1 = {
   status?: number | "NaN" | "Infinity" | "-Infinity"
   requestId?: string
 }
+
+export type SessionInputOrigin4 =
+  | {
+      type: "human"
+    }
+  | {
+      type: "schedule"
+      scheduleID: string
+      runID: string
+    }
+  | {
+      type: "delegation"
+      delegationID: string
+    }
+  | {
+      type: "goal"
+      goalID: string
+      decisionID: string
+      revision: number | "NaN" | "Infinity" | "-Infinity"
+    }
 
 export type ModelApi =
   | {
@@ -6823,6 +7226,7 @@ export type SessionNextToolInputDelta = {
     sessionID: string
     assistantMessageID: string
     callID: string
+    origin?: SessionInputOrigin4
     delta: string
   }
 }
@@ -7845,6 +8249,26 @@ export type EventSessionNextPlacementChanged = {
   }
 }
 
+export type SessionInputOrigin5 =
+  | {
+      type: "human"
+    }
+  | {
+      type: "schedule"
+      scheduleID: string
+      runID: string
+    }
+  | {
+      type: "delegation"
+      delegationID: string
+    }
+  | {
+      type: "goal"
+      goalID: string
+      decisionID: string
+      revision: number | "NaN" | "Infinity" | "-Infinity"
+    }
+
 export type EventSessionNextPrompted = {
   id: string
   type: "session.next.prompted"
@@ -7854,6 +8278,7 @@ export type EventSessionNextPrompted = {
     messageID: string
     prompt: Prompt
     delivery: "steer" | "queue"
+    origin?: SessionInputOrigin5
   }
 }
 
@@ -7866,6 +8291,19 @@ export type EventSessionNextPromptAdmitted = {
     messageID: string
     prompt: Prompt
     delivery: "steer" | "queue"
+    origin?: SessionInputOrigin5
+  }
+}
+
+export type EventSessionNextPromptDispositioned = {
+  id: string
+  type: "session.next.prompt.dispositioned"
+  properties: {
+    timestamp: number
+    sessionID: string
+    messageID: string
+    disposition: "blocked" | "skipped"
+    reason: string
   }
 }
 
@@ -7946,6 +8384,8 @@ export type EventSessionNextStepStarted = {
     assistantMessageID: string
     agent: string
     model: ModelRef
+    mode?: string
+    parentID?: string
     snapshot?: string
   }
 }
@@ -8109,6 +8549,26 @@ export type EventSessionNextReasoningEnded = {
   }
 }
 
+export type SessionInputOrigin6 =
+  | {
+      type: "human"
+    }
+  | {
+      type: "schedule"
+      scheduleID: string
+      runID: string
+    }
+  | {
+      type: "delegation"
+      delegationID: string
+    }
+  | {
+      type: "goal"
+      goalID: string
+      decisionID: string
+      revision: number | "NaN" | "Infinity" | "-Infinity"
+    }
+
 export type EventSessionNextToolInputStarted = {
   id: string
   type: "session.next.tool.input.started"
@@ -8117,6 +8577,7 @@ export type EventSessionNextToolInputStarted = {
     sessionID: string
     assistantMessageID: string
     callID: string
+    origin?: SessionInputOrigin6
     name: string
   }
 }
@@ -8129,6 +8590,7 @@ export type EventSessionNextToolInputDelta = {
     sessionID: string
     assistantMessageID: string
     callID: string
+    origin?: SessionInputOrigin6
     delta: string
   }
 }
@@ -8141,6 +8603,7 @@ export type EventSessionNextToolInputEnded = {
     sessionID: string
     assistantMessageID: string
     callID: string
+    origin?: SessionInputOrigin6
     text: string
   }
 }
@@ -8153,6 +8616,7 @@ export type EventSessionNextToolCalled = {
     sessionID: string
     assistantMessageID: string
     callID: string
+    origin?: SessionInputOrigin6
     tool: string
     input: {
       [key: string]: unknown
@@ -8172,6 +8636,7 @@ export type EventSessionNextToolProgress = {
     sessionID: string
     assistantMessageID: string
     callID: string
+    origin?: SessionInputOrigin6
     structured: {
       [key: string]: unknown
     }
@@ -8187,6 +8652,7 @@ export type EventSessionNextToolSuccess = {
     sessionID: string
     assistantMessageID: string
     callID: string
+    origin?: SessionInputOrigin6
     structured: {
       [key: string]: unknown
     }
@@ -8208,6 +8674,7 @@ export type EventSessionNextToolFailed = {
     sessionID: string
     assistantMessageID: string
     callID: string
+    origin?: SessionInputOrigin6
     error: SessionFailure
     content?: Array<LlmToolContent>
     structured?: {
@@ -14204,6 +14671,129 @@ export type ExperimentalPositronicGoalReadResponses = {
 export type ExperimentalPositronicGoalReadResponse =
   ExperimentalPositronicGoalReadResponses[keyof ExperimentalPositronicGoalReadResponses]
 
+export type ExperimentalPositronicSessionActivityData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    limit?: string
+  }
+  url: "/experimental/positronic/session/{sessionID}/activity"
+}
+
+export type ExperimentalPositronicSessionActivityErrors = {
+  /**
+   * BadRequest | InvalidRequestError
+   */
+  400: EffectHttpApiErrorBadRequest | InvalidRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * InternalServerError
+   */
+  500: EffectHttpApiErrorInternalServerError
+}
+
+export type ExperimentalPositronicSessionActivityError =
+  ExperimentalPositronicSessionActivityErrors[keyof ExperimentalPositronicSessionActivityErrors]
+
+export type ExperimentalPositronicSessionActivityResponses = {
+  /**
+   * Positronic session activity
+   */
+  200: PositronicSessionActivity
+}
+
+export type ExperimentalPositronicSessionActivityResponse =
+  ExperimentalPositronicSessionActivityResponses[keyof ExperimentalPositronicSessionActivityResponses]
+
+export type ExperimentalPositronicSessionDelegationCancelData = {
+  body?: never
+  path: {
+    sessionID: string
+    delegationID: string
+  }
+  query?: never
+  url: "/experimental/positronic/session/{sessionID}/delegation/{delegationID}/cancel"
+}
+
+export type ExperimentalPositronicSessionDelegationCancelErrors = {
+  /**
+   * BadRequest | InvalidRequestError
+   */
+  400: EffectHttpApiErrorBadRequest | InvalidRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict
+   */
+  409: EffectHttpApiErrorConflict
+  /**
+   * InternalServerError
+   */
+  500: EffectHttpApiErrorInternalServerError
+}
+
+export type ExperimentalPositronicSessionDelegationCancelError =
+  ExperimentalPositronicSessionDelegationCancelErrors[keyof ExperimentalPositronicSessionDelegationCancelErrors]
+
+export type ExperimentalPositronicSessionDelegationCancelResponses = {
+  /**
+   * Confirmed state of the delegation after the cancel
+   */
+  200: PositronicActivityCancel
+}
+
+export type ExperimentalPositronicSessionDelegationCancelResponse =
+  ExperimentalPositronicSessionDelegationCancelResponses[keyof ExperimentalPositronicSessionDelegationCancelResponses]
+
+export type ExperimentalPositronicSessionProcessCancelData = {
+  body?: never
+  path: {
+    sessionID: string
+    jobID: string
+  }
+  query?: never
+  url: "/experimental/positronic/session/{sessionID}/process/{jobID}/cancel"
+}
+
+export type ExperimentalPositronicSessionProcessCancelErrors = {
+  /**
+   * BadRequest | InvalidRequestError
+   */
+  400: EffectHttpApiErrorBadRequest | InvalidRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict
+   */
+  409: EffectHttpApiErrorConflict
+  /**
+   * InternalServerError
+   */
+  500: EffectHttpApiErrorInternalServerError
+}
+
+export type ExperimentalPositronicSessionProcessCancelError =
+  ExperimentalPositronicSessionProcessCancelErrors[keyof ExperimentalPositronicSessionProcessCancelErrors]
+
+export type ExperimentalPositronicSessionProcessCancelResponses = {
+  /**
+   * Confirmed state of the shell job after the cancel
+   */
+  200: PositronicActivityCancel
+}
+
+export type ExperimentalPositronicSessionProcessCancelResponse =
+  ExperimentalPositronicSessionProcessCancelResponses[keyof ExperimentalPositronicSessionProcessCancelResponses]
+
 export type ExperimentalPositronicGoalCreateData = {
   body?: PositronicGoalCreateRequest
   path: {
@@ -14565,6 +15155,47 @@ export type ExperimentalPositronicScheduleCreateResponses = {
 export type ExperimentalPositronicScheduleCreateResponse =
   ExperimentalPositronicScheduleCreateResponses[keyof ExperimentalPositronicScheduleCreateResponses]
 
+export type ExperimentalPositronicScheduleSessionsData = {
+  body?: never
+  path?: never
+  query: {
+    projectKey: string
+  }
+  url: "/experimental/positronic/schedule/sessions"
+}
+
+export type ExperimentalPositronicScheduleSessionsErrors = {
+  /**
+   * BadRequest | InvalidRequestError
+   */
+  400: EffectHttpApiErrorBadRequest | InvalidRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict
+   */
+  409: EffectHttpApiErrorConflict
+  /**
+   * InternalServerError
+   */
+  500: EffectHttpApiErrorInternalServerError
+}
+
+export type ExperimentalPositronicScheduleSessionsError =
+  ExperimentalPositronicScheduleSessionsErrors[keyof ExperimentalPositronicScheduleSessionsErrors]
+
+export type ExperimentalPositronicScheduleSessionsResponses = {
+  /**
+   * Eligible V2 schedule sessions
+   */
+  200: PositronicScheduleSessionList
+}
+
+export type ExperimentalPositronicScheduleSessionsResponse =
+  ExperimentalPositronicScheduleSessionsResponses[keyof ExperimentalPositronicScheduleSessionsResponses]
+
 export type ExperimentalPositronicScheduleDeleteData = {
   body?: never
   path: {
@@ -14690,6 +15321,47 @@ export type ExperimentalPositronicScheduleUpdatePromptResponses = {
 
 export type ExperimentalPositronicScheduleUpdatePromptResponse =
   ExperimentalPositronicScheduleUpdatePromptResponses[keyof ExperimentalPositronicScheduleUpdatePromptResponses]
+
+export type ExperimentalPositronicScheduleTargetData = {
+  body?: PositronicScheduleTargetUpdateRequest
+  path: {
+    name: string
+  }
+  query?: never
+  url: "/experimental/positronic/schedule/{name}/target"
+}
+
+export type ExperimentalPositronicScheduleTargetErrors = {
+  /**
+   * BadRequest | InvalidRequestError
+   */
+  400: EffectHttpApiErrorBadRequest | InvalidRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict
+   */
+  409: EffectHttpApiErrorConflict
+  /**
+   * InternalServerError
+   */
+  500: EffectHttpApiErrorInternalServerError
+}
+
+export type ExperimentalPositronicScheduleTargetError =
+  ExperimentalPositronicScheduleTargetErrors[keyof ExperimentalPositronicScheduleTargetErrors]
+
+export type ExperimentalPositronicScheduleTargetResponses = {
+  /**
+   * PositronicScheduleRead
+   */
+  200: PositronicScheduleRead
+}
+
+export type ExperimentalPositronicScheduleTargetResponse =
+  ExperimentalPositronicScheduleTargetResponses[keyof ExperimentalPositronicScheduleTargetResponses]
 
 export type ExperimentalPositronicScheduleAuthorizationData = {
   body?: PositronicScheduleAuthorizationRequest
@@ -14870,12 +15542,108 @@ export type ExperimentalPositronicScheduleHistoryResponses = {
         detail?: string
         reasonCode?: "grants-absent" | "approval-stale" | "policy-ask" | "policy-deny"
       }>
+      receipt?: {
+        scheduleID: string
+        runID: string
+        occurrenceAt: number
+        action: "wake_session"
+        generation: "v2"
+        stage:
+          | "intent-recorded"
+          | "admitted"
+          | "promoted"
+          | "running"
+          | "succeeded"
+          | "blocked"
+          | "skipped"
+          | "cancelled"
+          | "failed"
+          | "uncertain"
+        revision: string
+        authorizationScope: string
+        sessionID: string
+        parentSessionID?: string
+        childSessionID?: string
+        sessionDirectory: string
+        projectKey: string
+        projectPath: string
+        placementRevision?: number
+        messageID: string
+        delivery: "queue"
+        payloadHash: string
+        admissionSequence?: number
+        updatedAt: number
+        events?: Array<{
+          at: number
+          stage:
+            | "intent-recorded"
+            | "admitted"
+            | "promoted"
+            | "running"
+            | "succeeded"
+            | "blocked"
+            | "skipped"
+            | "cancelled"
+            | "failed"
+            | "uncertain"
+        }>
+      }
     }>
+    total: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
   }
 }
 
 export type ExperimentalPositronicScheduleHistoryResponse =
   ExperimentalPositronicScheduleHistoryResponses[keyof ExperimentalPositronicScheduleHistoryResponses]
+
+export type ExperimentalPositronicScheduleCancelRunData = {
+  body?: never
+  path: {
+    name: string
+    runID: string
+  }
+  query?: never
+  url: "/experimental/positronic/schedule/{name}/runs/{runID}/cancel"
+}
+
+export type ExperimentalPositronicScheduleCancelRunErrors = {
+  /**
+   * BadRequest | InvalidRequestError
+   */
+  400: EffectHttpApiErrorBadRequest | InvalidRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict
+   */
+  409: EffectHttpApiErrorConflict
+  /**
+   * InternalServerError
+   */
+  500: EffectHttpApiErrorInternalServerError
+}
+
+export type ExperimentalPositronicScheduleCancelRunError =
+  ExperimentalPositronicScheduleCancelRunErrors[keyof ExperimentalPositronicScheduleCancelRunErrors]
+
+export type ExperimentalPositronicScheduleCancelRunResponses = {
+  /**
+   * Success
+   */
+  200: {
+    scheduleID: string
+    scheduleName: string
+    status: string
+    runID?: string
+    detail?: string
+    reasonCode?: string
+  }
+}
+
+export type ExperimentalPositronicScheduleCancelRunResponse =
+  ExperimentalPositronicScheduleCancelRunResponses[keyof ExperimentalPositronicScheduleCancelRunResponses]
 
 export type ExperimentalPositronicScheduleRetryRunData = {
   body?: {
@@ -14932,6 +15700,52 @@ export type ExperimentalPositronicScheduleRetryRunResponses = {
         detail?: string
         reasonCode?: "grants-absent" | "approval-stale" | "policy-ask" | "policy-deny"
       }>
+      receipt?: {
+        scheduleID: string
+        runID: string
+        occurrenceAt: number
+        action: "wake_session"
+        generation: "v2"
+        stage:
+          | "intent-recorded"
+          | "admitted"
+          | "promoted"
+          | "running"
+          | "succeeded"
+          | "blocked"
+          | "skipped"
+          | "cancelled"
+          | "failed"
+          | "uncertain"
+        revision: string
+        authorizationScope: string
+        sessionID: string
+        parentSessionID?: string
+        childSessionID?: string
+        sessionDirectory: string
+        projectKey: string
+        projectPath: string
+        placementRevision?: number
+        messageID: string
+        delivery: "queue"
+        payloadHash: string
+        admissionSequence?: number
+        updatedAt: number
+        events?: Array<{
+          at: number
+          stage:
+            | "intent-recorded"
+            | "admitted"
+            | "promoted"
+            | "running"
+            | "succeeded"
+            | "blocked"
+            | "skipped"
+            | "cancelled"
+            | "failed"
+            | "uncertain"
+        }>
+      }
     }
   }
 }
@@ -18436,6 +19250,7 @@ export type SessionAbortData = {
   query?: {
     directory?: string
     workspace?: string
+    operationID?: string
   }
   url: "/session/{sessionID}/abort"
 }
@@ -20177,6 +20992,10 @@ export type V2SessionRevertStageErrors = {
    */
   404: MessageNotFoundError | SessionNotFoundError
   /**
+   * ConflictError
+   */
+  409: ConflictError
+  /**
    * UnknownError
    */
   500: UnknownError1
@@ -20217,6 +21036,10 @@ export type V2SessionRevertClearErrors = {
    * SessionNotFoundError
    */
   404: SessionNotFoundError
+  /**
+   * ConflictError
+   */
+  409: ConflictError
   /**
    * UnknownError
    */
@@ -20394,7 +21217,9 @@ export type V2SessionInterruptData = {
   path: {
     sessionID: string
   }
-  query?: never
+  query?: {
+    operationID?: string
+  }
   url: "/api/session/{sessionID}/interrupt"
 }
 

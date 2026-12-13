@@ -39,18 +39,21 @@ index d17326966f92a808bd5112f3dfb326f9b2da3dff..98e90fc6cbf06dd2bd9a0521e53d7b82
  ).pipe(Layer.provideMerge(AppNodeBuilderV1.build(Ripgrep.node)), Layer.provideMerge(Observability.layer))
  
 diff --git c/packages/opencode/src/effect/runner.ts i/packages/opencode/src/effect/runner.ts
-index f21a61c97e5713e8d173cc271ad2fa50475a9ac7..3ab30480f0ac72a76356001205bb59c84fd2f7e0 100644
+index f21a61c97e5713e8d173cc271ad2fa50475a9ac7..b1e5697832116ae932ba7643825888f90b452a28 100644
 --- c/packages/opencode/src/effect/runner.ts
 +++ i/packages/opencode/src/effect/runner.ts
-@@ -4,6 +4,7 @@ export interface Runner<A, E = never> {
+@@ -3,7 +3,10 @@ import { Cause, Deferred, Effect, Exit, Fiber, Latch, Schema, Scope, Synchronize
+ export interface Runner<A, E = never> {
    readonly state: State<A, E>
    readonly busy: boolean
++  readonly operationID: string | undefined
++  readonly cancelOperation: (operationID: string) => Effect.Effect<boolean>
    readonly ensureRunning: (work: Effect.Effect<A, E>) => Effect.Effect<A, E>
 +  readonly runIfIdle: (work: Effect.Effect<A, E>) => Effect.Effect<A, E | Busy>
    readonly startShell: (work: Effect.Effect<A, E>, ready?: Latch.Latch) => Effect.Effect<A, E | Busy>
    readonly cancel: Effect.Effect<void>
  }
-@@ -42,11 +43,14 @@ export const make = <A, E = never>(
+@@ -42,13 +45,19 @@ export const make = <A, E = never>(
      onIdle?: Effect.Effect<void>
      onBusy?: Effect.Effect<void>
      onInterrupt?: Effect.Effect<A, E>
@@ -64,8 +67,13 @@ index f21a61c97e5713e8d173cc271ad2fa50475a9ac7..3ab30480f0ac72a76356001205bb59c8
 +  const onRejected = opts?.onRejected ?? Effect.void
    const onInterrupt = opts?.onInterrupt
    let ids = 0
++  const ownerID = crypto.randomUUID()
++  const operation = (state: State<A, E>) => state._tag === "Idle" ? undefined
++    : `${ownerID}:${state._tag === "Running" ? state.run.id : state.shell.id}`
  
-@@ -67,13 +71,13 @@ export const make = <A, E = never>(
+   const state = () => SynchronizedRef.getUnsafe(ref)
+   const next = () => {
+@@ -67,13 +76,13 @@ export const make = <A, E = never>(
    const idleIfCurrent = () =>
      SynchronizedRef.modify(ref, (st) => [st._tag === "Idle" ? idle : Effect.void, st] as const).pipe(Effect.flatten)
  
@@ -81,7 +89,7 @@ index f21a61c97e5713e8d173cc271ad2fa50475a9ac7..3ab30480f0ac72a76356001205bb59c8
              yield* complete(done, exit)
            }),
            st._tag === "Running" && st.run.id === id ? ({ _tag: "Idle" } as const) : st,
-@@ -83,19 +87,24 @@ export const make = <A, E = never>(
+@@ -83,19 +92,24 @@ export const make = <A, E = never>(
    const startRun = (work: Effect.Effect<A, E>, done: Deferred.Deferred<A, E | Cancelled>) =>
      Effect.gen(function* () {
        const id = next()
@@ -112,7 +120,7 @@ index f21a61c97e5713e8d173cc271ad2fa50475a9ac7..3ab30480f0ac72a76356001205bb59c8
          }
          if (st._tag === "ShellThenRun" && st.shell.id === id) {
            const run = yield* startRun(st.run.work, st.run.done)
-@@ -137,6 +146,20 @@ export const make = <A, E = never>(
+@@ -137,6 +151,20 @@ export const make = <A, E = never>(
        }),
      ).pipe(Effect.flatten)
  
@@ -133,7 +141,7 @@ index f21a61c97e5713e8d173cc271ad2fa50475a9ac7..3ab30480f0ac72a76356001205bb59c8
    const startShell = (work: Effect.Effect<A, E>, ready?: Latch.Latch): Effect.Effect<A, E | Busy> =>
      SynchronizedRef.modifyEffect(
        ref,
-@@ -145,10 +168,17 @@ export const make = <A, E = never>(
+@@ -145,10 +173,17 @@ export const make = <A, E = never>(
            const reject: Effect.Effect<A, E | Busy> = Effect.fail(new Busy())
            return [reject, st] as const
          }
@@ -153,14 +161,59 @@ index f21a61c97e5713e8d173cc271ad2fa50475a9ac7..3ab30480f0ac72a76356001205bb59c8
          const shell = { id, cancelled, ready, fiber } satisfies ShellHandle<A, E>
          return [
            Effect.gen(function* () {
-@@ -209,6 +239,7 @@ export const make = <A, E = never>(
+@@ -168,16 +203,18 @@ export const make = <A, E = never>(
+       }),
+     ).pipe(Effect.flatten)
+ 
+-  const cancel = SynchronizedRef.modify(ref, (st) => {
++  const cancel = (operationID?: string) => SynchronizedRef.modify(ref, (st) => {
++    if (operationID !== undefined && operationID !== operation(st)) return [Effect.succeed(false), st] as const
+     switch (st._tag) {
+       case "Idle":
+-        return [Effect.void, st] as const
++        return [Effect.succeed(false), st] as const
+       case "Running":
+         return [
+           Effect.gen(function* () {
+             yield* Fiber.interrupt(st.run.fiber)
+             yield* Deferred.fail(st.run.done, new Cancelled()).pipe(Effect.asVoid)
+             yield* idleIfCurrent()
++            return true
+           }),
+           { _tag: "Idle" } as const,
+         ] as const
+@@ -186,6 +223,7 @@ export const make = <A, E = never>(
+           Effect.gen(function* () {
+             yield* stopShell(st.shell)
+             yield* idleIfCurrent()
++            return true
+           }),
+           { _tag: "Idle" } as const,
+         ] as const
+@@ -195,6 +233,7 @@ export const make = <A, E = never>(
+             yield* stopShell(st.shell)
+             yield* Deferred.fail(st.run.done, new Cancelled()).pipe(Effect.asVoid)
+             yield* idleIfCurrent()
++            return true
+           }),
+           { _tag: "Idle" } as const,
+         ] as const
+@@ -208,9 +247,14 @@ export const make = <A, E = never>(
+     get busy() {
        return state()._tag !== "Idle"
      },
++    get operationID() {
++      return operation(state())
++    },
      ensureRunning,
 +    runIfIdle,
      startShell,
-     cancel,
+-    cancel,
++    cancel: cancel().pipe(Effect.asVoid),
++    cancelOperation: cancel,
    }
+ }
+ 
 diff --git c/packages/opencode/src/project/bootstrap.ts i/packages/opencode/src/project/bootstrap.ts
 index acf0caed3cdf05c7af0a8d1dbaa994a70a172c51..17bb617d71f0f8bb3afdc10f2bf269a50062c5da 100644
 --- c/packages/opencode/src/project/bootstrap.ts

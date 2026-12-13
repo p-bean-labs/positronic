@@ -90,9 +90,12 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
       .handle(
         "session.active",
         Effect.fn(function* () {
+          const operations = yield* session.operations
           return {
             data: Object.fromEntries(
-              Array.from(yield* session.active, (sessionID) => [sessionID, { type: "running" as const }]),
+              Array.from(operations, ([sessionID, operationID]) => [
+                sessionID, { type: "running" as const, operationID },
+              ]),
             ),
           }
         }),
@@ -235,6 +238,9 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
         Effect.fn(function* (ctx) {
           return {
             data: yield* session.revert.stage({ ...ctx.params, ...ctx.payload }).pipe(
+              Effect.catchTag("Session.PlacementBusyError", (error) =>
+                Effect.fail(new ConflictError({ message: "Session still has active execution", resource: error.sessionID })),
+              ),
               Effect.catchTag(
                 "Session.NotFoundError",
                 (error) =>
@@ -277,6 +283,9 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
         "session.revert.clear",
         Effect.fn(function* (ctx) {
           yield* session.revert.clear(ctx.params.sessionID).pipe(
+            Effect.catchTag("Session.PlacementBusyError", (error) =>
+              Effect.fail(new ConflictError({ message: "Session still has active execution", resource: error.sessionID })),
+            ),
             Effect.catchTag(
               "Session.NotFoundError",
               (error) =>
@@ -386,7 +395,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
       .handle(
         "session.interrupt",
         Effect.fn(function* (ctx) {
-          yield* session.interrupt(ctx.params.sessionID)
+          yield* session.interrupt(ctx.params.sessionID, ctx.query.operationID)
           return HttpApiSchema.NoContent.make()
         }),
       )

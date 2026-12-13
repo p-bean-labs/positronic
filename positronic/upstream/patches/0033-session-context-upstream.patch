@@ -1,5 +1,5 @@
 diff --git c/packages/core/src/session.ts i/packages/core/src/session.ts
-index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..d3e96c14e1469ac9561bc5aa2172f1a59c732711 100644
+index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6fc060152 100644
 --- c/packages/core/src/session.ts
 +++ i/packages/core/src/session.ts
 @@ -3,7 +3,7 @@ export * from "./session/schema"
@@ -123,14 +123,22 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..d3e96c14e1469ac9561bc5aa2172f1a5
    readonly shell: (input: {
      id?: EventV2.ID
      sessionID: SessionSchema.ID
-@@ -173,14 +214,19 @@ export interface Interface {
+@@ -167,20 +208,26 @@ export interface Interface {
+   readonly wait: (id: SessionSchema.ID) => Effect.Effect<void, NotFoundError | OperationUnavailableError>
+   readonly active: Effect.Effect<ReadonlySet<SessionSchema.ID>>
+   readonly resume: (sessionID: SessionSchema.ID) => Effect.Effect<void, NotFoundError | SessionRunner.RunError>
+-  readonly interrupt: (sessionID: SessionSchema.ID) => Effect.Effect<void>
++  readonly operations: Effect.Effect<ReadonlyMap<SessionSchema.ID, string | undefined>>
++  readonly interrupt: (sessionID: SessionSchema.ID, operationID?: string) => Effect.Effect<void>
+   readonly revert: {
+     readonly stage: (input: {
        sessionID: SessionSchema.ID
        messageID: SessionMessage.ID
        files?: boolean
 -    }) => Effect.Effect<Revert.State, NotFoundError | MessageNotFoundError | Snapshot.Error>
 -    readonly clear: (sessionID: SessionSchema.ID) => Effect.Effect<void, NotFoundError | Snapshot.Error>
-+    }) => Effect.Effect<Revert.State, NotFoundError | MessageNotFoundError | Snapshot.Error | PlacementRevertError>
-+    readonly clear: (sessionID: SessionSchema.ID) => Effect.Effect<void, NotFoundError | Snapshot.Error | PlacementRevertError>
++    }) => Effect.Effect<Revert.State, NotFoundError | MessageNotFoundError | Snapshot.Error | PlacementRevertError | PlacementBusyError>
++    readonly clear: (sessionID: SessionSchema.ID) => Effect.Effect<void, NotFoundError | Snapshot.Error | PlacementRevertError | PlacementBusyError>
      readonly commit: (sessionID: SessionSchema.ID) => Effect.Effect<void, NotFoundError>
    }
  }
@@ -145,7 +153,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..d3e96c14e1469ac9561bc5aa2172f1a5
  const layer = Layer.effect(
    Service,
    Effect.gen(function* () {
-@@ -189,6 +235,8 @@ const layer = Layer.effect(
+@@ -189,6 +236,8 @@ const layer = Layer.effect(
      const events = yield* EventV2.Service
      const projects = yield* ProjectV2.Service
      const execution = yield* SessionExecution.Service
@@ -154,7 +162,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..d3e96c14e1469ac9561bc5aa2172f1a5
      const store = yield* SessionStore.Service
      const locations = yield* LocationServiceMap.Service
      const decodeMessage = Schema.decodeUnknownEffect(SessionMessage.Message)
-@@ -204,11 +252,34 @@ const layer = Layer.effect(
+@@ -204,11 +253,34 @@ const layer = Layer.effect(
          ),
        )
  
@@ -190,7 +198,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..d3e96c14e1469ac9561bc5aa2172f1a5
          const project = yield* projects.resolve(input.location.directory)
          yield* db
            .insert(ProjectTable)
-@@ -225,6 +296,7 @@ const layer = Layer.effect(
+@@ -225,6 +297,7 @@ const layer = Layer.effect(
            directory: input.location.directory,
            path: path.relative(project.directory, input.location.directory).replaceAll("\\", "/"),
            workspaceID: input.location.workspaceID ? WorkspaceV2.ID.make(input.location.workspaceID) : undefined,
@@ -198,7 +206,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..d3e96c14e1469ac9561bc5aa2172f1a5
            title: `New session - ${new Date(now).toISOString()}`,
            agent: input.agent,
            model: input.model
-@@ -256,7 +328,7 @@ const layer = Layer.effect(
+@@ -256,7 +329,7 @@ const layer = Layer.effect(
                  )
              }),
            )
@@ -207,7 +215,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..d3e96c14e1469ac9561bc5aa2172f1a5
          // TODO: Restore recorded sessions onto replacement synchronized workspaces in a future API slice.
          return yield* result.get(sessionID).pipe(Effect.orDie)
        }),
-@@ -274,7 +346,8 @@ const layer = Layer.effect(
+@@ -274,7 +347,8 @@ const layer = Layer.effect(
          if ("directory" in input) conditions.push(eq(SessionTable.directory, input.directory))
          if (input.workspaceID) conditions.push(eq(SessionTable.workspace_id, input.workspaceID))
          if ("project" in input) conditions.push(eq(SessionTable.project_id, input.project))
@@ -217,7 +225,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..d3e96c14e1469ac9561bc5aa2172f1a5
          if (input.anchor) {
            conditions.push(
              order === "asc"
-@@ -289,7 +362,7 @@ const layer = Layer.effect(
+@@ -289,7 +363,7 @@ const layer = Layer.effect(
            )
          }
          const query = db
@@ -226,7 +234,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..d3e96c14e1469ac9561bc5aa2172f1a5
            .from(SessionTable)
            .where(conditions.length > 0 ? and(...conditions) : undefined)
            .orderBy(
-@@ -343,11 +416,103 @@ const layer = Layer.effect(
+@@ -343,11 +417,103 @@ const layer = Layer.effect(
          yield* result.get(sessionID)
          return yield* store.context(sessionID)
        }),
@@ -331,7 +339,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..d3e96c14e1469ac9561bc5aa2172f1a5
          ).pipe(Stream.filter((event): event is SessionEvent.DurableEvent => isDurableSessionEvent(event))),
        history: Effect.fn("V2Session.history")(function* (input) {
          yield* result.get(input.sessionID)
-@@ -358,18 +523,42 @@ const layer = Layer.effect(
+@@ -358,18 +524,42 @@ const layer = Layer.effect(
          })
        }),
        prompt: Effect.fn("V2Session.prompt")((input) =>
@@ -376,7 +384,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..d3e96c14e1469ac9561bc5aa2172f1a5
              }).pipe(
                Effect.catchDefect((defect) =>
                  defect instanceof SessionInput.LifecycleConflict
-@@ -382,8 +571,11 @@ const layer = Layer.effect(
+@@ -382,8 +572,11 @@ const layer = Layer.effect(
              if (input.resume !== false) yield* execution.wake(admitted.sessionID)
              return admitted
            }),
@@ -389,7 +397,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..d3e96c14e1469ac9561bc5aa2172f1a5
        shell: Effect.fn("V2Session.shell")(function* () {
          return yield* new OperationUnavailableError({ operation: "shell" })
        }),
-@@ -392,6 +584,8 @@ const layer = Layer.effect(
+@@ -392,6 +585,8 @@ const layer = Layer.effect(
        }),
        switchAgent: Effect.fn("V2Session.switchAgent")(function* (input) {
          yield* result.get(input.sessionID)
@@ -398,7 +406,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..d3e96c14e1469ac9561bc5aa2172f1a5
          yield* events.publish(SessionEvent.AgentSwitched, {
            sessionID: input.sessionID,
            messageID: SessionMessage.ID.create(),
-@@ -401,6 +595,8 @@ const layer = Layer.effect(
+@@ -401,6 +596,8 @@ const layer = Layer.effect(
        }),
        switchModel: Effect.fn("V2Session.switchModel")(function* (input) {
          const session = yield* result.get(input.sessionID)
@@ -407,40 +415,71 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..d3e96c14e1469ac9561bc5aa2172f1a5
          if (
            session.model?.providerID === input.model.providerID &&
            session.model.id === input.model.id &&
-@@ -425,14 +621,22 @@ const layer = Layer.effect(
+@@ -423,29 +620,46 @@ const layer = Layer.effect(
+         return yield* new OperationUnavailableError({ operation: "wait" })
+       }),
        active: execution.active,
++      operations: execution.operations ?? execution.active.pipe(Effect.map((ids) => new Map([...ids].map((id) => [id, undefined])))),
        resume: Effect.fn("V2Session.resume")(function* (sessionID) {
          yield* result.get(sessionID)
 +        const bound = yield* boundChild(sessionID)
 +        if (bound && bound.state !== "terminal") return
          yield* execution.resume(sessionID)
        }),
-       interrupt: Effect.fn("V2Session.interrupt")((sessionID) =>
+-      interrupt: Effect.fn("V2Session.interrupt")((sessionID) =>
 -        Effect.uninterruptible(execution.interrupt(sessionID)),
++      interrupt: Effect.fn("V2Session.interrupt")((sessionID, operationID) =>
 +        Effect.uninterruptible(Effect.gen(function* () {
 +          const bound = yield* boundChild(sessionID)
 +          if (bound && bound.cancel_requested_at === null && bound.state !== "terminal") return
-+          yield* execution.interrupt(sessionID)
++          yield* execution.interrupt(sessionID, operationID)
 +        })),
        ),
        revert: {
-         stage: Effect.fn("V2Session.revert.stage")(function* (input) {
-           const session = yield* result.get(input.sessionID)
-+          const placement = yield* result.placement(input.sessionID)
-+          if (placement && input.files) return yield* new PlacementRevertError({ sessionID: input.sessionID })
-           return yield* SessionRevert.stage({ session, messageID: input.messageID, files: input.files }).pipe(
-             Effect.provideService(Database.Service, database),
-             Effect.provideService(EventV2.Service, events),
-@@ -441,6 +645,8 @@ const layer = Layer.effect(
-         }),
-         clear: Effect.fn("V2Session.revert.clear")(function* (sessionID) {
+-        stage: Effect.fn("V2Session.revert.stage")(function* (input) {
+-          const session = yield* result.get(input.sessionID)
+-          return yield* SessionRevert.stage({ session, messageID: input.messageID, files: input.files }).pipe(
+-            Effect.provideService(Database.Service, database),
+-            Effect.provideService(EventV2.Service, events),
+-            Effect.provide(locations.get(session.location)),
+-          )
+-        }),
+-        clear: Effect.fn("V2Session.revert.clear")(function* (sessionID) {
+-          const session = yield* result.get(sessionID)
+-          yield* SessionRevert.clear(session).pipe(
+-            Effect.provideService(EventV2.Service, events),
+-            Effect.provide(locations.get(session.location)),
+-          )
+-        }),
++        stage: Effect.fn("V2Session.revert.stage")((input) =>
++          placementGuard.withLock(input.sessionID, Effect.gen(function* () {
++            if ((yield* execution.active).has(input.sessionID)) return yield* new PlacementBusyError({ sessionID: input.sessionID })
++            const session = yield* result.get(input.sessionID)
++            const placement = yield* result.placement(input.sessionID)
++            if (placement && input.files) return yield* new PlacementRevertError({ sessionID: input.sessionID })
++            return yield* SessionRevert.stage({ session, messageID: input.messageID, files: input.files }).pipe(
++              Effect.provideService(Database.Service, database),
++              Effect.provideService(EventV2.Service, events),
++              Effect.provide(locations.get(session.location)),
++            )
++          })),
++        ),
++        clear: Effect.fn("V2Session.revert.clear")((sessionID) =>
++          placementGuard.withLock(sessionID, Effect.gen(function* () {
++            if ((yield* execution.active).has(sessionID)) return yield* new PlacementBusyError({ sessionID })
++            const session = yield* result.get(sessionID)
++            const placement = yield* result.placement(sessionID)
++            if (placement) return yield* new PlacementRevertError({ sessionID })
++            yield* SessionRevert.clear(session).pipe(
++              Effect.provideService(EventV2.Service, events),
++              Effect.provide(locations.get(session.location)),
++            )
++          })),
++        ),
+         commit: Effect.fn("V2Session.revert.commit")(function* (sessionID) {
            const session = yield* result.get(sessionID)
-+          const placement = yield* result.placement(sessionID)
-+          if (placement) return yield* new PlacementRevertError({ sessionID })
-           yield* SessionRevert.clear(session).pipe(
-             Effect.provideService(EventV2.Service, events),
-             Effect.provide(locations.get(session.location)),
-@@ -479,6 +685,8 @@ export const node = makeGlobalNode({
+           yield* SessionRevert.commit(session).pipe(Effect.provideService(EventV2.Service, events))
+@@ -479,6 +693,8 @@ export const node = makeGlobalNode({
      EventV2.node,
      ProjectV2.node,
      SessionExecution.node,
@@ -622,8 +661,27 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..cf60ca9e1d0b5f5479dddaf3fafe155d
      return yield* compactAfterOverflow(input)
    })
    return {
+diff --git c/packages/core/src/session/execution.ts i/packages/core/src/session/execution.ts
+index 5938c377263971ad6b24b5d17a83cc3ea56ee836..548b747a96004e1ed10c65601ef1006da61d51b3 100644
+--- c/packages/core/src/session/execution.ts
++++ i/packages/core/src/session/execution.ts
+@@ -9,12 +9,13 @@ import { SessionSchema } from "./schema"
+ export interface Interface {
+   /** Snapshots active execution owned by this process. */
+   readonly active: Effect.Effect<ReadonlySet<SessionSchema.ID>>
++  readonly operations?: Effect.Effect<ReadonlyMap<SessionSchema.ID, string>>
+   /** Starts execution while idle or joins the active execution. */
+   readonly resume: (sessionID: SessionSchema.ID) => Effect.Effect<void, SessionRunner.RunError>
+   /** Registers newly recorded work. Repeated wakeups may coalesce. */
+   readonly wake: (sessionID: SessionSchema.ID) => Effect.Effect<void>
+   /** Interrupt active work owned by this process. Idle interruption is a no-op. */
+-  readonly interrupt: (sessionID: SessionSchema.ID) => Effect.Effect<void>
++  readonly interrupt: (sessionID: SessionSchema.ID, operationID?: string) => Effect.Effect<void>
+ }
+ 
+ /** Routes execution from a Session ID to the runner owned by that Session's Location. */
 diff --git c/packages/core/src/session/execution/local.ts i/packages/core/src/session/execution/local.ts
-index d874c40832a3571297e78e912c2ae137fb7acc12..313cb1d1bf12b0f95499782ce262e7471fe68a8f 100644
+index d874c40832a3571297e78e912c2ae137fb7acc12..98112f306093745c9039d86b0f65f86f03e3074f 100644
 --- c/packages/core/src/session/execution/local.ts
 +++ i/packages/core/src/session/execution/local.ts
 @@ -6,6 +6,8 @@ import { SessionRunner } from "../runner"
@@ -635,7 +693,7 @@ index d874c40832a3571297e78e912c2ae137fb7acc12..313cb1d1bf12b0f95499782ce262e747
  
  /** Current-process routing for implicit-local Locations. Future remote placement belongs here. */
  const layer = Layer.effect(
-@@ -13,19 +15,25 @@ const layer = Layer.effect(
+@@ -13,23 +15,30 @@ const layer = Layer.effect(
    Effect.gen(function* () {
      const store = yield* SessionStore.Service
      const locations = yield* LocationServiceMap.Service
@@ -673,7 +731,12 @@ index d874c40832a3571297e78e912c2ae137fb7acc12..313cb1d1bf12b0f95499782ce262e747
      })
  
      return SessionExecution.Service.of({
-@@ -40,7 +48,7 @@ const layer = Layer.effect(
+       active: coordinator.active,
++      operations: coordinator.operations,
+       interrupt: coordinator.interrupt,
+       resume: coordinator.run,
+       wake: coordinator.wake,
+@@ -40,7 +49,7 @@ const layer = Layer.effect(
  export const node = makeGlobalNode({
    service: SessionExecution.Service,
    layer,
@@ -1528,6 +1591,66 @@ index 792067017d14739f3d16ff1611c8d03b4ef247d7..e17c94709464e7ee19c60791f3211159
          yield* db
            .delete(SessionMessageTable)
            .where(
+diff --git c/packages/core/src/session/run-coordinator.ts i/packages/core/src/session/run-coordinator.ts
+index 2f89aff9e3d202ec4bbca181e551438ba01f4667..f1eb5700ddcc50a0426fbdd985ee9ee4c3579afc 100644
+--- c/packages/core/src/session/run-coordinator.ts
++++ i/packages/core/src/session/run-coordinator.ts
+@@ -6,16 +6,18 @@ import { Deferred, Effect, Exit, Fiber, FiberSet, Scope } from "effect"
+ export interface Coordinator<Key, E> {
+   /** Snapshots keys with an execution owned by this coordinator. */
+   readonly active: Effect.Effect<ReadonlySet<Key>>
++  readonly operations: Effect.Effect<ReadonlyMap<Key, string>>
+   /** Starts execution while idle or joins the active execution. */
+   readonly run: (key: Key) => Effect.Effect<void, E>
+   /** Registers one coalesced follow-up after newly recorded work. */
+   readonly wake: (key: Key) => Effect.Effect<void>
+   /** Stops active execution and waits for its cleanup. */
+-  readonly interrupt: (key: Key) => Effect.Effect<void>
++  readonly interrupt: (key: Key, operationID?: string) => Effect.Effect<void>
+ }
+ 
+ type Entry<E> = {
+   readonly done: Deferred.Deferred<void, E>
++  operationID: string
+   owner?: Fiber.Fiber<void, never>
+   pendingWake: boolean
+   stopping: boolean
+@@ -30,11 +32,13 @@ export const make = <Key, E>(options: {
+ 
+     const makeEntry = (): Entry<E> => ({
+       done: Deferred.makeUnsafe<void, E>(),
++      operationID: "",
+       pendingWake: false,
+       stopping: false,
+     })
+ 
+     const start = (key: Key, entry: Entry<E>, force: boolean, successor = false) => {
++      entry.operationID = crypto.randomUUID()
+       const ready = Deferred.makeUnsafe<void>()
+       const owner = fork(
+         (successor ? Effect.yieldNow : Deferred.await(ready)).pipe(
+@@ -91,14 +95,18 @@ export const make = <Key, E>(options: {
+         start(key, next, false)
+       })
+ 
+-    const interrupt = (key: Key): Effect.Effect<void> =>
++    const interrupt = (key: Key, operationID?: string): Effect.Effect<void> =>
+       Effect.suspend(() => {
+         const entry = active.get(key)
+-        if (entry?.owner === undefined) return Effect.void
++        if (entry?.owner === undefined || (operationID !== undefined && entry.operationID !== operationID)) return Effect.void
+         entry.stopping = true
+         entry.pendingWake = false
+         return Fiber.interrupt(entry.owner)
+       })
+ 
+-    return { active: Effect.sync(() => new Set(active.keys())), run, wake, interrupt }
++    return {
++      active: Effect.sync(() => new Set(active.keys())),
++      operations: Effect.sync(() => new Map(Array.from(active, ([key, entry]) => [key, entry.operationID]))),
++      run, wake, interrupt,
++    }
+   })
 diff --git c/packages/core/src/session/runner/index.ts i/packages/core/src/session/runner/index.ts
 index 634075dd91b2d6d49ff947413cb9d6286abfc25f..21ee81d934b092a0c15cc4b58602889589ab0c02 100644
 --- c/packages/core/src/session/runner/index.ts
@@ -1544,16 +1667,17 @@ index 634075dd91b2d6d49ff947413cb9d6286abfc25f..21ee81d934b092a0c15cc4b586028895
    | SessionRunnerModel.Error
    | MessageDecodeError
 diff --git c/packages/core/src/session/runner/llm.ts i/packages/core/src/session/runner/llm.ts
-index 874086a06bdb2587db6e0754ab73522d6595e59e..1dd07ea58ef4516f9f7b4ede0677c9841ae65fe6 100644
+index 874086a06bdb2587db6e0754ab73522d6595e59e..5afafee78c4fe301478cad065068f63238e54f03 100644
 --- c/packages/core/src/session/runner/llm.ts
 +++ i/packages/core/src/session/runner/llm.ts
-@@ -1,3 +1,5 @@
+@@ -1,3 +1,6 @@
++import { ToolProgress } from "../../tool/progress"
 +export * as SessionRunnerLLM from "./llm"
 +
  import {
    LLM,
    LLMClient,
-@@ -8,7 +10,7 @@ import {
+@@ -8,7 +11,7 @@ import {
    isContextOverflowFailure,
    type ProviderErrorEvent,
  } from "@opencode-ai/llm"
@@ -1562,7 +1686,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..1dd07ea58ef4516f9f7b4ede0677c984
  import { AgentV2 } from "../../agent"
  import { Config } from "../../config"
  import { Database } from "../../database/database"
-@@ -27,14 +29,20 @@ import { ToolOutputStore } from "../../tool-output-store"
+@@ -27,14 +30,20 @@ import { ToolOutputStore } from "../../tool-output-store"
  import { SessionContextEpoch } from "../context-epoch"
  import { SessionCompaction } from "../compaction"
  import { SessionEvent } from "../event"
@@ -1585,7 +1709,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..1dd07ea58ef4516f9f7b4ede0677c984
  import { MAX_STEPS_PROMPT } from "./max-steps"
  import { Snapshot } from "../../snapshot"
  import { makeLocationNode } from "../../effect/app-node"
-@@ -80,7 +88,8 @@ import { llmClient } from "../../effect/app-node-platform"
+@@ -80,7 +89,8 @@ import { llmClient } from "../../effect/app-node-platform"
   * - Post-run maintenance
   *   - [ ] Settle final status and expose durable output events to replayable consumers.
   *   - [ ] Coalesce streamed deltas and add covering projected-history indexes.
@@ -1595,7 +1719,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..1dd07ea58ef4516f9f7b4ede0677c984
   *
   * Use `llm.stream(request)` for each provider turn. Keep tool execution and continuation here.
   * Durable continuation recovery remains a separate future slice with an explicit retry policy.
-@@ -90,6 +99,24 @@ import { llmClient } from "../../effect/app-node-platform"
+@@ -90,6 +100,24 @@ import { llmClient } from "../../effect/app-node-platform"
   * explicit loop starts the next provider turn after local settlement. Configured agent step limits bound the loop.
   */
  
@@ -1620,7 +1744,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..1dd07ea58ef4516f9f7b4ede0677c984
  const layer = Layer.effect(
    Service,
    Effect.gen(function* () {
-@@ -106,7 +133,8 @@ const layer = Layer.effect(
+@@ -106,7 +134,8 @@ const layer = Layer.effect(
      const config = yield* Config.Service
      const snapshots = yield* Snapshot.Service
      const db = (yield* Database.Service).db
@@ -1630,7 +1754,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..1dd07ea58ef4516f9f7b4ede0677c984
      const getSession = Effect.fn("SessionRunner.getSession")(function* (sessionID: SessionSchema.ID) {
        const session = yield* store.get(sessionID)
        if (!session) return yield* Effect.die(`Session not found: ${sessionID}`)
-@@ -170,61 +198,135 @@ const layer = Layer.effect(
+@@ -170,61 +199,135 @@ const layer = Layer.effect(
          concurrency: "unbounded",
        }).pipe(Effect.map(SystemContext.combine))
  
@@ -1793,7 +1917,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..1dd07ea58ef4516f9f7b4ede0677c984
          model: {
            id: ModelV2.ID.make(model.id),
            providerID: ProviderV2.ID.make(model.provider),
-@@ -235,6 +337,7 @@ const layer = Layer.effect(
+@@ -235,6 +338,7 @@ const layer = Layer.effect(
        const withPublication = Semaphore.makeUnsafe(1).withPermit
        const publish = (event: LLMEvent, outputPaths: ReadonlyArray<string> = []) =>
          withPublication(publisher.publish(event, outputPaths))
@@ -1801,16 +1925,28 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..1dd07ea58ef4516f9f7b4ede0677c984
        let overflowFailure: ProviderErrorEvent | undefined
        const providerStream = llm.stream(request).pipe(
          Stream.runForEach((event) =>
-@@ -261,7 +364,7 @@ const layer = Layer.effect(
+@@ -261,7 +365,19 @@ const layer = Layer.effect(
                    agent: agent.id,
                    assistantMessageID,
                    call: event,
 -                }),
-+                }).pipe(Effect.provideService(SessionExecutionOrigin.Current, executionOrigin)),
++                }).pipe(
++                  Effect.provideService(SessionExecutionOrigin.Current, executionOrigin),
++                  Effect.provideService(ToolProgress, (checkpoint) => withPublication(Effect.gen(function* () {
++                    yield* events.publish(SessionEvent.Tool.Progress, {
++                      ...checkpoint,
++                      sessionID: session.id,
++                      timestamp: yield* DateTime.now,
++                      assistantMessageID,
++                      callID: event.id,
++                      ...(executionOrigin?.origin ? { origin: executionOrigin.origin } : {}),
++                    })
++                  }))),
++                ),
                ).pipe(
                  Effect.flatMap((settlement) =>
                    publish(
-@@ -290,17 +393,26 @@ const layer = Layer.effect(
+@@ -290,17 +406,26 @@ const layer = Layer.effect(
              recoverOverflow &&
              !publisher.hasAssistantStarted() &&
              isContextOverflowFailure(overflowFailure ?? failure) &&
@@ -1840,7 +1976,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..1dd07ea58ef4516f9f7b4ede0677c984
            if (settled._tag === "Failure" && isUserDeclined(settled.cause)) {
              yield* FiberSet.clear(toolFibers)
              yield* withPublication(publisher.failUnsettledTools("Tool execution interrupted"))
-@@ -313,7 +425,7 @@ const layer = Layer.effect(
+@@ -313,7 +438,7 @@ const layer = Layer.effect(
              yield* FiberSet.clear(toolFibers)
              yield* withPublication(publisher.failUnsettledTools("Tool execution interrupted"))
              if (publisher.hasActiveAssistant())
@@ -1849,7 +1985,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..1dd07ea58ef4516f9f7b4ede0677c984
            }
            if (settled._tag === "Failure" && !Cause.hasInterrupts(settled.cause)) {
              const failure = Cause.squash(settled.cause)
-@@ -349,15 +461,56 @@ const layer = Layer.effect(
+@@ -349,15 +474,56 @@ const layer = Layer.effect(
            if (stream._tag === "Failure") return yield* Effect.failCause(stream.cause)
            if (settled._tag === "Failure" && Cause.hasInterrupts(settled.cause))
              return yield* Effect.failCause(settled.cause)
@@ -1908,7 +2044,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..1dd07ea58ef4516f9f7b4ede0677c984
  
      const runAfterOverflowCompaction: RunTurn = Effect.fnUntraced(function* (sessionID, promotion, step) {
        return yield* runTurnAttempt(sessionID, promotion, step).pipe(
-@@ -394,26 +547,71 @@ const layer = Layer.effect(
+@@ -394,26 +560,71 @@ const layer = Layer.effect(
        const hasSteer = yield* SessionInput.hasPending(db, input.sessionID, "steer")
        const hasQueue = hasSteer ? false : yield* SessionInput.hasPending(db, input.sessionID, "queue")
        if (!input.force && !hasSteer && !hasQueue) return
@@ -1997,7 +2133,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..1dd07ea58ef4516f9f7b4ede0677c984
      })
    }),
  )
-@@ -435,5 +633,6 @@ export const node = makeLocationNode({
+@@ -435,5 +646,6 @@ export const node = makeLocationNode({
      Config.node,
      Snapshot.node,
      Database.node,
@@ -2005,7 +2141,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..1dd07ea58ef4516f9f7b4ede0677c984
    ],
  })
 diff --git c/packages/core/src/session/runner/model.ts i/packages/core/src/session/runner/model.ts
-index 74e78120c20e41716b72e2d09f9f71033119fa1e..e6298dcc5f09e774220330497129d30639aefb64 100644
+index 74e78120c20e41716b72e2d09f9f71033119fa1e..d2792182f2793370899dba1132a82353c336b234 100644
 --- c/packages/core/src/session/runner/model.ts
 +++ i/packages/core/src/session/runner/model.ts
 @@ -12,8 +12,10 @@ import { Catalog } from "../../catalog"
@@ -2045,7 +2181,24 @@ index 74e78120c20e41716b72e2d09f9f71033119fa1e..e6298dcc5f09e774220330497129d306
      return Effect.succeed(
        withDefaults(resolved, OpenAIResponses.route)
          .with({ auth: key === undefined ? Auth.none : Auth.bearer(key) })
-@@ -172,11 +193,7 @@ export const fromCatalogModel = (
+@@ -153,6 +174,16 @@ export const fromCatalogModel = (
+         .model({ id: resolved.api.id }),
+     )
+   }
++  if (resolved.api.type === "aisdk" && resolved.api.package === "@ai-sdk/xai") {
++    return Effect.succeed(
++      withDefaults(resolved, OpenAIResponses.route)
++        .with({
++          auth: key === undefined ? Auth.none : Auth.bearer(key),
++          endpoint: { baseURL: resolved.api.url ?? "https://api.x.ai/v1" },
++        })
++        .model({ id: resolved.api.id }),
++    )
++  }
+   if (resolved.api.type === "aisdk" && resolved.api.package === "@ai-sdk/openai-compatible" && resolved.api.url) {
+     return Effect.succeed(
+       withDefaults(resolved, OpenAICompatibleChat.route)
+@@ -172,11 +203,7 @@ export const fromCatalogModel = (
  export const resolve = (session: SessionSchema.Info, model: ModelV2.Info, credential?: Credential.Value) =>
    withVariant(model, session.model?.variant).pipe(Effect.flatMap((model) => fromCatalogModel(model, credential)))
  
@@ -2058,7 +2211,7 @@ index 74e78120c20e41716b72e2d09f9f71033119fa1e..e6298dcc5f09e774220330497129d306
  
  /** Resolves models from the catalog belonging to the current Location runtime. */
  export const locationLayer = Layer.effect(
-@@ -184,8 +201,11 @@ export const locationLayer = Layer.effect(
+@@ -184,8 +211,11 @@ export const locationLayer = Layer.effect(
    Effect.gen(function* () {
      const catalog = yield* Catalog.Service
      const integrations = yield* Integration.Service
@@ -2070,7 +2223,7 @@ index 74e78120c20e41716b72e2d09f9f71033119fa1e..e6298dcc5f09e774220330497129d306
          // Location plugins populate and filter the catalog asynchronously during layer startup.
          const defaultModel = session.model ? undefined : yield* catalog.model.default()
          const selected = session.model
-@@ -215,4 +235,4 @@ export const locationLayer = Layer.effect(
+@@ -215,4 +245,4 @@ export const locationLayer = Layer.effect(
    }),
  )
  
@@ -4883,10 +5036,10 @@ index 0f85d44f209ba792065aeb951f0bd2e12b59fae8..709d69a6b1c6c679224c0f02453d30c8
  })
  
 diff --git c/packages/opencode/src/session/run-state.ts i/packages/opencode/src/session/run-state.ts
-index 5cefdd04a3f3bb712c67c1f89687644a633509d0..276266fccd6dbdea03964004ecfd5f695f7ed981 100644
+index 5cefdd04a3f3bb712c67c1f89687644a633509d0..1b3eca89bb91b004643be9c180f24c18408a516d 100644
 --- c/packages/opencode/src/session/run-state.ts
 +++ i/packages/opencode/src/session/run-state.ts
-@@ -7,6 +7,7 @@ import { Effect, Latch, Layer, Scope, Context } from "effect"
+@@ -7,21 +7,29 @@ import { Effect, Latch, Layer, Scope, Context } from "effect"
  import { Session } from "./session"
  import { SessionID } from "./schema"
  import { SessionStatus } from "./status"
@@ -4894,7 +5047,9 @@ index 5cefdd04a3f3bb712c67c1f89687644a633509d0..276266fccd6dbdea03964004ecfd5f69
  
  export interface Interface {
    readonly assertNotBusy: (sessionID: SessionID) => Effect.Effect<void, Session.BusyError>
-@@ -14,14 +15,19 @@ export interface Interface {
++  readonly operations: Effect.Effect<ReadonlyMap<SessionID, string>>
++  readonly cancelOperation: (sessionID: SessionID, operationID: string) => Effect.Effect<boolean>
+   readonly cancel: (sessionID: SessionID) => Effect.Effect<void>
    readonly ensureRunning: (
      sessionID: SessionID,
      onInterrupt: Effect.Effect<SessionV1.WithParts>,
@@ -4918,7 +5073,7 @@ index 5cefdd04a3f3bb712c67c1f89687644a633509d0..276266fccd6dbdea03964004ecfd5f69
  }
  
  export class Service extends Context.Service<Service, Interface>()("@opencode/SessionRunState") {}
-@@ -31,11 +37,12 @@ const layer = Layer.effect(
+@@ -31,11 +39,12 @@ const layer = Layer.effect(
    Effect.gen(function* () {
      const background = yield* BackgroundJob.Service
      const status = yield* SessionStatus.Service
@@ -4932,7 +5087,7 @@ index 5cefdd04a3f3bb712c67c1f89687644a633509d0..276266fccd6dbdea03964004ecfd5f69
          yield* Effect.addFinalizer(
            Effect.fnUntraced(function* () {
              yield* Effect.forEach(runners.values(), (runner) => runner.cancel, {
-@@ -56,13 +63,15 @@ const layer = Layer.effect(
+@@ -56,13 +65,15 @@ const layer = Layer.effect(
        const data = yield* InstanceState.get(state)
        const existing = data.runners.get(sessionID)
        if (existing) return existing
@@ -4949,7 +5104,7 @@ index 5cefdd04a3f3bb712c67c1f89687644a633509d0..276266fccd6dbdea03964004ecfd5f69
        })
        data.runners.set(sessionID, next)
        return next
-@@ -88,7 +97,7 @@ const layer = Layer.effect(
+@@ -88,7 +99,7 @@ const layer = Layer.effect(
      const ensureRunning = Effect.fn("SessionRunState.ensureRunning")(function* (
        sessionID: SessionID,
        onInterrupt: Effect.Effect<SessionV1.WithParts>,
@@ -4958,7 +5113,7 @@ index 5cefdd04a3f3bb712c67c1f89687644a633509d0..276266fccd6dbdea03964004ecfd5f69
      ) {
        return yield* (yield* runner(sessionID, onInterrupt)).ensureRunning(work)
      })
-@@ -96,7 +105,7 @@ const layer = Layer.effect(
+@@ -96,7 +107,7 @@ const layer = Layer.effect(
      const startShell = Effect.fn("SessionRunState.startShell")(function* (
        sessionID: SessionID,
        onInterrupt: Effect.Effect<SessionV1.WithParts>,
@@ -4967,7 +5122,7 @@ index 5cefdd04a3f3bb712c67c1f89687644a633509d0..276266fccd6dbdea03964004ecfd5f69
        ready?: Latch.Latch,
      ) {
        return yield* (yield* runner(sessionID, onInterrupt))
-@@ -104,7 +113,17 @@ const layer = Layer.effect(
+@@ -104,7 +115,30 @@ const layer = Layer.effect(
          .pipe(Effect.catchTag("RunnerBusy", () => Effect.fail(busyError(sessionID))))
      })
  
@@ -4982,11 +5137,24 @@ index 5cefdd04a3f3bb712c67c1f89687644a633509d0..276266fccd6dbdea03964004ecfd5f69
 +        .pipe(Effect.catchTag("RunnerBusy", () => Effect.fail(busyError(sessionID))))
 +    })
 +
-+    return Service.of({ assertNotBusy, cancel, ensureRunning, runIfIdle, startShell })
++    const operations = Effect.gen(function* () {
++      const data = yield* InstanceState.get(state)
++      return new Map([...data.runners].flatMap(([sessionID, runner]) => {
++        const operationID = runner.operationID
++        return operationID ? [[sessionID, operationID] as const] : []
++      }))
++    })
++
++    const cancelOperation = Effect.fn("SessionRunState.cancelOperation")(function* (sessionID: SessionID, operationID: string) {
++      const data = yield* InstanceState.get(state)
++      return yield* data.runners.get(sessionID)?.cancelOperation(operationID) ?? Effect.succeed(false)
++    })
++
++    return Service.of({ assertNotBusy, operations, cancelOperation, cancel, ensureRunning, runIfIdle, startShell })
    }),
  )
  
-@@ -146,6 +165,6 @@ function busyError(sessionID: SessionID) {
+@@ -146,6 +180,6 @@ function busyError(sessionID: SessionID) {
    return new Session.BusyError({ sessionID })
  }
  

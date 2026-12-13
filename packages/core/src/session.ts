@@ -208,14 +208,15 @@ export interface Interface {
   readonly wait: (id: SessionSchema.ID) => Effect.Effect<void, NotFoundError | OperationUnavailableError>
   readonly active: Effect.Effect<ReadonlySet<SessionSchema.ID>>
   readonly resume: (sessionID: SessionSchema.ID) => Effect.Effect<void, NotFoundError | SessionRunner.RunError>
-  readonly interrupt: (sessionID: SessionSchema.ID) => Effect.Effect<void>
+  readonly operations: Effect.Effect<ReadonlyMap<SessionSchema.ID, string | undefined>>
+  readonly interrupt: (sessionID: SessionSchema.ID, operationID?: string) => Effect.Effect<void>
   readonly revert: {
     readonly stage: (input: {
       sessionID: SessionSchema.ID
       messageID: SessionMessage.ID
       files?: boolean
-    }) => Effect.Effect<Revert.State, NotFoundError | MessageNotFoundError | Snapshot.Error | PlacementRevertError>
-    readonly clear: (sessionID: SessionSchema.ID) => Effect.Effect<void, NotFoundError | Snapshot.Error | PlacementRevertError>
+    }) => Effect.Effect<Revert.State, NotFoundError | MessageNotFoundError | Snapshot.Error | PlacementRevertError | PlacementBusyError>
+    readonly clear: (sessionID: SessionSchema.ID) => Effect.Effect<void, NotFoundError | Snapshot.Error | PlacementRevertError | PlacementBusyError>
     readonly commit: (sessionID: SessionSchema.ID) => Effect.Effect<void, NotFoundError>
   }
 }
@@ -619,39 +620,46 @@ const layer = Layer.effect(
         return yield* new OperationUnavailableError({ operation: "wait" })
       }),
       active: execution.active,
+      operations: execution.operations ?? execution.active.pipe(Effect.map((ids) => new Map([...ids].map((id) => [id, undefined])))),
       resume: Effect.fn("V2Session.resume")(function* (sessionID) {
         yield* result.get(sessionID)
         const bound = yield* boundChild(sessionID)
         if (bound && bound.state !== "terminal") return
         yield* execution.resume(sessionID)
       }),
-      interrupt: Effect.fn("V2Session.interrupt")((sessionID) =>
+      interrupt: Effect.fn("V2Session.interrupt")((sessionID, operationID) =>
         Effect.uninterruptible(Effect.gen(function* () {
           const bound = yield* boundChild(sessionID)
           if (bound && bound.cancel_requested_at === null && bound.state !== "terminal") return
-          yield* execution.interrupt(sessionID)
+          yield* execution.interrupt(sessionID, operationID)
         })),
       ),
       revert: {
-        stage: Effect.fn("V2Session.revert.stage")(function* (input) {
-          const session = yield* result.get(input.sessionID)
-          const placement = yield* result.placement(input.sessionID)
-          if (placement && input.files) return yield* new PlacementRevertError({ sessionID: input.sessionID })
-          return yield* SessionRevert.stage({ session, messageID: input.messageID, files: input.files }).pipe(
-            Effect.provideService(Database.Service, database),
-            Effect.provideService(EventV2.Service, events),
-            Effect.provide(locations.get(session.location)),
-          )
-        }),
-        clear: Effect.fn("V2Session.revert.clear")(function* (sessionID) {
-          const session = yield* result.get(sessionID)
-          const placement = yield* result.placement(sessionID)
-          if (placement) return yield* new PlacementRevertError({ sessionID })
-          yield* SessionRevert.clear(session).pipe(
-            Effect.provideService(EventV2.Service, events),
-            Effect.provide(locations.get(session.location)),
-          )
-        }),
+        stage: Effect.fn("V2Session.revert.stage")((input) =>
+          placementGuard.withLock(input.sessionID, Effect.gen(function* () {
+            if ((yield* execution.active).has(input.sessionID)) return yield* new PlacementBusyError({ sessionID: input.sessionID })
+            const session = yield* result.get(input.sessionID)
+            const placement = yield* result.placement(input.sessionID)
+            if (placement && input.files) return yield* new PlacementRevertError({ sessionID: input.sessionID })
+            return yield* SessionRevert.stage({ session, messageID: input.messageID, files: input.files }).pipe(
+              Effect.provideService(Database.Service, database),
+              Effect.provideService(EventV2.Service, events),
+              Effect.provide(locations.get(session.location)),
+            )
+          })),
+        ),
+        clear: Effect.fn("V2Session.revert.clear")((sessionID) =>
+          placementGuard.withLock(sessionID, Effect.gen(function* () {
+            if ((yield* execution.active).has(sessionID)) return yield* new PlacementBusyError({ sessionID })
+            const session = yield* result.get(sessionID)
+            const placement = yield* result.placement(sessionID)
+            if (placement) return yield* new PlacementRevertError({ sessionID })
+            yield* SessionRevert.clear(session).pipe(
+              Effect.provideService(EventV2.Service, events),
+              Effect.provide(locations.get(session.location)),
+            )
+          })),
+        ),
         commit: Effect.fn("V2Session.revert.commit")(function* (sessionID) {
           const session = yield* result.get(sessionID)
           yield* SessionRevert.commit(session).pipe(Effect.provideService(EventV2.Service, events))

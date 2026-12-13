@@ -11,6 +11,8 @@ import { SessionAdmission } from "@opencode-ai/core/session/admission"
 
 export interface Interface {
   readonly assertNotBusy: (sessionID: SessionID) => Effect.Effect<void, Session.BusyError>
+  readonly operations: Effect.Effect<ReadonlyMap<SessionID, string>>
+  readonly cancelOperation: (sessionID: SessionID, operationID: string) => Effect.Effect<boolean>
   readonly cancel: (sessionID: SessionID) => Effect.Effect<void>
   readonly ensureRunning: (
     sessionID: SessionID,
@@ -123,7 +125,20 @@ const layer = Layer.effect(
         .pipe(Effect.catchTag("RunnerBusy", () => Effect.fail(busyError(sessionID))))
     })
 
-    return Service.of({ assertNotBusy, cancel, ensureRunning, runIfIdle, startShell })
+    const operations = Effect.gen(function* () {
+      const data = yield* InstanceState.get(state)
+      return new Map([...data.runners].flatMap(([sessionID, runner]) => {
+        const operationID = runner.operationID
+        return operationID ? [[sessionID, operationID] as const] : []
+      }))
+    })
+
+    const cancelOperation = Effect.fn("SessionRunState.cancelOperation")(function* (sessionID: SessionID, operationID: string) {
+      const data = yield* InstanceState.get(state)
+      return yield* data.runners.get(sessionID)?.cancelOperation(operationID) ?? Effect.succeed(false)
+    })
+
+    return Service.of({ assertNotBusy, operations, cancelOperation, cancel, ensureRunning, runIfIdle, startShell })
   }),
 )
 

@@ -6,16 +6,18 @@ import { Deferred, Effect, Exit, Fiber, FiberSet, Scope } from "effect"
 export interface Coordinator<Key, E> {
   /** Snapshots keys with an execution owned by this coordinator. */
   readonly active: Effect.Effect<ReadonlySet<Key>>
+  readonly operations: Effect.Effect<ReadonlyMap<Key, string>>
   /** Starts execution while idle or joins the active execution. */
   readonly run: (key: Key) => Effect.Effect<void, E>
   /** Registers one coalesced follow-up after newly recorded work. */
   readonly wake: (key: Key) => Effect.Effect<void>
   /** Stops active execution and waits for its cleanup. */
-  readonly interrupt: (key: Key) => Effect.Effect<void>
+  readonly interrupt: (key: Key, operationID?: string) => Effect.Effect<void>
 }
 
 type Entry<E> = {
   readonly done: Deferred.Deferred<void, E>
+  operationID: string
   owner?: Fiber.Fiber<void, never>
   pendingWake: boolean
   stopping: boolean
@@ -30,11 +32,13 @@ export const make = <Key, E>(options: {
 
     const makeEntry = (): Entry<E> => ({
       done: Deferred.makeUnsafe<void, E>(),
+      operationID: "",
       pendingWake: false,
       stopping: false,
     })
 
     const start = (key: Key, entry: Entry<E>, force: boolean, successor = false) => {
+      entry.operationID = crypto.randomUUID()
       const ready = Deferred.makeUnsafe<void>()
       const owner = fork(
         (successor ? Effect.yieldNow : Deferred.await(ready)).pipe(
@@ -91,14 +95,18 @@ export const make = <Key, E>(options: {
         start(key, next, false)
       })
 
-    const interrupt = (key: Key): Effect.Effect<void> =>
+    const interrupt = (key: Key, operationID?: string): Effect.Effect<void> =>
       Effect.suspend(() => {
         const entry = active.get(key)
-        if (entry?.owner === undefined) return Effect.void
+        if (entry?.owner === undefined || (operationID !== undefined && entry.operationID !== operationID)) return Effect.void
         entry.stopping = true
         entry.pendingWake = false
         return Fiber.interrupt(entry.owner)
       })
 
-    return { active: Effect.sync(() => new Set(active.keys())), run, wake, interrupt }
+    return {
+      active: Effect.sync(() => new Set(active.keys())),
+      operations: Effect.sync(() => new Map(Array.from(active, ([key, entry]) => [key, entry.operationID]))),
+      run, wake, interrupt,
+    }
   })

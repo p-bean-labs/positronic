@@ -22578,6 +22578,57 @@ index 0000000000000000000000000000000000000000..7fcace2136733aaa1a8cd68b109e2d87
 +export function operationNote(operation: Operation, callStatus: string, active: boolean) {
 +  return `${callStateLabel(callStatus)} · ${operationState(operation, active)}`
 +}
+diff --git c/packages/tui/src/util/session-execution.ts i/packages/tui/src/util/session-execution.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..064608c5801d9c606ed4061db76a949a0bb65c61
+--- /dev/null
++++ i/packages/tui/src/util/session-execution.ts
+@@ -0,0 +1,45 @@
++import type { useSDK } from "../context/sdk"
++
++type SDK = ReturnType<typeof useSDK>
++type Target = { sessionID: string; directory?: string; workspace?: string }
++type Execution = { kind: "v2" | "legacy"; operationID: string }
++
++export async function sessionExecution(sdk: SDK, target: Target): Promise<Execution | undefined> {
++  const signal = AbortSignal.timeout(5000)
++  const [v2, legacy] = await Promise.all([
++    sdk.client.v2.session.active({ throwOnError: true, signal }),
++    sdk.client.session.status({ directory: target.directory, workspace: target.workspace }, { throwOnError: true, signal }),
++  ])
++  if (!v2.data || !legacy.data) throw new Error("Unable to read active execution")
++  const foreground = v2.data.data[target.sessionID]
++  const legacyStatus = legacy.data[target.sessionID]
++  const legacyRunning = legacyStatus && legacyStatus.type !== "idle" ? legacyStatus : undefined
++  if (foreground && legacyRunning) throw new Error("Both executors are active in this session")
++  const active = foreground ?? legacyRunning
++  if (!active) return
++  if (typeof active !== "object" || !("operationID" in active) || typeof active.operationID !== "string") throw new Error("The server did not identify the active execution")
++  return { kind: foreground ? "v2" : "legacy", operationID: active.operationID }
++}
++
++export async function stopSessionExecution(
++  sdk: SDK,
++  target: Target,
++  execution: Execution,
++  current: () => boolean,
++) {
++  if (!current()) throw new Error("The selected execution changed")
++  const signal = AbortSignal.timeout(5000)
++  if (execution.kind === "v2") {
++    await sdk.client.v2.session.interrupt(
++      { sessionID: target.sessionID, operationID: execution.operationID },
++      { throwOnError: true, signal },
++    )
++  } else {
++    const result = await sdk.client.session.abort(
++      { ...target, operationID: execution.operationID },
++      { throwOnError: true, signal },
++    )
++    if (result.data !== true) throw new Error("The selected execution changed")
++  }
++  if (await sessionExecution(sdk, target)) throw new Error("The session still has active execution")
++}
 diff --git c/packages/tui/src/util/session-reference.ts i/packages/tui/src/util/session-reference.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..9499b08bdf124082600a56634330f443d0907561
@@ -22622,10 +22673,10 @@ index 0000000000000000000000000000000000000000..9499b08bdf124082600a56634330f443
 +}
 diff --git c/packages/tui/test/cli/cmd/tui/sync-v2-live.test.tsx i/packages/tui/test/cli/cmd/tui/sync-v2-live.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..8f39f05f069e0bc7874887140d3ea82721cbfd06
+index 0000000000000000000000000000000000000000..89f4078dc155a17109a22579afb3521114fddbc1
 --- /dev/null
 +++ i/packages/tui/test/cli/cmd/tui/sync-v2-live.test.tsx
-@@ -0,0 +1,428 @@
+@@ -0,0 +1,475 @@
 +/** @jsxImportSource @opentui/solid */
 +/**
 + * Live delivery of durable V2 stream events (`session.next.*`) into the
@@ -23050,6 +23101,53 @@ index 0000000000000000000000000000000000000000..8f39f05f069e0bc7874887140d3ea827
 +    await refresh
 +
 +    expect(sync.data.permission[sessionID]).toEqual([])
++  } finally {
++    app.renderer.destroy()
++  }
++})
++
++test("two V2 tool calls retain their own lifecycle across duplicate and late events", async () => {
++  await using tmp = await tmpdir()
++  await Bun.write(`${tmp.path}/kv.json`, "{}")
++  const { app, emit, sync } = await mountDefault(tmp.path)
++  const send = (event: string, callID: string, properties: Record<string, unknown> = {}) =>
++    emit(reasoningEvent(crypto.randomUUID(), `session.next.tool.${event}`, {
++      timestamp: 10, sessionID, assistantMessageID, callID, ...properties,
++    }))
++  const parts = () => sync.data.part[assistantMessageID] ?? []
++  try {
++    emit(stepStarted())
++    send("input.started", "call_a", { name: "bash" })
++    send("input.ended", "call_a", { text: '{"command":"pwd"}' })
++    send("called", "call_b", { tool: "read", input: { path: "/fixture/note" } })
++    await wait(() => parts().length === 2)
++    expect(parts()[0]).toMatchObject({ callID: "call_a", state: { status: "pending", raw: '{"command":"pwd"}' } })
++    expect(parts()[1]).toMatchObject({ callID: "call_b", state: { status: "running", input: { filePath: "/fixture/note" } } })
++
++    send("called", "call_a", { tool: "bash", input: { command: "pwd" } })
++    send("progress", "call_a", { structured: {}, content: [{ type: "text", text: "checkpoint" }] })
++    await wait(() => {
++      const part = parts()[0]
++      return part?.type === "tool" && part.state.status === "running" && part.state.metadata?.output === "checkpoint"
++    })
++    const success = { structured: { exit: 0 }, content: [{ type: "text", text: "/fixture" }] }
++    send("success", "call_a", success)
++    send("success", "call_a", success)
++    send("called", "call_a", { tool: "bash", input: { command: "old" } })
++    send("progress", "call_a", { structured: {}, content: [{ type: "text", text: "old progress" }] })
++    send("failed", "call_b", { error: { type: "unknown", message: "Tool execution interrupted" } })
++    send("input.started", "call_b", { name: "read" })
++    await wait(() => {
++      const part = parts()[1]
++      return part?.type === "tool" && part.state.status === "error"
++    })
++    expect(parts()).toHaveLength(2)
++    expect(parts()[0]).toMatchObject({
++      callID: "call_a", state: { status: "completed", output: "/fixture", input: { command: "pwd" } },
++    })
++    expect(parts()[1]).toMatchObject({
++      callID: "call_b", state: { status: "error", error: "Tool execution interrupted" },
++    })
 +  } finally {
 +    app.renderer.destroy()
 +  }

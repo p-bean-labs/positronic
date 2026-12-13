@@ -38,6 +38,7 @@ const layer = Layer.effect(
 
     return SessionExecution.Service.of({
       active: coordinator.active,
+      operations: coordinator.operations,
       interrupt: coordinator.interrupt,
       resume: coordinator.run,
       wake: coordinator.wake,

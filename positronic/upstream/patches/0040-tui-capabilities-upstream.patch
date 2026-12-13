@@ -1049,7 +1049,7 @@ index 099fa9d83eb71edda0af9907a783233216affdab..e809eda7a2d68d5226485e99f4daae3d
          onSelect: () => {
            const newText = "/" + serverCommand.name + " "
 diff --git c/packages/tui/src/component/prompt/index.tsx i/packages/tui/src/component/prompt/index.tsx
-index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed38b20ba2 100644
+index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d01d21589c 100644
 --- c/packages/tui/src/component/prompt/index.tsx
 +++ i/packages/tui/src/component/prompt/index.tsx
 @@ -24,16 +24,22 @@ import { useSDK } from "../../context/sdk"
@@ -1077,7 +1077,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
  import { DialogStash } from "../dialog-stash"
  import { type AutocompleteRef, Autocomplete } from "./autocomplete"
  import { useRenderer, useTerminalDimensions, type JSX } from "@opentui/solid"
-@@ -51,15 +57,29 @@ import { createFadeIn } from "../../util/signal"
+@@ -51,16 +57,31 @@ import { createFadeIn } from "../../util/signal"
  import { DialogSkill } from "../dialog-skill"
  import { DialogWorkspaceUnavailable } from "../dialog-workspace-unavailable"
  import { useArgs } from "../../context/args"
@@ -1106,9 +1106,27 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
 +}
 +
  export type PromptProps = {
++  interruptArmed?: boolean
    sessionID?: string
    visible?: boolean
-@@ -145,6 +165,7 @@ export function Prompt(props: PromptProps) {
+   disabled?: boolean
+@@ -88,6 +109,7 @@ function pastedFilepath(value: string, platform: string) {
+ 
+ export type PromptRef = {
+   focused: boolean
++  autocompleteVisible?: boolean
+   current: PromptInfo
+   set(prompt: PromptInfo): void
+   reset(): void
+@@ -138,13 +160,14 @@ function formatEditorContext(selection: EditorSelection) {
+   return `<system-reminder>${ranges.join("\n")} This may or may not be relevant to the current task.</system-reminder>\n`
+ }
+ 
+-let stashed: { prompt: PromptInfo; cursor: number } | undefined
++let stashed: { sessionID?: string; prompt: PromptInfo; cursor: number; mode: "normal" | "shell" } | undefined
+ 
+ export function Prompt(props: PromptProps) {
+   let input: TextareaRenderable
    let anchor: BoxRenderable
    const [inputTarget, setInputTarget] = createSignal<TextareaRenderable | undefined>()
  
@@ -1116,7 +1134,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
    const leader = useLeaderActive()
    const local = useLocal()
    const args = useArgs()
-@@ -153,16 +174,22 @@ export function Prompt(props: PromptProps) {
+@@ -153,16 +176,22 @@ export function Prompt(props: PromptProps) {
    const terminalEnvironment = useTuiTerminalEnvironment()
    const clipboard = useClipboard()
    const sdk = useSDK()
@@ -1139,7 +1157,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
    const keymap = useOpencodeKeymap()
    const agentShortcut = useCommandShortcut("agent.cycle")
    const paletteShortcut = useCommandShortcut("command.palette.show")
-@@ -209,6 +236,12 @@ export function Prompt(props: PromptProps) {
+@@ -209,6 +238,12 @@ export function Prompt(props: PromptProps) {
    const [auto, setAuto] = createSignal<AutocompleteRef>()
    const workspace = usePromptWorkspace(props.sessionID)
    const move = usePromptMove({ projectID: project.project, sessionID: () => props.sessionID })
@@ -1152,7 +1170,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
    const [cursorVersion, setCursorVersion] = createSignal(0)
    const currentProviderLabel = createMemo(() => local.model.parsed().provider)
    const hasRightContent = createMemo(() => Boolean(props.right))
-@@ -232,6 +265,7 @@ export function Prompt(props: PromptProps) {
+@@ -232,6 +267,7 @@ export function Prompt(props: PromptProps) {
    const agentStyleId = syntax().getStyleId("extmark.agent")!
    const pasteStyleId = syntax().getStyleId("extmark.paste")!
    let promptPartTypeId = 0
@@ -1160,7 +1178,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
    const event = useEvent()
  
    event.on("tui.prompt.append", (evt, { workspace }) => {
-@@ -241,7 +275,6 @@ export function Prompt(props: PromptProps) {
+@@ -241,7 +277,6 @@ export function Prompt(props: PromptProps) {
      setTimeout(() => {
        // setTimeout is a workaround and needs to be addressed properly
        if (!input || input.isDestroyed) return
@@ -1168,10 +1186,21 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
        input.gotoBufferEnd()
        renderer.requestRender()
      }, 0)
-@@ -298,10 +331,36 @@ export function Prompt(props: PromptProps) {
-     interrupt: 0,
-   })
- 
+@@ -285,7 +320,6 @@ export function Prompt(props: PromptProps) {
+     prompt: PromptInfo
+     mode: "normal" | "shell"
+     extmarkToPartIndex: Map<number, number>
+-    interrupt: number
+     placeholder: number
+   }>({
+     placeholder: randomIndex(list().length),
+@@ -295,13 +329,38 @@ export function Prompt(props: PromptProps) {
+     },
+     mode: "normal",
+     extmarkToPartIndex: new Map(),
+-    interrupt: 0,
++  })
++
 +  onMount(() => {
 +    if (!props.sessionID || !tabs.enabled()) return
 +    const draft = drafts.get(props.sessionID)
@@ -1194,8 +1223,8 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
 +      mode: store.mode,
 +      cursor: input?.cursorOffset ?? 0,
 +    })
-+  })
-+
+   })
+ 
    createEffect(
      on(
 -      () => props.sessionID,
@@ -1226,7 +1255,45 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
        }
      }
    })
-@@ -429,17 +484,12 @@ export function Prompt(props: PromptProps) {
+@@ -389,37 +444,6 @@ export function Prompt(props: PromptProps) {
+           }
+         },
+       },
+-      {
+-        title: "Interrupt session",
+-        name: "session.interrupt",
+-        category: "Session",
+-        hidden: true,
+-        enabled: status().type !== "idle",
+-        run: () => {
+-          if (auto()?.visible) return
+-          if (!input.focused) return
+-          // TODO: this should be its own command
+-          if (store.mode === "shell") {
+-            setStore("mode", "normal")
+-            return
+-          }
+-          if (!props.sessionID) return
+-
+-          setStore("interrupt", store.interrupt + 1)
+-
+-          setTimeout(() => {
+-            setStore("interrupt", 0)
+-          }, 5000)
+-
+-          if (store.interrupt >= 2) {
+-            void sdk.client.session.abort({
+-              sessionID: props.sessionID,
+-            })
+-            setStore("interrupt", 0)
+-          }
+-          dialog.clear()
+-        },
+-      },
+       {
+         title: "Open editor",
+         category: "Session",
+@@ -429,17 +453,12 @@ export function Prompt(props: PromptProps) {
            dialog.clear()
  
            // replace summarized text parts with the actual text
@@ -1247,7 +1314,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
              renderer,
              value,
              cwd:
-@@ -447,60 +497,14 @@ export function Prompt(props: PromptProps) {
+@@ -447,60 +466,14 @@ export function Prompt(props: PromptProps) {
                project.instance.directory() ||
                paths.cwd,
            })
@@ -1312,7 +1379,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
  
            setStore("prompt", {
              input: normalized,
-@@ -509,7 +513,7 @@ export function Prompt(props: PromptProps) {
+@@ -509,7 +482,7 @@ export function Prompt(props: PromptProps) {
              parts: updatedNonTextParts,
            })
            restoreExtmarksFromParts(updatedNonTextParts)
@@ -1321,7 +1388,24 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
          },
        },
        {
-@@ -599,6 +603,8 @@ export function Prompt(props: PromptProps) {
+@@ -573,13 +546,15 @@ export function Prompt(props: PromptProps) {
+       "prompt.stash.pop",
+       "prompt.stash.list",
+       "prompt.skills",
+-      "session.interrupt",
+       "workspace.set",
+       "session.move",
+     ]),
+   }))
+ 
+   const ref: PromptRef = {
++    get autocompleteVisible() {
++      return !!auto()?.visible
++    },
+     get focused() {
+       return input.focused
+     },
+@@ -599,6 +574,8 @@ export function Prompt(props: PromptProps) {
        input.gotoBufferEnd()
      },
      reset() {
@@ -1330,7 +1414,34 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
        input.clear()
        input.extmarks.clear()
        setStore("prompt", {
-@@ -657,6 +663,7 @@ export function Prompt(props: PromptProps) {
+@@ -613,10 +590,11 @@ export function Prompt(props: PromptProps) {
+   }
+ 
+   onMount(() => {
+-    const saved = stashed
++    const saved = stashed?.sessionID === props.sessionID ? stashed : undefined
+     stashed = undefined
+     if (store.prompt.input) return
+     if (saved && saved.prompt.input) {
++      setStore("mode", saved.mode)
+       input.setText(saved.prompt.input)
+       setStore("prompt", saved.prompt)
+       restoreExtmarksFromParts(saved.prompt.parts)
+@@ -626,7 +604,12 @@ export function Prompt(props: PromptProps) {
+ 
+   onCleanup(() => {
+     if (store.prompt.input) {
+-      stashed = { prompt: unwrap(store.prompt), cursor: input.cursorOffset }
++      stashed = {
++        sessionID: props.sessionID,
++        prompt: structuredClone(unwrap(store.prompt)),
++        cursor: input.cursorOffset,
++        mode: store.mode,
++      }
+     }
+     setInputTarget(undefined)
+     props.ref?.(undefined)
+@@ -657,6 +640,7 @@ export function Prompt(props: PromptProps) {
  
    function restoreExtmarksFromParts(parts: PromptInfo["parts"]) {
      input.extmarks.clear()
@@ -1338,7 +1449,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
      setStore("extmarkToPartIndex", new Map())
  
      parts.forEach((part, partIndex) => {
-@@ -701,36 +708,14 @@ export function Prompt(props: PromptProps) {
+@@ -701,36 +685,14 @@ export function Prompt(props: PromptProps) {
  
    function syncExtmarksWithPromptParts() {
      const allExtmarks = input.extmarks.getAllForTypeId(promptPartTypeId)
@@ -1382,7 +1493,16 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
    }
  
    const stashCommands = createMemo(() =>
-@@ -877,13 +862,16 @@ export function Prompt(props: PromptProps) {
+@@ -843,7 +805,7 @@ export function Prompt(props: PromptProps) {
+   useBindings(() => {
+     return {
+       target: inputTarget,
+-      enabled: inputTarget() !== undefined && store.mode === "shell",
++      enabled: inputTarget() !== undefined && store.mode === "shell" && status().type === "idle",
+       bindings: [{ key: "escape", desc: "Exit shell mode", group: "Prompt", cmd: () => setStore("mode", "normal") }],
+     }
+   })
+@@ -877,13 +839,16 @@ export function Prompt(props: PromptProps) {
                return false
              }
  
@@ -1405,7 +1525,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
            },
          },
        ],
-@@ -913,13 +901,16 @@ export function Prompt(props: PromptProps) {
+@@ -913,13 +878,16 @@ export function Prompt(props: PromptProps) {
                return false
              }
  
@@ -1428,7 +1548,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
            },
          },
        ],
-@@ -958,6 +949,90 @@ export function Prompt(props: PromptProps) {
+@@ -958,6 +926,90 @@ export function Prompt(props: PromptProps) {
      if (workspace.creating() || move.creating()) return false
      if (auto()?.visible) return false
      if (!store.prompt.input) return false
@@ -1519,25 +1639,11 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
      const agent = local.agent.current()
      if (!agent) return false
      const trimmed = store.prompt.input.trim()
-@@ -965,8 +1040,12 @@ export function Prompt(props: PromptProps) {
+@@ -965,8 +1017,38 @@ export function Prompt(props: PromptProps) {
        void exit()
        return true
      }
 -    const selectedModel = local.model.current()
-+    const selectedModel = props.sessionID ? await local.model.refreshSession() : local.model.current()
-     if (!selectedModel) {
-+      if (props.sessionID) {
-+        toast.show({ message: "Loading the session model; try sending again", variant: "info" })
-+        return false
-+      }
-       void promptModelWarning()
-       return false
-     }
-@@ -987,76 +1066,128 @@ export function Prompt(props: PromptProps) {
-     }
- 
-     const variant = local.model.variant.current()
--    let sessionID = props.sessionID
 +    const homeCreation = props.sessionID ? undefined : homeDestination?.capture()
 +    const capturedPromptInput = store.prompt.input
 +    const capturedPromptParts = structuredClone(unwrap(store.prompt.parts))
@@ -1547,14 +1653,46 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
 +      capturedEditorSelection && editor.labelState() === "pending"
 +        ? [{ type: "text" as const, text: formatEditorContext(capturedEditorSelection) }]
 +        : []
++    const capturedCursor = input.cursorOffset
++    const capturedRoute = route.data.type
++    const capturedSession = props.sessionID
++    const capturedLocation = location()
++    const capturedWorkspace = workspace.selection()
++    const capturedFingerprint = JSON.stringify({ input: capturedPromptInput, parts: capturedPromptParts, mode: capturedMode })
++    const destinationCurrent = () =>
++      route.data.type === capturedRoute &&
++      (route.data.type !== "session" || route.data.sessionID === capturedSession) &&
++      props.sessionID === capturedSession &&
++      location()?.directory === capturedLocation?.directory && location()?.workspaceID === capturedLocation?.workspaceID &&
++      (!homeCreation || (homeDestination?.isCurrent(homeCreation.token) && homeDestination.destination() === homeCreation.destination))
++    const draftCurrent = () =>
++      destinationCurrent() && !input.isDestroyed && input.plainText === capturedPromptInput &&
++      input.cursorOffset === capturedCursor &&
++      JSON.stringify({ input: store.prompt.input, parts: unwrap(store.prompt.parts), mode: store.mode }) === capturedFingerprint
++    const selectedModel = capturedSession ? await local.model.refreshSession() : local.model.current()
++    if (!destinationCurrent()) return false
+     if (!selectedModel) {
++      if (props.sessionID) {
++        toast.show({ message: "Loading the session model; try sending again", variant: "info" })
++        return false
++      }
+       void promptModelWarning()
+       return false
+     }
+@@ -987,162 +1069,257 @@ export function Prompt(props: PromptProps) {
+     }
+ 
+     const variant = local.model.variant.current()
+-    let sessionID = props.sessionID
 +    const capturedDestination = homeCreation?.destination
-+    const confirmedSessionID = props.sessionID ?? homeDestination?.sessionID()
++    const confirmedSessionID = capturedSession ?? homeDestination?.sessionID()
 +    let sessionID = confirmedSessionID ?? homeCreation?.sessionID
      let finishMoveProgress = false
 -    if (sessionID == null) {
+-      const selectedWorkspace = workspace.selection()
+-      const workspaceID = selectedWorkspace?.type === "existing" ? selectedWorkspace.workspaceID : undefined
 +    if (confirmedSessionID == null) {
-       const selectedWorkspace = workspace.selection()
-       const workspaceID = selectedWorkspace?.type === "existing" ? selectedWorkspace.workspaceID : undefined
++      const workspaceID = capturedWorkspace?.type === "existing" ? capturedWorkspace.workspaceID : undefined
  
 -      const directory = await move.getDirectory(store.prompt.input)
 +      const directory = await move.getDirectory(capturedPromptInput)
@@ -1600,6 +1738,10 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
 +        return false
 +      }
 +
++      if (!destinationCurrent()) {
++        move.finishSubmit()
++        return false
++      }
 +      if (homeCreation && homeDestination?.isCurrent(homeCreation.token)) homeDestination.mark("creating")
 +      let response: Response
 +      try {
@@ -1637,16 +1779,28 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
        }
 -
 -      sessionID = res.data.id
-+      const created = (await response.json()) as { data: { id: string } }
-+      sessionID = created.data.id
++      try {
++        const created = (await response.json()) as { data?: { id?: string } }
++        if (!created.data?.id || (homeCreation && created.data.id !== homeCreation.sessionID))
++          throw new Error("Invalid session confirmation")
++        sessionID = created.data.id
++      } catch (error) {
++        if (finishMoveProgress) move.finishSubmit()
++        if (homeCreation && homeDestination?.isCurrent(homeCreation.token)) homeDestination.mark("uncertain")
++        toast.show({ message: `Unable to confirm session creation: ${errorMessage(error)}`, variant: "error" })
++        return false
++      }
 +      if (homeCreation && homeDestination?.isCurrent(homeCreation.token)) {
 +        homeDestination.setSessionID(sessionID)
 +        homeDestination.mark("created")
 +      }
 +    }
-+    if (!sessionID) return false
++    if (!sessionID || !destinationCurrent()) {
++      move.finishSubmit()
++      return false
++    }
 +    const activeSessionID = sessionID
-+    if (!props.sessionID) {
++    if (!capturedSession) {
 +      const destination = capturedDestination
 +      if (destination?.type === "directory" && destination.projectKey) {
 +        try {
@@ -1670,7 +1824,6 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
 -      }),
 -    )
 +    let admittedDraft: PromptInfo | undefined
-+    let admissionFingerprint: string | undefined
 +    const pastedTextRanges = trackedPastedTextRanges(capturedPromptParts, capturedPromptInput)
 +    const inputText = expandTrackedPastedText(capturedPromptInput, pastedTextRanges)
  
@@ -1706,37 +1859,40 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
 +        : false
  
 -    if (store.mode === "shell") {
-+    if (currentMode === "shell") {
-       move.startSubmit()
-       void sdk.client.session.shell({
-         sessionID,
-@@ -1068,17 +1199,15 @@ export function Prompt(props: PromptProps) {
-         command: inputText,
-       })
-       setStore("mode", "normal")
+-      move.startSubmit()
+-      void sdk.client.session.shell({
+-        sessionID,
+-        agent: agent.name,
+-        model: {
+-          providerID: selectedModel.providerID,
+-          modelID: selectedModel.modelID,
+-        },
+-        command: inputText,
+-      })
+-      setStore("mode", "normal")
 -    } else if (
 -      inputText.startsWith("/") &&
 -      sync.data.command.some((x) => x.name === inputText.split("\n")[0].split(" ")[0].slice(1))
 -    ) {
-+    } else if (serverCommand) {
-       move.startSubmit()
-       // Parse command from first line, preserve multi-line content in arguments
-       const firstLineEnd = inputText.indexOf("\n")
-       const firstLine = firstLineEnd === -1 ? inputText : inputText.slice(0, firstLineEnd)
+-      move.startSubmit()
+-      // Parse command from first line, preserve multi-line content in arguments
+-      const firstLineEnd = inputText.indexOf("\n")
+-      const firstLine = firstLineEnd === -1 ? inputText : inputText.slice(0, firstLineEnd)
 -      const [command, ...firstLineArgs] = firstLine.split(" ")
 -      const restOfInput = firstLineEnd === -1 ? "" : inputText.slice(firstLineEnd + 1)
 -      const args = firstLineArgs.join(" ") + (restOfInput ? "\n" + restOfInput : "")
-+      const [command, args] = parseSlashCommandInput(
-+        firstLine,
-+        firstLineEnd === -1 ? "" : inputText.slice(firstLineEnd + 1),
-+      )
- 
-       void sdk.client.session.command({
-         sessionID,
-@@ -1091,57 +1220,82 @@ export function Prompt(props: PromptProps) {
-       })
-     } else {
-       move.startSubmit()
+-
+-      void sdk.client.session.command({
+-        sessionID,
+-        command: command.slice(1),
+-        arguments: args,
+-        agent: agent.name,
+-        model: `${selectedModel.providerID}/${selectedModel.modelID}`,
+-        variant,
+-        parts: nonTextParts.filter((x) => x.type === "file"),
+-      })
+-    } else {
+-      move.startSubmit()
 -      sdk.client.session
 -        .prompt(
 -          {
@@ -1755,10 +1911,60 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
 -            ],
 -          },
 -          { throwOnError: true },
--        )
++    if (!destinationCurrent()) {
++      move.finishSubmit()
++      return false
++    }
++    move.startSubmit()
++    if (currentMode === "shell" || serverCommand) {
++      const model = { providerID: selectedModel.providerID, modelID: selectedModel.modelID }
++      const label = currentMode === "shell" ? "Shell command" : "Server command"
++      try {
++        const source = capturedLocation ?? (await sdk.client.v2.session.get({ sessionID }, { throwOnError: true })).data?.data.location
++        if (!source?.directory) throw new Error("Unable to confirm the command's location")
++        if (!destinationCurrent()) {
++          move.finishSubmit()
++          return false
++        }
++        const target = { sessionID, directory: source.directory, workspace: source.workspaceID }
++        const firstLineEnd = inputText.indexOf("\n")
++        const [command, commandArguments] = parseSlashCommandInput(
++          firstLineEnd === -1 ? inputText : inputText.slice(0, firstLineEnd),
++          firstLineEnd === -1 ? "" : inputText.slice(firstLineEnd + 1),
+         )
 -        .catch((error) => {
++        const response = currentMode === "shell"
++          ? await sdk.client.session.shell({ ...target, agent: agent.name, model, command: inputText })
++          : await sdk.client.session.command({
++              ...target,
++              command: command.slice(1),
++              arguments: commandArguments,
++              agent: agent.name,
++              model: `${model.providerID}/${model.modelID}`,
++              variant,
++              parts: nonTextParts.filter((part) => part.type === "file"),
++            })
++        const status = response.response.status
++        if (!response.response.ok || !response.data) {
++          if (status >= 400 && status < 500 && status !== 408) {
++            toast.show({ message: `${label} rejected (HTTP ${status}). Draft kept.`, variant: "error" })
++            move.finishSubmit()
++            return false
++          }
++          throw new Error(`HTTP ${status}`)
++        }
++      } catch (error) {
++        toast.show({
++          message: `${label} outcome uncertain (${errorMessage(error)}). Check the session before retrying. Draft kept.`,
++          variant: "error",
++        })
++        move.finishSubmit()
++        return false
++      }
++      if (homeCreation && homeDestination?.isCurrent(homeCreation.token)) homeDestination.mark("delivered")
++    } else {
 +      const payload = preparePromptPayload(capturedPromptInput, capturedPromptParts, editorParts[0]?.text)
-+      const fingerprint = JSON.stringify({ input: capturedPromptInput, parts: capturedPromptParts, mode: capturedMode })
++      const fingerprint = capturedFingerprint
 +      let admission = promptAdmission.begin({
 +        sessionID,
 +        messageID: homeCreation?.messageID ?? createPromptMessageID(),
@@ -1783,27 +1989,9 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
 +            message: `${errorMessage(error)}. Retry this same prompt to reconcile it.`,
              variant: "error",
            })
-+          move.finishSubmit()
-+          return false
-+        }
-+        promptAdmission.accept(admission.attempt)
-+        if (admission.matches) {
-+          admittedDraft = admission.attempt.draft
-+          admissionFingerprint = admission.attempt.fingerprint
-+          break
-+        }
-+        history.append(admission.attempt.draft)
-+        admission = promptAdmission.begin({
-+          sessionID,
-+          messageID: createPromptMessageID(),
-+          payload,
-+          fingerprint,
-+          draft: { input: capturedPromptInput, parts: capturedPromptParts, mode: capturedMode },
-         })
-+      }
-+      if (homeCreation && homeDestination?.isCurrent(homeCreation.token)) homeDestination.mark("delivered")
-       if (editorParts.length > 0) editor.markSelectionSent()
-     }
+-        })
+-      if (editorParts.length > 0) editor.markSelectionSent()
+-    }
 -    history.append({
 -      ...store.prompt,
 -      mode: currentMode,
@@ -1814,42 +2002,70 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
 -      parts: [],
 -    })
 -    setStore("extmarkToPartIndex", new Map())
-+    history.append(admittedDraft ?? { input: capturedPromptInput, parts: capturedPromptParts, mode: currentMode })
-+    historyNavigation.reset()
-+    const draftUnchanged =
-+      !admissionFingerprint ||
-+      admissionFingerprint === JSON.stringify({ input: store.prompt.input, parts: unwrap(store.prompt.parts), mode: store.mode })
-+    if (draftUnchanged) {
-+      removedParts.clear()
-+      input.extmarks.clear()
-+      setStore("prompt", {
-+        input: "",
-+        parts: [],
-+      })
-+      setStore("extmarkToPartIndex", new Map())
-+    }
-     props.onSubmit?.()
- 
-     // temporary hack to make sure the message is sent
-     if (!props.sessionID) {
-       if (editorParts.length > 0) editor.preserveSelectionFromNewSession()
-+      const navigationToken = homeCreation?.token
-       setTimeout(() => {
-+        if (navigationToken && !homeDestination?.isCurrent(navigationToken)) return
-+        if (navigationToken && homeDestination?.isCurrent(navigationToken)) homeDestination.forgetSession()
-         route.navigate({
-           type: "session",
--          sessionID,
-+          sessionID: sessionID!,
+-    props.onSubmit?.()
+-
+-    // temporary hack to make sure the message is sent
+-    if (!props.sessionID) {
+-      if (editorParts.length > 0) editor.preserveSelectionFromNewSession()
+-      setTimeout(() => {
+-        route.navigate({
+-          type: "session",
++          move.finishSubmit()
++          return false
++        }
++        promptAdmission.accept(admission.attempt)
++        if (admission.matches) {
++          admittedDraft = admission.attempt.draft
++          break
++        }
++        history.append(admission.attempt.draft)
++        admission = promptAdmission.begin({
+           sessionID,
++          messageID: createPromptMessageID(),
++          payload,
++          fingerprint,
++          draft: { input: capturedPromptInput, parts: capturedPromptParts, mode: capturedMode },
          })
-       }, 50)
+-      }, 50)
++      }
++      if (homeCreation && homeDestination?.isCurrent(homeCreation.token)) {
++        homeDestination.mark("delivered")
++        homeDestination.advanceMessage()
++      }
++      if (destinationCurrent() && editorParts.length > 0) editor.markSelectionSent()
      }
 -    input.clear()
-+    if (draftUnchanged) input.clear()
-     if (finishMoveProgress) move.finishSubmit()
+-    if (finishMoveProgress) move.finishSubmit()
++    history.append(admittedDraft ?? { input: capturedPromptInput, parts: capturedPromptParts, mode: currentMode })
++    const draftUnchanged = draftCurrent()
++    if (draftUnchanged) {
++      historyNavigation.reset()
++      removedParts.clear()
++      input.extmarks.clear()
++      setStore("prompt", { input: "", parts: [] })
++      setStore("extmarkToPartIndex", new Map())
++      setStore("mode", "normal")
++      input.clear()
++    }
++    if (capturedSession && route.data.type === "session" && route.data.sessionID !== capturedSession) {
++      const saved = drafts.get(capturedSession)
++      if (saved?.cursor === capturedCursor &&
++        JSON.stringify({ input: saved.prompt.input, parts: saved.prompt.parts, mode: saved.mode }) === capturedFingerprint)
++        drafts.clear(capturedSession)
++    }
++    if (destinationCurrent()) props.onSubmit?.()
++    if (!capturedSession && draftUnchanged && destinationCurrent()) {
++      if (editorParts.length > 0) editor.preserveSelectionFromNewSession()
++      const navigated = route.navigate({ type: "session", sessionID })
++      if (navigated && homeCreation) homeDestination?.forgetSession()
++      move.finishSubmit(navigated)
++      return true
++    }
++    move.finishSubmit()
      return true
    }
-@@ -1164,17 +1318,7 @@ export function Prompt(props: PromptProps) {
+ 
+@@ -1164,17 +1341,7 @@ export function Prompt(props: PromptProps) {
      setStore(
        produce((draft) => {
          const partIndex = draft.prompt.parts.length
@@ -1868,7 +2084,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
          draft.extmarkToPartIndex.set(extmarkId, partIndex)
        }),
      )
-@@ -1216,7 +1360,6 @@ export function Prompt(props: PromptProps) {
+@@ -1216,7 +1383,6 @@ export function Prompt(props: PromptProps) {
  
      setTimeout(() => {
        if (!input || input.isDestroyed) return
@@ -1876,7 +2092,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
        renderer.requestRender()
      }, 0)
    }
-@@ -1270,6 +1413,8 @@ export function Prompt(props: PromptProps) {
+@@ -1270,6 +1436,8 @@ export function Prompt(props: PromptProps) {
    }
  
    function clearPrompt() {
@@ -1885,7 +2101,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
      if (store.prompt.input.trim().length >= DRAFT_RETENTION_MIN_CHARS || store.prompt.parts.length > 0) {
        history.append({
          ...store.prompt,
-@@ -1421,7 +1566,11 @@ export function Prompt(props: PromptProps) {
+@@ -1421,7 +1589,11 @@ export function Prompt(props: PromptProps) {
                ref={(r: TextareaRenderable) => {
                  input = r
                  Object.assign(r, {
@@ -1898,7 +2114,30 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
                  })
                  setInputTarget(r)
                  if (promptPartTypeId === 0) {
-@@ -1714,3 +1863,11 @@ export function Prompt(props: PromptProps) {
+@@ -1512,7 +1684,7 @@ export function Prompt(props: PromptProps) {
+         </box>
+         <box width="100%" flexDirection="row" justifyContent="space-between">
+           <Switch>
+-            <Match when={status().type !== "idle"}>
++            <Match when={status().type !== "idle" || props.interruptArmed}>
+               <box
+                 flexDirection="row"
+                 gap={1}
+@@ -1584,10 +1756,10 @@ export function Prompt(props: PromptProps) {
+                     })()}
+                   </box>
+                 </box>
+-                <text fg={store.interrupt > 0 ? theme.primary : theme.text}>
++                <text fg={props.interruptArmed ? theme.primary : theme.text}>
+                   esc{" "}
+-                  <span style={{ fg: store.interrupt > 0 ? theme.primary : theme.textMuted }}>
+-                    {store.interrupt > 0 ? "again to interrupt" : "interrupt"}
++                  <span style={{ fg: props.interruptArmed ? theme.primary : theme.textMuted }}>
++                    {props.interruptArmed ? "again to interrupt" : "interrupt"}
+                   </span>
+                 </text>
+               </box>
+@@ -1714,3 +1886,11 @@ export function Prompt(props: PromptProps) {
      </>
    )
  }
@@ -1910,6 +2149,21 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..527d3891e17fbb656a71646af2fd60ed
 +  if (status >= 500) return `registry-unavailable: ${status} ${statusText}`
 +  return `${status} ${statusText}`
 +}
+diff --git c/packages/tui/src/component/prompt/move.tsx i/packages/tui/src/component/prompt/move.tsx
+index f3f5a94bf243a55d81f505302c8bada4fc268b28..cad5f6c639cde27a8fccd37a91dc0810efea5870 100644
+--- c/packages/tui/src/component/prompt/move.tsx
++++ i/packages/tui/src/component/prompt/move.tsx
+@@ -176,8 +176,8 @@ export function usePromptMove(input: { projectID: () => string | undefined; sess
+     if (progress()) setProgress("Submitting prompt")
+   }
+ 
+-  function finishSubmit() {
+-    homeDestination?.clear()
++  function finishSubmit(clearDestination = false) {
++    if (clearDestination) homeDestination?.clear()
+     setProgress(undefined)
+     setCreating(false)
+   }
 diff --git c/packages/tui/src/config/index.tsx i/packages/tui/src/config/index.tsx
 index bde0bfb0718ad3752d4ae199b1028eb2047a254e..112e67de621354e0a17f2d8eeb52bef0a2c0b9b2 100644
 --- c/packages/tui/src/config/index.tsx
@@ -2805,18 +3059,19 @@ index 93180c6e21da227c1a5b8bd326a11999ed9df140..bd9ed172b37888c576847a07efa98c48
        event: emitter,
        fetch: props.fetch ?? fetch,
 diff --git c/packages/tui/src/context/sync.tsx i/packages/tui/src/context/sync.tsx
-index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5c9f1fab5 100644
+index 71e050d11e68cc87df3dda585a2f0503ef02b189..a3c59370e1f7c81f12ce504dfae9728c475248bf 100644
 --- c/packages/tui/src/context/sync.tsx
 +++ i/packages/tui/src/context/sync.tsx
-@@ -4,6 +4,7 @@ import type {
+@@ -4,6 +4,8 @@ import type {
    Provider,
    Session,
    Part,
++  ToolPart,
 +  AssistantMessage,
    Config,
    Todo,
    Command,
-@@ -19,6 +20,7 @@ import type {
+@@ -19,6 +21,7 @@ import type {
    VcsInfo,
    SnapshotFileDiff,
    ConsoleState,
@@ -2824,7 +3079,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
  } from "@opencode-ai/sdk/v2"
  import { createStore, produce, reconcile } from "solid-js/store"
  import { useProject } from "./project"
-@@ -28,16 +30,68 @@ import { useTuiStartup } from "./runtime"
+@@ -28,16 +31,68 @@ import { useTuiStartup } from "./runtime"
  import { createSimpleContext } from "./helper"
  import { useExit } from "./exit"
  import { useArgs } from "./args"
@@ -2894,7 +3149,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
  function search<T>(items: T[], target: string, key: (item: T) => string) {
    let left = 0
    let right = items.length - 1
-@@ -55,8 +109,220 @@ function compareMessage(a: Message, b: Message) {
+@@ -55,8 +110,226 @@ function compareMessage(a: Message, b: Message) {
    return a.time.created - b.time.created || a.id.localeCompare(b.id)
  }
  
@@ -3044,27 +3299,33 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
 +  return typeof state.result === "string" ? state.result : ""
 +}
 +
-+function legacyToolPart(sessionID: string, messageID: string, item: Record<string, unknown>, created: number): Part | undefined {
++function legacyToolPart(sessionID: string, messageID: string, item: Record<string, unknown>, created: number): ToolPart | undefined {
 +  if (typeof item.id !== "string" || typeof item.name !== "string") return
 +  const state = record(item.state)
 +  const status = state.status
 +  const time = record(item.time)
 +  const start = epoch(time.ran, epoch(time.created, created)) ?? created
 +  const end = epoch(time.completed, start) ?? start
-+  const input = record(state.input)
++  const input = { ...record(state.input) }
 +  // The session renderer prints read/write/edit from filePath.
 +  if (typeof input.path === "string" && typeof input.filePath !== "string") input.filePath = input.path
 +  // A call that started an operation outliving it reports the handle of that
 +  // operation, so the history can tell the state of the call from the state
 +  // of the work it started.
-+  const operation = operationFromStructured(item.name, toolDisplayMetadata(state))
-+  const metadata = operation ? { operation } : {}
++  const structured = toolDisplayMetadata(state)
++  const operation = operationFromStructured(item.name, structured)
++  const output = toolOutput(state)
++  const metadata = {
++    ...structured,
++    ...(output && typeof structured.output !== "string" ? { output } : {}),
++    ...(operation ? { operation } : {}),
++  }
 +  const base = { id: item.id, sessionID, messageID, type: "tool" as const, callID: item.id, tool: item.name }
 +  if (status === "pending") {
 +    return { ...base, state: { status: "pending", input, raw: typeof state.input === "string" ? state.input : "" } }
 +  }
 +  if (status === "running") {
-+    return { ...base, state: { status: "running", input, time: { start } } }
++    return { ...base, state: { status: "running", input, metadata, time: { start } } }
 +  }
 +  if (status === "completed") {
 +    return {
@@ -3072,7 +3333,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
 +      state: {
 +        status: "completed",
 +        input,
-+        output: toolOutput(state),
++        output,
 +        title: item.name,
 +        metadata,
 +        time: { start, end },
@@ -3115,7 +3376,23 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
  export const {
    context: SyncContext,
    use: useSync,
-@@ -148,8 +414,41 @@ export const {
+@@ -87,6 +360,7 @@ export const {
+       }
+       config: Config
+       session: Session[]
++      execution_revision: Record<string, number>
+       session_status: {
+         [sessionID: string]: SessionStatus
+       }
+@@ -132,6 +406,7 @@ export const {
+       provider_default: {},
+       session: [],
+       session_status: {},
++      execution_revision: {},
+       session_diff: {},
+       todo: {},
+       message: {},
+@@ -148,8 +423,41 @@ export const {
      const sdk = useSDK()
  
      const fullSyncedSessions = new Set<string>()
@@ -3157,7 +3434,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
      const touchMessage = (sessionID: string, messageID: string) => {
        hydratingSessions.get(sessionID)?.messages.add(messageID)
      }
-@@ -157,7 +456,74 @@ export const {
+@@ -157,7 +465,78 @@ export const {
        hydratingSessions.get(sessionID)?.parts.add(partID)
      }
  
@@ -3215,6 +3492,10 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
 +      }
 +      const result = search(parts, part.id, (item) => item.id)
 +      if (result.found) {
++        const previous = parts[result.index]
++        if (previous.type === "tool" && part.type === "tool" &&
++          (previous.state.status === "completed" || previous.state.status === "error") &&
++          (part.state.status === "pending" || part.state.status === "running")) return
 +        setStore("part", part.messageID, result.index, reconcile(part))
 +        return
 +      }
@@ -3233,7 +3514,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
        if (!kv.get("session_directory_filter_enabled", true)) return { scope: "project" }
        if (!project.data.instance.path.worktree || !project.data.instance.path.directory) return { scope: "project" }
        return {
-@@ -167,22 +533,207 @@ export const {
+@@ -167,22 +546,208 @@ export const {
        }
      }
  
@@ -3423,6 +3704,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
 +          delete draft.todo[sessionID]
 +          delete draft.session_diff[sessionID]
 +          delete draft.session_status[sessionID]
++          delete draft.execution_revision[sessionID]
 +        }),
 +      )
 +    }
@@ -3443,7 +3725,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
            setStore(
              "permission",
              event.properties.sessionID,
-@@ -193,37 +744,32 @@ export const {
+@@ -193,37 +758,32 @@ export const {
            break
          }
  
@@ -3503,7 +3785,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
          case "question.replied":
          case "question.rejected": {
            const requests = store.question[event.properties.sessionID]
-@@ -267,10 +813,13 @@ export const {
+@@ -267,10 +827,13 @@ export const {
            break
  
          case "session.diff":
@@ -3517,7 +3799,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
            const result = search(store.session, event.properties.info.id, (s) => s.id)
            if (result.found) {
              setStore(
-@@ -283,6 +832,7 @@ export const {
+@@ -283,6 +846,7 @@ export const {
            break
          }
          case "session.updated": {
@@ -3525,7 +3807,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
            const result = search(store.session, event.properties.info.id, (s) => s.id)
            if (result.found) {
              setStore("session", result.index, reconcile(event.properties.info))
-@@ -298,6 +848,7 @@ export const {
+@@ -298,6 +862,7 @@ export const {
          }
  
          case "session.next.moved": {
@@ -3533,7 +3815,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
            const result = search(store.session, event.properties.sessionID, (s) => s.id)
            if (!result.found) break
            setStore(
-@@ -313,49 +864,234 @@ export const {
+@@ -313,49 +878,302 @@ export const {
            break
          }
  
@@ -3758,8 +4040,77 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
 +          break
 +        }
 +
++        case "session.next.revert.staged":
++        case "session.next.revert.cleared": {
++          const props = event.properties
++          markSessionChanged(props.sessionID)
++          const result = search(store.session, props.sessionID, (session) => session.id)
++          if (result.found) {
++            const revert = "revert" in props ? props.revert : undefined
++            setStore("session", result.index, "revert", revert)
++          }
++          break
++        }
++
++        case "session.next.tool.input.started":
++        case "session.next.tool.input.ended":
++        case "session.next.tool.called":
++        case "session.next.tool.progress":
++        case "session.next.tool.success":
++        case "session.next.tool.failed": {
++          const props = event.properties
++          const previous = store.part[props.assistantMessageID]?.find((part) => part.id === props.callID)
++          if (previous && previous.type !== "tool") break
++          if (previous?.state.status === "completed" || previous?.state.status === "error") break
++          const time = millis(props.timestamp)
++          const start = previous?.state.status === "running" ? previous.state.time.start : time
++          const base = { id: props.callID, time: { created: start, ran: start, completed: time } }
++          const part = (() => {
++            switch (event.type) {
++              case "session.next.tool.input.started":
++                if (previous) return
++                return legacyToolPart(props.sessionID, props.assistantMessageID, {
++                  ...base, name: event.properties.name, state: { status: "pending", input: "" },
++                }, start)
++              case "session.next.tool.input.ended":
++                if (previous?.state.status !== "pending") return
++                return legacyToolPart(props.sessionID, props.assistantMessageID, {
++                  ...base, name: previous.tool, state: { status: "pending", input: event.properties.text },
++                }, start)
++              case "session.next.tool.called":
++                if (previous?.state.status === "running") return
++                return legacyToolPart(props.sessionID, props.assistantMessageID, {
++                  ...base, name: event.properties.tool, state: { status: "running", input: event.properties.input },
++                }, start)
++              case "session.next.tool.progress":
++              case "session.next.tool.success":
++              case "session.next.tool.failed": {
++                if (!previous || (event.type === "session.next.tool.progress" && previous.state.status !== "running")) return
++                const progress = event.properties
++                const status = event.type === "session.next.tool.progress" ? "running"
++                  : event.type === "session.next.tool.success" ? "completed" : "error"
++                return legacyToolPart(props.sessionID, props.assistantMessageID, {
++                  ...base, name: previous.tool, state: {
++                    status, input: previous.state.input, content: progress.content,
++                    structured: progress.structured ?? (previous.state.status === "running" ? previous.state.metadata : undefined),
++                    ...("error" in progress ? { error: progress.error } : {}),
++                    ...("result" in progress ? { result: progress.result } : {}),
++                  },
++                }, start)
++              }
++            }
++          })()
++          if (part) upsertPart(part)
++          break
++        }
++
          case "session.status": {
-           setStore("session_status", event.properties.sessionID, event.properties.status)
+-          setStore("session_status", event.properties.sessionID, event.properties.status)
++          const { sessionID, status } = event.properties
++          if (store.session_status[sessionID]?.type !== status.type) {
++            setStore("execution_revision", sessionID, (revision) => (revision ?? 0) + 1)
++          }
++          setStore("session_status", sessionID, status)
            break
          }
  
@@ -3805,7 +4156,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
            break
          }
          case "message.removed": {
-@@ -374,24 +1110,7 @@ export const {
+@@ -374,24 +1192,7 @@ export const {
            break
          }
          case "message.part.updated": {
@@ -3831,7 +4182,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
            break
          }
  
-@@ -431,14 +1150,18 @@ export const {
+@@ -431,14 +1232,18 @@ export const {
          }
  
          case "lsp.updated": {
@@ -3853,7 +4204,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
            }
            break
          }
-@@ -450,105 +1173,62 @@ export const {
+@@ -450,105 +1255,62 @@ export const {
  
      async function bootstrap(input: { fatal?: boolean } = {}) {
        const fatal = input.fatal ?? true
@@ -4003,7 +4354,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
      }
  
      onMount(() => {
-@@ -558,6 +1238,84 @@ export const {
+@@ -558,6 +1320,100 @@ export const {
      const result = {
        data: store,
        set: setStore,
@@ -4063,8 +4414,24 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
 +        sessionStatus(force = false) {
 +          return loadWorkspaceData(
 +            "session-status",
-+            (workspace) => sdk.client.session.status({ workspace }).then((response) => response.data ?? {}),
-+            (value) => setStore("session_status", reconcile(value)),
++            async (workspace) => {
++              const revision = { ...store.execution_revision }
++              const [legacy, v2] = await Promise.all([
++                sdk.client.session.status({ workspace }, { throwOnError: true }),
++                sdk.client.v2.session.active({ throwOnError: true }).catch(() => undefined),
++              ])
++              const statuses: Record<string, SessionStatus> = { ...legacy.data }
++              for (const sessionID of Object.keys(v2?.data?.data ?? {})) {
++                statuses[sessionID] ??= { type: "busy" }
++              }
++              return { revision, statuses, complete: !!v2?.data?.data }
++            },
++            ({ revision, statuses, complete }) => {
++              for (const sessionID of new Set([...Object.keys(store.session_status), ...Object.keys(statuses)])) {
++                if (revision[sessionID] !== store.execution_revision[sessionID]) continue
++                if (complete || statuses[sessionID]) setStore("session_status", sessionID, statuses[sessionID])
++              }
++            },
 +            force,
 +          )
 +        },
@@ -4088,7 +4455,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
        get status() {
          return store.status
        },
-@@ -577,9 +1335,19 @@ export const {
+@@ -577,9 +1433,19 @@ export const {
          query() {
            return sessionListQuery()
          },
@@ -4110,7 +4477,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
          },
          status(sessionID: string) {
            const session = result.session.get(sessionID)
-@@ -597,21 +1365,50 @@ export const {
+@@ -597,21 +1463,50 @@ export const {
            if (syncing) return syncing
            const tracker = { messages: new Set<string>(), parts: new Set<string>() }
            hydratingSessions.set(sessionID, tracker)
@@ -4168,7 +4535,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
                    if (!tracker.messages.has(message.info.id)) return [message.info]
                    const current = currentMessages.find((item) => item.id === message.info.id)
                    return current ? [current] : []
-@@ -622,10 +1419,10 @@ export const {
+@@ -622,10 +1517,10 @@ export const {
                    ),
                  )
                  infos.sort(compareMessage)
@@ -4182,7 +4549,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
                    if (!visibleIDs.has(message.info.id)) {
                      delete draft.part[message.info.id]
                      continue
-@@ -654,9 +1451,13 @@ export const {
+@@ -654,9 +1549,13 @@ export const {
                  }
                  for (const message of removed) delete draft.part[message.id]
                  draft.message[sessionID] = visible
@@ -4197,7 +4564,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..9d9632e106a6a011b4f8bd87280aafb5
              fullSyncedSessions.add(sessionID)
            })().finally(() => {
              syncingSessions.delete(sessionID)
-@@ -665,9 +1466,85 @@ export const {
+@@ -665,9 +1564,85 @@ export const {
            syncingSessions.set(sessionID, task)
            return task
          },
@@ -5263,17 +5630,20 @@ index d4145e2d87be4d36a645e18226824b7bbcf321a6..b8540dcc4a1144093b3057e600665d23
    )
  }
 diff --git c/packages/tui/src/routes/home/session-destination.tsx i/packages/tui/src/routes/home/session-destination.tsx
-index 352010840ba0a5c6a4053c83ca67bd480e9819b8..666e99489fccc248e356d0f0688e0f753617c97e 100644
+index 352010840ba0a5c6a4053c83ca67bd480e9819b8..c03e4398fe6600da5a673fa5b4323ff58b728a0a 100644
 --- c/packages/tui/src/routes/home/session-destination.tsx
 +++ i/packages/tui/src/routes/home/session-destination.tsx
-@@ -1,5 +1,6 @@
+@@ -1,20 +1,47 @@
  import {
    createContext,
 +  createEffect,
    createMemo,
    createSignal,
    useContext,
-@@ -10,11 +11,37 @@ import {
+   type Accessor,
+   type ParentProps,
+-  type Setter,
+ } from "solid-js"
  import { useSync } from "../../context/sync"
  import { useTuiPaths } from "../../context/runtime"
  
@@ -5296,13 +5666,15 @@ index 352010840ba0a5c6a4053c83ca67bd480e9819b8..666e99489fccc248e356d0f0688e0f75
  
  type Context = {
    destination: Accessor<HomeSessionDestination | undefined>
+-  setDestination: Setter<HomeSessionDestination | undefined>
 +  explicitDestination: Accessor<HomeSessionDestination | undefined>
-   setDestination: Setter<HomeSessionDestination | undefined>
++  setDestination: (value: HomeSessionDestination | undefined) => void
 +  workspaceID: Accessor<string | undefined>
-+  setWorkspaceID: Setter<string | undefined>
++  setWorkspaceID: (value: string | undefined) => void
 +  sessionID: Accessor<string | undefined>
-+  setSessionID: Setter<string | undefined>
++  setSessionID: (value: string | undefined) => void
 +  forgetSession: () => void
++  advanceMessage: () => void
 +  intent: Accessor<string>
 +  capture: () => { token: string; sessionID: string; messageID: string; destination: HomeSessionDestination }
 +  begin: () => void
@@ -5312,7 +5684,7 @@ index 352010840ba0a5c6a4053c83ca67bd480e9819b8..666e99489fccc248e356d0f0688e0f75
    clear: () => void
  }
  
-@@ -24,12 +51,48 @@ export function HomeSessionDestinationProvider(props: ParentProps) {
+@@ -24,12 +51,62 @@ export function HomeSessionDestinationProvider(props: ParentProps) {
    const sync = useSync()
    const paths = useTuiPaths()
    const [selected, setDestination] = createSignal<HomeSessionDestination>()
@@ -5338,6 +5710,15 @@ index 352010840ba0a5c6a4053c83ca67bd480e9819b8..666e99489fccc248e356d0f0688e0f75
 +    setSessionID(undefined)
 +    setState("ready")
 +  }
++  const chooseDestination = (value: HomeSessionDestination | undefined) => {
++    const previous = selected()
++    if (previous?.type === value?.type &&
++      (previous?.type !== "directory" || (value?.type === "directory" &&
++        previous.directory === value.directory && previous.projectKey === value.projectKey &&
++        previous.subdirectory === value.subdirectory))) return
++    begin()
++    setDestination(value)
++  }
 +  const capture = () => ({ token: intent(), sessionID: creationID(), messageID: messageID(), destination: destination() })
    return (
      <HomeSessionDestinationContext.Provider
@@ -5345,11 +5726,16 @@ index 352010840ba0a5c6a4053c83ca67bd480e9819b8..666e99489fccc248e356d0f0688e0f75
 +      value={{
 +        destination,
 +        explicitDestination: selected,
-+        setDestination,
++        setDestination: chooseDestination,
 +        workspaceID,
-+        setWorkspaceID,
++        setWorkspaceID: (value) => {
++          if (workspaceID() === value) return
++          begin()
++          setWorkspaceID(value)
++        },
 +        sessionID,
 +        setSessionID,
++        advanceMessage: () => setMessageID(createMessageID()),
 +        forgetSession: () => setSessionID(undefined),
 +        intent,
 +        capture,
@@ -5419,7 +5805,7 @@ index b7d01842060b31f4a6127b82d65ee22c3e45a6f4..8728ac602db6249ffefb4fa889b7cd70
            title: "Fork",
            value: "session.fork",
 diff --git c/packages/tui/src/routes/session/index.tsx i/packages/tui/src/routes/session/index.tsx
-index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e42ed5d96 100644
+index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..48274bbdd237e54add55753eaccceff33435fc1f 100644
 --- c/packages/tui/src/routes/session/index.tsx
 +++ i/packages/tui/src/routes/session/index.tsx
 @@ -73,6 +73,7 @@ import { setPreLayoutSiblingMargin } from "../../util/layout"
@@ -5430,7 +5816,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
  import { getScrollAcceleration } from "../../util/scroll"
  import { collapseToolOutput } from "../../util/collapse-tool-output"
  import { usePluginRuntime } from "../../plugin/runtime"
-@@ -81,6 +82,13 @@ import { getRevertDiffFiles } from "../../util/revert-diff"
+@@ -81,6 +82,14 @@ import { getRevertDiffFiles } from "../../util/revert-diff"
  import { OPENCODE_BASE_MODE, useBindings, useCommandShortcut, useOpencodeKeymap } from "../../keymap"
  import { usePathFormatter } from "../../context/path-format"
  import { LocationProvider } from "../../context/location"
@@ -5441,10 +5827,19 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
 +import { groupedItems, type GroupedItem } from "./grouping"
 +import { OperationNote } from "./operation-note"
 +import { operationStates } from "../../util/operation"
++import { sessionExecution, stopSessionExecution } from "../../util/session-execution"
  
  addDefaultParsers(parsers.parsers)
  
-@@ -126,6 +134,7 @@ const sessionBindingCommands = [
+@@ -119,6 +128,7 @@ const sessionBindingCommands = [
+   "session.fork",
+   "session.compact",
+   "session.unshare",
++  "session.interrupt",
+   "session.undo",
+   "session.redo",
+   "session.sidebar.toggle",
+@@ -126,6 +136,7 @@ const sessionBindingCommands = [
    "session.toggle.timestamps",
    "session.toggle.thinking",
    "session.toggle.actions",
@@ -5452,7 +5847,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
    "session.toggle.scrollbar",
    "session.toggle.generic_tool_output",
    "session.first",
-@@ -163,6 +172,10 @@ const context = createContext<{
+@@ -163,6 +174,10 @@ const context = createContext<{
    showDetails: () => boolean
    showGenericToolOutput: () => boolean
    diffWrapMode: () => "word" | "none"
@@ -5463,7 +5858,126 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
    providers: () => ReadonlyMap<string, Provider>
    sync: ReturnType<typeof useSync>
    tui: ReturnType<typeof useTuiConfig>
-@@ -229,10 +242,8 @@ export function Session() {
+@@ -183,7 +198,8 @@ export function Session() {
+   }
+   const pluginRuntime = usePluginRuntime()
+   const route = useRouteData("session")
+-  const { navigate } = useRoute()
++  const router = useRoute()
++  const { navigate } = router
+   const sync = useSync()
+   const event = useEvent()
+   const project = useProject()
+@@ -210,6 +226,108 @@ export function Session() {
+       .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+   })
+   const messages = createMemo(() => sync.data.message[route.sessionID] ?? [])
++  let changingRevert = false
++  const executionTarget = () => ({
++    sessionID: route.sessionID,
++    directory: location()?.directory,
++    workspace: location()?.workspaceID,
++  })
++
++  const [interruptArmed, setInterruptArmed] = createSignal(false)
++  let interruptTimer: ReturnType<typeof setTimeout> | undefined
++  let executionRevision = 0
++  let armed: { revision: number; operationID: string } | undefined
++  let interruptRequest = Promise.resolve()
++
++  function disarmInterrupt() {
++    clearTimeout(interruptTimer)
++    armed = undefined
++    setInterruptArmed(false)
++  }
++
++  createEffect(on(() => [router.data.type, route.sessionID, location()?.directory, location()?.workspaceID, sync.data.execution_revision?.[route.sessionID]], () => {
++    executionRevision++
++    disarmInterrupt()
++  }))
++  onCleanup(() => {
++    executionRevision++
++    disarmInterrupt()
++  })
++
++  const revertMessage = async (
++    target: ReturnType<typeof executionTarget>,
++    messageID: string,
++    boundaryID: string | undefined,
++    current: () => boolean,
++  ) => {
++    const signal = AbortSignal.timeout(10000)
++    const source = await sdk.client.v2.session.message({ sessionID: target.sessionID, messageID }, { signal })
++    if (!current()) return
++    if (source.data?.data) {
++      if (boundaryID) {
++        await sdk.client.v2.session.revert.stage(
++          { sessionID: target.sessionID, messageID: boundaryID, files: true },
++          { throwOnError: true, signal },
++        )
++        return
++      }
++      await sdk.client.v2.session.revert.clear({ sessionID: target.sessionID }, { throwOnError: true, signal })
++      return
++    }
++    if (source.response.status !== 404) throw new Error(`Unable to identify the message (HTTP ${source.response.status})`)
++    if (boundaryID) {
++      const response = await sdk.client.session.revert({ ...target, messageID: boundaryID }, { throwOnError: true, signal })
++      if (response.data?.revert?.messageID !== boundaryID) throw new Error("The server did not stage this message")
++      return
++    }
++    await sdk.client.session.unrevert(target, { throwOnError: true, signal })
++  }
++
++  async function changeRevert(direction: "undo" | "redo") {
++    if (changingRevert) return
++    const target = executionTarget()
++    const current = () => router.data.type === "session" && route.sessionID === target.sessionID &&
++      location()?.directory === target.directory && location()?.workspaceID === target.workspace
++    const cursor = session()?.revert?.messageID
++    const composer = prompt
++    const draft = JSON.stringify(composer?.current)
++    // Capture the visible message before stopping. Newly admitted input may
++    // still promote, and must not become the target of this undo.
++    const message = direction === "undo"
++      ? messagesBeforeRevert().findLast((item) => item.role === "user")
++      : messages().slice(messages().findIndex((item) => item.id === cursor) + 1).find((item) => item.role === "user")
++    if (direction === "undo" && !message || direction === "redo" && !cursor) return
++    changingRevert = true
++    dialog.clear()
++    try {
++      const execution = await sessionExecution(sdk, target)
++      if (!current()) return
++      if (execution) {
++        if (direction === "redo") throw new Error("The session is still executing")
++        await stopSessionExecution(sdk, target, execution, current)
++      }
++      if (!current()) return
++      if (session()?.revert?.messageID !== cursor) throw new Error("The revert boundary changed")
++      await revertMessage(target, message?.id ?? cursor!, message?.id, current)
++      if (!current()) return
++      toBottom()
++      if (prompt !== composer || JSON.stringify(composer?.current) !== draft) return
++      const parts = message ? sync.data.part[message.id] ?? [] : []
++      if (direction === "redo" && message) return
++      composer?.set(parts.reduce(
++        (result, part) => {
++          if (part.type === "text" && !part.synthetic) result.input += part.text
++          if (part.type === "file") result.parts.push(part)
++          return result
++        },
++        { input: "", parts: [] as PromptInfo["parts"] },
++      ))
++    } catch (error) {
++      toast.show({ message: `Unable to confirm ${direction}: ${errorMessage(error)}`, variant: "error" })
++    } finally {
++      changingRevert = false
++    }
++  }
+   const messagesBeforeRevert = () => {
+     const messageID = session()?.revert?.messageID
+     if (!messageID) return messages()
+@@ -229,10 +347,8 @@ export function Session() {
          )
        : [],
    )
@@ -5476,7 +5990,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
    const questions = createMemo(() => {
      if (session()?.parentID) return []
      return children().flatMap((x) => sync.data.question[x.id] ?? [])
-@@ -240,6 +251,8 @@ export function Session() {
+@@ -240,6 +356,8 @@ export function Session() {
    const visible = createMemo(() => !session()?.parentID && permissions().length === 0 && questions().length === 0)
    const disabled = createMemo(() => permissions().length > 0 || questions().length > 0)
  
@@ -5485,7 +5999,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
    const pending = createMemo(() => {
      const completed = messages().findLastIndex((message) => message.role === "assistant" && message.time.completed)
      const pending = messages().findLastIndex(
-@@ -266,6 +279,8 @@ export function Session() {
+@@ -266,6 +384,8 @@ export function Session() {
    const [diffWrapMode] = kv.signal<"word" | "none">("diff_wrap_mode", "word")
    const [_animationsEnabled, _setAnimationsEnabled] = kv.signal("animations_enabled", true)
    const [showGenericToolOutput, setShowGenericToolOutput] = kv.signal("generic_tool_output_visibility", false)
@@ -5494,7 +6008,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
  
    const wide = createMemo(() => dimensions().width > 120)
    const sidebarVisible = createMemo(() => {
-@@ -311,6 +326,7 @@ export function Session() {
+@@ -311,6 +431,7 @@ export function Session() {
        }
        editor.reconnect(result.data.directory)
        await sync.session.sync(sessionID)
@@ -5502,7 +6016,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
        if (route.sessionID === sessionID && scroll) scroll.scrollBy(100_000)
      })().catch((error) => {
        if (route.sessionID !== sessionID) return
-@@ -427,6 +443,11 @@ export function Session() {
+@@ -427,6 +548,11 @@ export function Session() {
      }, 50)
    }
  
@@ -5514,7 +6028,109 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
    const local = useLocal()
  
    function enterChild(sessionID: string) {
-@@ -730,6 +751,19 @@ export function Session() {
+@@ -607,6 +733,40 @@ export function Session() {
+         dialog.clear()
+       },
+     },
++    {
++      title: "Interrupt session",
++      value: "session.interrupt",
++      category: "Session",
++      hidden: true,
++      run: () => {
++        if (dialog.stack.length || prompt?.autocompleteVisible) return
++        const target = executionTarget()
++        const revision = executionRevision
++        const slot = sync.data.execution_revision?.[target.sessionID]
++        const current = () => revision === executionRevision && slot === sync.data.execution_revision?.[target.sessionID]
++        interruptRequest = interruptRequest.then(async () => {
++          if (!current()) return
++          const previous = armed
++          try {
++            const execution = await sessionExecution(sdk, target)
++            if (!current() || !execution) return
++            if (previous && previous === armed && previous.revision === revision && previous.operationID === execution.operationID) {
++              disarmInterrupt()
++              await stopSessionExecution(sdk, target, execution, current)
++              toast.show({ message: "Session execution stopped", variant: "success" })
++              return
++            }
++            disarmInterrupt()
++            armed = { revision, operationID: execution.operationID }
++            setInterruptArmed(true)
++            interruptTimer = setTimeout(disarmInterrupt, 5000)
++          } catch (error) {
++            disarmInterrupt()
++            toast.show({ message: `Unable to confirm interruption: ${errorMessage(error)}`, variant: "error" })
++          }
++        })
++      },
++    },
+     {
+       title: "Undo previous message",
+       value: "session.undo",
+@@ -614,34 +774,7 @@ export function Session() {
+       slash: {
+         name: "undo",
+       },
+-      run: async () => {
+-        const status = sync.data.session_status?.[route.sessionID]
+-        if (status?.type !== "idle") await sdk.client.session.abort({ sessionID: route.sessionID }).catch(() => {})
+-        const message = messagesBeforeRevert().findLast((item) => item.role === "user")
+-        if (!message) return
+-        void sdk.client.session
+-          .revert({
+-            sessionID: route.sessionID,
+-            messageID: message.id,
+-          })
+-          .then(() => {
+-            toBottom()
+-          })
+-        const parts = sync.data.part[message.id]
+-        prompt?.set(
+-          parts.reduce(
+-            (agg, part) => {
+-              if (part.type === "text") {
+-                if (!part.synthetic) agg.input += part.text
+-              }
+-              if (part.type === "file") agg.parts.push(part)
+-              return agg
+-            },
+-            { input: "", parts: [] as PromptInfo["parts"] },
+-          ),
+-        )
+-        dialog.clear()
+-      },
++      run: () => changeRevert("undo"),
+     },
+     {
+       title: "Redo",
+@@ -651,23 +784,7 @@ export function Session() {
+       slash: {
+         name: "redo",
+       },
+-      run: () => {
+-        dialog.clear()
+-        const messageID = session()?.revert?.messageID
+-        if (!messageID) return
+-        const message = messages().find((x) => x.role === "user" && x.id > messageID)
+-        if (!message) {
+-          void sdk.client.session.unrevert({
+-            sessionID: route.sessionID,
+-          })
+-          prompt?.set({ input: "", parts: [] })
+-          return
+-        }
+-        void sdk.client.session.revert({
+-          sessionID: route.sessionID,
+-          messageID: message.id,
+-        })
+-      },
++      run: () => changeRevert("redo"),
+     },
+     {
+       title: sidebarVisible() ? "Hide sidebar" : "Show sidebar",
+@@ -730,6 +847,19 @@ export function Session() {
          dialog.clear()
        },
      },
@@ -5534,7 +6150,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
      {
        title: "Toggle session scrollbar",
        value: "session.toggle.scrollbar",
-@@ -813,7 +847,8 @@ export function Session() {
+@@ -813,7 +943,8 @@ export function Session() {
        value: "session.first",
        category: "Session",
        hidden: true,
@@ -5544,7 +6160,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
          scroll.scrollTo(0)
          dialog.clear()
        },
-@@ -982,7 +1017,7 @@ export function Session() {
+@@ -982,7 +1113,7 @@ export function Session() {
  
            if (options.openWithoutSaving) {
              // Just open in editor without saving
@@ -5553,7 +6169,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
                renderer,
                value: transcript,
                cwd:
-@@ -990,6 +1025,7 @@ export function Session() {
+@@ -990,6 +1121,7 @@ export function Session() {
                  project.instance.directory() ||
                  paths.cwd,
              })
@@ -5561,7 +6177,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
            } else {
              const exportDir = paths.cwd
              const filename = options.filename.trim()
-@@ -1006,8 +1042,9 @@ export function Session() {
+@@ -1006,8 +1138,9 @@ export function Session() {
                  project.instance.directory() ||
                  paths.cwd,
              })
@@ -5573,7 +6189,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
              }
  
              toast.show({ message: `Session exported to ${filename}`, variant: "success" })
-@@ -1169,6 +1206,10 @@ export function Session() {
+@@ -1169,6 +1302,10 @@ export function Session() {
            showDetails,
            showGenericToolOutput,
            diffWrapMode,
@@ -5584,7 +6200,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
            providers,
            sync,
            tui: tuiConfig,
-@@ -1285,6 +1326,10 @@ export function Session() {
+@@ -1285,6 +1422,10 @@ export function Session() {
                        <Match when={message.role === "assistant"}>
                          <AssistantMessage
                            last={lastAssistant()?.id === message.id}
@@ -5595,7 +6211,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
                            message={message as AssistantMessage}
                            parts={sync.data.part[message.id] ?? []}
                          />
-@@ -1298,6 +1343,7 @@ export function Session() {
+@@ -1298,6 +1439,7 @@ export function Session() {
                    <PermissionPrompt
                      request={permissions()[0]}
                      directory={sync.session.get(permissions()[0].sessionID)?.directory}
@@ -5603,26 +6219,58 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
                    />
                  </Show>
                  <Show when={permissions().length === 0 && questions().length > 0}>
-@@ -1316,16 +1362,14 @@ export function Session() {
-                     session_id={route.sessionID}
-                     visible={visible()}
-                     disabled={disabled()}
+@@ -1309,27 +1451,31 @@ export function Session() {
+                 <Show when={session()?.parentID}>
+                   <SubagentFooter />
+                 </Show>
+-                <Show when={visible()}>
+-                  <pluginRuntime.Slot
+-                    name="session_prompt"
+-                    mode="replace"
+-                    session_id={route.sessionID}
+-                    visible={visible()}
+-                    disabled={disabled()}
 -                    on_submit={toBottom}
-+                    on_submit={onPromptSubmit}
-                     ref={bind}
-                   >
-                     <Prompt
+-                    ref={bind}
+-                  >
+-                    <Prompt
++                <Show when={interruptArmed() && !visible()}>
++                  <text fg={theme.primary}>Press the interrupt shortcut again to interrupt</text>
++                </Show>
++                <Show when={visible() && route.sessionID} keyed>
++                  {(sessionID) => (
++                    <pluginRuntime.Slot
++                      name="session_prompt"
++                      mode="replace"
++                      session_id={sessionID}
                        visible={visible()}
-                       ref={bind}
+-                      ref={bind}
                        disabled={disabled()}
 -                      onSubmit={() => {
 -                        toBottom()
 -                      }}
-+                      onSubmit={onPromptSubmit}
-                       sessionID={route.sessionID}
-                       right={<pluginRuntime.Slot name="session_prompt_right" session_id={route.sessionID} />}
-                     />
-@@ -1466,7 +1510,20 @@ function UserMessage(props: {
+-                      sessionID={route.sessionID}
+-                      right={<pluginRuntime.Slot name="session_prompt_right" session_id={route.sessionID} />}
+-                    />
+-                  </pluginRuntime.Slot>
++                      on_submit={onPromptSubmit}
++                      ref={bind}
++                    >
++                      <Prompt
++                        interruptArmed={interruptArmed()}
++                        visible={visible()}
++                        ref={bind}
++                        disabled={disabled()}
++                        onSubmit={onPromptSubmit}
++                        sessionID={sessionID}
++                        right={<pluginRuntime.Slot name="session_prompt_right" session_id={sessionID} />}
++                      />
++                    </pluginRuntime.Slot>
++                  )}
+                 </Show>
+               </box>
+             </Show>
+@@ -1466,7 +1612,20 @@ function UserMessage(props: {
    )
  }
  
@@ -5644,7 +6292,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
    const ctx = use()
    const local = useLocal()
    const { theme } = useTheme()
-@@ -1483,28 +1540,117 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
+@@ -1483,28 +1642,117 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
      if (!props.message.time.completed) return 0
      const user = messages().find((x) => x.role === "user" && x.id === props.message.parentID)
      if (!user || !user.time) return 0
@@ -5777,7 +6425,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
        </For>
        <Show when={props.parts.some((x) => x.type === "tool" && x.tool === "task")}>
          <box paddingTop={1} paddingLeft={3}>
-@@ -1564,6 +1710,9 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
+@@ -1564,6 +1812,9 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
                <Show when={duration()}>
                  <span style={{ fg: theme.textMuted }}> · {Locale.duration(duration())}</span>
                </Show>
@@ -5787,7 +6435,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
                <Show when={props.message.error?.name === "MessageAbortedError"}>
                  <span style={{ fg: theme.textMuted }}> · interrupted</span>
                </Show>
-@@ -1586,6 +1735,7 @@ const INLINE_TOOL_ICON_WIDTH = 2
+@@ -1586,6 +1837,7 @@ const INLINE_TOOL_ICON_WIDTH = 2
  function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: AssistantMessage }) {
    const { theme } = useTheme()
    const ctx = use()
@@ -5795,7 +6443,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
    // Collapsed by default in hide mode: a single line throughout, so the
    // layout never shifts. Click to open the full markdown block, click to close.
    const [expanded, setExpanded] = createSignal(false)
-@@ -1604,7 +1754,7 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
+@@ -1604,7 +1856,7 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
      return end === undefined ? 0 : Math.max(0, end - props.part.time.start)
    })
    const summary = createMemo(() => reasoningSummary(content()))
@@ -5804,7 +6452,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
  
    const toggle = () => {
      if (!inMinimal() || opaque()) return
-@@ -1632,10 +1782,8 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
+@@ -1632,10 +1884,8 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
          </box>
          <Show when={!opaque() && (!inMinimal() || expanded()) && summary().body}>
            <box paddingLeft={inMinimal() ? 2 : 0} marginTop={1}>
@@ -5817,7 +6465,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
                syntaxStyle={syntax()}
                content={summary().body}
                conceal={ctx.conceal()}
-@@ -1683,22 +1831,24 @@ function ReasoningHeader(props: {
+@@ -1683,22 +1933,24 @@ function ReasoningHeader(props: {
    )
  }
  
@@ -5854,7 +6502,27 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..808a9a64f1d5cf3f3bd569e363da124e
        </box>
      </Show>
    )
-@@ -2220,7 +2370,7 @@ function Task(props: ToolProps) {
+@@ -1725,7 +1977,10 @@ function ToolPart(props: { last: boolean; part: ToolPart; message: AssistantMess
+       return props.part.state.input ?? {}
+     },
+     get output() {
+-      return props.part.state.status === "completed" ? props.part.state.output : undefined
++      const state = props.part.state
++      if (state.status === "completed") return state.output
++      if (state.status === "running" || state.status === "error") return stringValue(state.metadata?.output)
++      return state.raw || undefined
+     },
+     get tool() {
+       return props.part.tool
+@@ -2214,13 +2469,14 @@ function WebSearch(props: ToolProps) {
+ 
+ function Task(props: ToolProps) {
+   const { theme } = useTheme()
+-  const { navigate } = useRoute()
++  const router = useRoute()
++  const { navigate } = router
+   const sync = useSync()
+   const dialog = useDialog()
  
    onMount(() => {
      const sessionID = stringValue(props.metadata.sessionId)

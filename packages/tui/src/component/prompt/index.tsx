@@ -81,6 +81,7 @@ function createPromptMessageID() {
 }
 
 export type PromptProps = {
+  interruptArmed?: boolean
   sessionID?: string
   visible?: boolean
   disabled?: boolean
@@ -108,6 +109,7 @@ function pastedFilepath(value: string, platform: string) {
 
 export type PromptRef = {
   focused: boolean
+  autocompleteVisible?: boolean
   current: PromptInfo
   set(prompt: PromptInfo): void
   reset(): void
@@ -158,7 +160,7 @@ function formatEditorContext(selection: EditorSelection) {
   return `<system-reminder>${ranges.join("\n")} This may or may not be relevant to the current task.</system-reminder>\n`
 }
 
-let stashed: { prompt: PromptInfo; cursor: number } | undefined
+let stashed: { sessionID?: string; prompt: PromptInfo; cursor: number; mode: "normal" | "shell" } | undefined
 
 export function Prompt(props: PromptProps) {
   let input: TextareaRenderable
@@ -318,7 +320,6 @@ export function Prompt(props: PromptProps) {
     prompt: PromptInfo
     mode: "normal" | "shell"
     extmarkToPartIndex: Map<number, number>
-    interrupt: number
     placeholder: number
   }>({
     placeholder: randomIndex(list().length),
@@ -328,7 +329,6 @@ export function Prompt(props: PromptProps) {
     },
     mode: "normal",
     extmarkToPartIndex: new Map(),
-    interrupt: 0,
   })
 
   onMount(() => {
@@ -445,37 +445,6 @@ export function Prompt(props: PromptProps) {
         },
       },
       {
-        title: "Interrupt session",
-        name: "session.interrupt",
-        category: "Session",
-        hidden: true,
-        enabled: status().type !== "idle",
-        run: () => {
-          if (auto()?.visible) return
-          if (!input.focused) return
-          // TODO: this should be its own command
-          if (store.mode === "shell") {
-            setStore("mode", "normal")
-            return
-          }
-          if (!props.sessionID) return
-
-          setStore("interrupt", store.interrupt + 1)
-
-          setTimeout(() => {
-            setStore("interrupt", 0)
-          }, 5000)
-
-          if (store.interrupt >= 2) {
-            void sdk.client.session.abort({
-              sessionID: props.sessionID,
-            })
-            setStore("interrupt", 0)
-          }
-          dialog.clear()
-        },
-      },
-      {
         title: "Open editor",
         category: "Session",
         name: "prompt.editor",
@@ -577,13 +546,15 @@ export function Prompt(props: PromptProps) {
       "prompt.stash.pop",
       "prompt.stash.list",
       "prompt.skills",
-      "session.interrupt",
       "workspace.set",
       "session.move",
     ]),
   }))
 
   const ref: PromptRef = {
+    get autocompleteVisible() {
+      return !!auto()?.visible
+    },
     get focused() {
       return input.focused
     },
@@ -619,10 +590,11 @@ export function Prompt(props: PromptProps) {
   }
 
   onMount(() => {
-    const saved = stashed
+    const saved = stashed?.sessionID === props.sessionID ? stashed : undefined
     stashed = undefined
     if (store.prompt.input) return
     if (saved && saved.prompt.input) {
+      setStore("mode", saved.mode)
       input.setText(saved.prompt.input)
       setStore("prompt", saved.prompt)
       restoreExtmarksFromParts(saved.prompt.parts)
@@ -632,7 +604,12 @@ export function Prompt(props: PromptProps) {
 
   onCleanup(() => {
     if (store.prompt.input) {
-      stashed = { prompt: unwrap(store.prompt), cursor: input.cursorOffset }
+      stashed = {
+        sessionID: props.sessionID,
+        prompt: structuredClone(unwrap(store.prompt)),
+        cursor: input.cursorOffset,
+        mode: store.mode,
+      }
     }
     setInputTarget(undefined)
     props.ref?.(undefined)
@@ -828,7 +805,7 @@ export function Prompt(props: PromptProps) {
   useBindings(() => {
     return {
       target: inputTarget,
-      enabled: inputTarget() !== undefined && store.mode === "shell",
+      enabled: inputTarget() !== undefined && store.mode === "shell" && status().type === "idle",
       bindings: [{ key: "escape", desc: "Exit shell mode", group: "Prompt", cmd: () => setStore("mode", "normal") }],
     }
   })
@@ -1040,7 +1017,33 @@ export function Prompt(props: PromptProps) {
       void exit()
       return true
     }
-    const selectedModel = props.sessionID ? await local.model.refreshSession() : local.model.current()
+    const homeCreation = props.sessionID ? undefined : homeDestination?.capture()
+    const capturedPromptInput = store.prompt.input
+    const capturedPromptParts = structuredClone(unwrap(store.prompt.parts))
+    const capturedMode = store.mode
+    const capturedEditorSelection = editorContext()
+    const capturedEditorParts =
+      capturedEditorSelection && editor.labelState() === "pending"
+        ? [{ type: "text" as const, text: formatEditorContext(capturedEditorSelection) }]
+        : []
+    const capturedCursor = input.cursorOffset
+    const capturedRoute = route.data.type
+    const capturedSession = props.sessionID
+    const capturedLocation = location()
+    const capturedWorkspace = workspace.selection()
+    const capturedFingerprint = JSON.stringify({ input: capturedPromptInput, parts: capturedPromptParts, mode: capturedMode })
+    const destinationCurrent = () =>
+      route.data.type === capturedRoute &&
+      (route.data.type !== "session" || route.data.sessionID === capturedSession) &&
+      props.sessionID === capturedSession &&
+      location()?.directory === capturedLocation?.directory && location()?.workspaceID === capturedLocation?.workspaceID &&
+      (!homeCreation || (homeDestination?.isCurrent(homeCreation.token) && homeDestination.destination() === homeCreation.destination))
+    const draftCurrent = () =>
+      destinationCurrent() && !input.isDestroyed && input.plainText === capturedPromptInput &&
+      input.cursorOffset === capturedCursor &&
+      JSON.stringify({ input: store.prompt.input, parts: unwrap(store.prompt.parts), mode: store.mode }) === capturedFingerprint
+    const selectedModel = capturedSession ? await local.model.refreshSession() : local.model.current()
+    if (!destinationCurrent()) return false
     if (!selectedModel) {
       if (props.sessionID) {
         toast.show({ message: "Loading the session model; try sending again", variant: "info" })
@@ -1066,22 +1069,12 @@ export function Prompt(props: PromptProps) {
     }
 
     const variant = local.model.variant.current()
-    const homeCreation = props.sessionID ? undefined : homeDestination?.capture()
-    const capturedPromptInput = store.prompt.input
-    const capturedPromptParts = structuredClone(unwrap(store.prompt.parts))
-    const capturedMode = store.mode
-    const capturedEditorSelection = editorContext()
-    const capturedEditorParts =
-      capturedEditorSelection && editor.labelState() === "pending"
-        ? [{ type: "text" as const, text: formatEditorContext(capturedEditorSelection) }]
-        : []
     const capturedDestination = homeCreation?.destination
-    const confirmedSessionID = props.sessionID ?? homeDestination?.sessionID()
+    const confirmedSessionID = capturedSession ?? homeDestination?.sessionID()
     let sessionID = confirmedSessionID ?? homeCreation?.sessionID
     let finishMoveProgress = false
     if (confirmedSessionID == null) {
-      const selectedWorkspace = workspace.selection()
-      const workspaceID = selectedWorkspace?.type === "existing" ? selectedWorkspace.workspaceID : undefined
+      const workspaceID = capturedWorkspace?.type === "existing" ? capturedWorkspace.workspaceID : undefined
 
       const directory = await move.getDirectory(capturedPromptInput)
       if (move.pending() && !directory) return false
@@ -1113,6 +1106,10 @@ export function Prompt(props: PromptProps) {
         return false
       }
 
+      if (!destinationCurrent()) {
+        move.finishSubmit()
+        return false
+      }
       if (homeCreation && homeDestination?.isCurrent(homeCreation.token)) homeDestination.mark("creating")
       let response: Response
       try {
@@ -1147,16 +1144,28 @@ export function Prompt(props: PromptProps) {
 
         return true
       }
-      const created = (await response.json()) as { data: { id: string } }
-      sessionID = created.data.id
+      try {
+        const created = (await response.json()) as { data?: { id?: string } }
+        if (!created.data?.id || (homeCreation && created.data.id !== homeCreation.sessionID))
+          throw new Error("Invalid session confirmation")
+        sessionID = created.data.id
+      } catch (error) {
+        if (finishMoveProgress) move.finishSubmit()
+        if (homeCreation && homeDestination?.isCurrent(homeCreation.token)) homeDestination.mark("uncertain")
+        toast.show({ message: `Unable to confirm session creation: ${errorMessage(error)}`, variant: "error" })
+        return false
+      }
       if (homeCreation && homeDestination?.isCurrent(homeCreation.token)) {
         homeDestination.setSessionID(sessionID)
         homeDestination.mark("created")
       }
     }
-    if (!sessionID) return false
+    if (!sessionID || !destinationCurrent()) {
+      move.finishSubmit()
+      return false
+    }
     const activeSessionID = sessionID
-    if (!props.sessionID) {
+    if (!capturedSession) {
       const destination = capturedDestination
       if (destination?.type === "directory" && destination.projectKey) {
         try {
@@ -1171,7 +1180,6 @@ export function Prompt(props: PromptProps) {
     }
 
     let admittedDraft: PromptInfo | undefined
-    let admissionFingerprint: string | undefined
     const pastedTextRanges = trackedPastedTextRanges(capturedPromptParts, capturedPromptInput)
     const inputText = expandTrackedPastedText(capturedPromptInput, pastedTextRanges)
 
@@ -1187,41 +1195,59 @@ export function Prompt(props: PromptProps) {
           sync.data.command.some((x) => x.name === inputText.split("\n")[0].split(" ")[0].slice(1)))
         : false
 
-    if (currentMode === "shell") {
-      move.startSubmit()
-      void sdk.client.session.shell({
-        sessionID,
-        agent: agent.name,
-        model: {
-          providerID: selectedModel.providerID,
-          modelID: selectedModel.modelID,
-        },
-        command: inputText,
-      })
-      setStore("mode", "normal")
-    } else if (serverCommand) {
-      move.startSubmit()
-      // Parse command from first line, preserve multi-line content in arguments
-      const firstLineEnd = inputText.indexOf("\n")
-      const firstLine = firstLineEnd === -1 ? inputText : inputText.slice(0, firstLineEnd)
-      const [command, args] = parseSlashCommandInput(
-        firstLine,
-        firstLineEnd === -1 ? "" : inputText.slice(firstLineEnd + 1),
-      )
-
-      void sdk.client.session.command({
-        sessionID,
-        command: command.slice(1),
-        arguments: args,
-        agent: agent.name,
-        model: `${selectedModel.providerID}/${selectedModel.modelID}`,
-        variant,
-        parts: nonTextParts.filter((x) => x.type === "file"),
-      })
+    if (!destinationCurrent()) {
+      move.finishSubmit()
+      return false
+    }
+    move.startSubmit()
+    if (currentMode === "shell" || serverCommand) {
+      const model = { providerID: selectedModel.providerID, modelID: selectedModel.modelID }
+      const label = currentMode === "shell" ? "Shell command" : "Server command"
+      try {
+        const source = capturedLocation ?? (await sdk.client.v2.session.get({ sessionID }, { throwOnError: true })).data?.data.location
+        if (!source?.directory) throw new Error("Unable to confirm the command's location")
+        if (!destinationCurrent()) {
+          move.finishSubmit()
+          return false
+        }
+        const target = { sessionID, directory: source.directory, workspace: source.workspaceID }
+        const firstLineEnd = inputText.indexOf("\n")
+        const [command, commandArguments] = parseSlashCommandInput(
+          firstLineEnd === -1 ? inputText : inputText.slice(0, firstLineEnd),
+          firstLineEnd === -1 ? "" : inputText.slice(firstLineEnd + 1),
+        )
+        const response = currentMode === "shell"
+          ? await sdk.client.session.shell({ ...target, agent: agent.name, model, command: inputText })
+          : await sdk.client.session.command({
+              ...target,
+              command: command.slice(1),
+              arguments: commandArguments,
+              agent: agent.name,
+              model: `${model.providerID}/${model.modelID}`,
+              variant,
+              parts: nonTextParts.filter((part) => part.type === "file"),
+            })
+        const status = response.response.status
+        if (!response.response.ok || !response.data) {
+          if (status >= 400 && status < 500 && status !== 408) {
+            toast.show({ message: `${label} rejected (HTTP ${status}). Draft kept.`, variant: "error" })
+            move.finishSubmit()
+            return false
+          }
+          throw new Error(`HTTP ${status}`)
+        }
+      } catch (error) {
+        toast.show({
+          message: `${label} outcome uncertain (${errorMessage(error)}). Check the session before retrying. Draft kept.`,
+          variant: "error",
+        })
+        move.finishSubmit()
+        return false
+      }
+      if (homeCreation && homeDestination?.isCurrent(homeCreation.token)) homeDestination.mark("delivered")
     } else {
-      move.startSubmit()
       const payload = preparePromptPayload(capturedPromptInput, capturedPromptParts, editorParts[0]?.text)
-      const fingerprint = JSON.stringify({ input: capturedPromptInput, parts: capturedPromptParts, mode: capturedMode })
+      const fingerprint = capturedFingerprint
       let admission = promptAdmission.begin({
         sessionID,
         messageID: homeCreation?.messageID ?? createPromptMessageID(),
@@ -1251,7 +1277,6 @@ export function Prompt(props: PromptProps) {
         promptAdmission.accept(admission.attempt)
         if (admission.matches) {
           admittedDraft = admission.attempt.draft
-          admissionFingerprint = admission.attempt.fingerprint
           break
         }
         history.append(admission.attempt.draft)
@@ -1263,40 +1288,38 @@ export function Prompt(props: PromptProps) {
           draft: { input: capturedPromptInput, parts: capturedPromptParts, mode: capturedMode },
         })
       }
-      if (homeCreation && homeDestination?.isCurrent(homeCreation.token)) homeDestination.mark("delivered")
-      if (editorParts.length > 0) editor.markSelectionSent()
+      if (homeCreation && homeDestination?.isCurrent(homeCreation.token)) {
+        homeDestination.mark("delivered")
+        homeDestination.advanceMessage()
+      }
+      if (destinationCurrent() && editorParts.length > 0) editor.markSelectionSent()
     }
     history.append(admittedDraft ?? { input: capturedPromptInput, parts: capturedPromptParts, mode: currentMode })
-    historyNavigation.reset()
-    const draftUnchanged =
-      !admissionFingerprint ||
-      admissionFingerprint === JSON.stringify({ input: store.prompt.input, parts: unwrap(store.prompt.parts), mode: store.mode })
+    const draftUnchanged = draftCurrent()
     if (draftUnchanged) {
+      historyNavigation.reset()
       removedParts.clear()
       input.extmarks.clear()
-      setStore("prompt", {
-        input: "",
-        parts: [],
-      })
+      setStore("prompt", { input: "", parts: [] })
       setStore("extmarkToPartIndex", new Map())
+      setStore("mode", "normal")
+      input.clear()
     }
-    props.onSubmit?.()
-
-    // temporary hack to make sure the message is sent
-    if (!props.sessionID) {
+    if (capturedSession && route.data.type === "session" && route.data.sessionID !== capturedSession) {
+      const saved = drafts.get(capturedSession)
+      if (saved?.cursor === capturedCursor &&
+        JSON.stringify({ input: saved.prompt.input, parts: saved.prompt.parts, mode: saved.mode }) === capturedFingerprint)
+        drafts.clear(capturedSession)
+    }
+    if (destinationCurrent()) props.onSubmit?.()
+    if (!capturedSession && draftUnchanged && destinationCurrent()) {
       if (editorParts.length > 0) editor.preserveSelectionFromNewSession()
-      const navigationToken = homeCreation?.token
-      setTimeout(() => {
-        if (navigationToken && !homeDestination?.isCurrent(navigationToken)) return
-        if (navigationToken && homeDestination?.isCurrent(navigationToken)) homeDestination.forgetSession()
-        route.navigate({
-          type: "session",
-          sessionID: sessionID!,
-        })
-      }, 50)
+      const navigated = route.navigate({ type: "session", sessionID })
+      if (navigated && homeCreation) homeDestination?.forgetSession()
+      move.finishSubmit(navigated)
+      return true
     }
-    if (draftUnchanged) input.clear()
-    if (finishMoveProgress) move.finishSubmit()
+    move.finishSubmit()
     return true
   }
 
@@ -1661,7 +1684,7 @@ export function Prompt(props: PromptProps) {
         </box>
         <box width="100%" flexDirection="row" justifyContent="space-between">
           <Switch>
-            <Match when={status().type !== "idle"}>
+            <Match when={status().type !== "idle" || props.interruptArmed}>
               <box
                 flexDirection="row"
                 gap={1}
@@ -1733,10 +1756,10 @@ export function Prompt(props: PromptProps) {
                     })()}
                   </box>
                 </box>
-                <text fg={store.interrupt > 0 ? theme.primary : theme.text}>
+                <text fg={props.interruptArmed ? theme.primary : theme.text}>
                   esc{" "}
-                  <span style={{ fg: store.interrupt > 0 ? theme.primary : theme.textMuted }}>
-                    {store.interrupt > 0 ? "again to interrupt" : "interrupt"}
+                  <span style={{ fg: props.interruptArmed ? theme.primary : theme.textMuted }}>
+                    {props.interruptArmed ? "again to interrupt" : "interrupt"}
                   </span>
                 </text>
               </box>

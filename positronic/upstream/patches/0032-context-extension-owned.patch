@@ -140,6 +140,52 @@ index 0000000000000000000000000000000000000000..70f249165837fe4a09d7d08ade701029
 +  if (canonical(directory) !== canonical(configured)) return []
 +  return INTERNAL.map((name) => path.join(directory, name))
 +}
+diff --git c/packages/core/src/plugin/legacy-auth.ts i/packages/core/src/plugin/legacy-auth.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..c69b12e3032ada55339ea601ff792b172bd80124
+--- /dev/null
++++ i/packages/core/src/plugin/legacy-auth.ts
+@@ -0,0 +1,40 @@
++import path from "path"
++import { define } from "./internal"
++import { Effect } from "effect"
++import { FSUtil } from "../fs-util"
++import { Global } from "../global"
++import { ProviderV2 } from "../provider"
++
++/** Copy keys already stored in the v1 auth file onto catalog providers. */
++export const LegacyAuthPlugin = define({
++  id: "legacy-auth",
++  effect: Effect.fn(function* (ctx) {
++    const fs = yield* FSUtil.Service
++    const file = path.join(Global.Path.data, "auth.json")
++
++    yield* ctx.catalog.transform(
++      Effect.fn(function* (catalog) {
++        const raw = yield* fs.readJson(file).pipe(Effect.catch(() => Effect.succeed(undefined)))
++        if (!raw || typeof raw !== "object") return
++        for (const [id, value] of Object.entries(raw)) {
++          const key = secret(value)
++          if (!key) continue
++          const providerID = ProviderV2.ID.make(id)
++          if (!catalog.provider.get(providerID)) continue
++          catalog.provider.update(providerID, (provider) => {
++            if (typeof provider.request.body.apiKey === "string") return
++            provider.request.body.apiKey = key
++          })
++        }
++      }),
++    )
++  }),
++})
++
++function secret(value: unknown) {
++  if (!value || typeof value !== "object") return
++  const record = value as Record<string, unknown>
++  if ((record.type === "api" || record.type === "wellknown") && typeof record.key === "string" && record.key.length > 0)
++    return record.key
++  if (record.type === "oauth" && typeof record.access === "string" && record.access.length > 0) return record.access
++}
 diff --git c/packages/core/src/shell-background.ts i/packages/core/src/shell-background.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..c44ce13f9ed0e8206806c3aecdc458077971646a
@@ -1270,6 +1316,20 @@ index 0000000000000000000000000000000000000000..63691f2fa01fe4f0ef790da2064141aa
 +    messageID: SessionMessage.ID.make(`msg_${digest.slice(0, 24)}`),
 +  }
 +}
+diff --git c/packages/core/src/tool/progress.ts i/packages/core/src/tool/progress.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..eadfac9769c07a2643992c3beeefa758726b5223
+--- /dev/null
++++ i/packages/core/src/tool/progress.ts
+@@ -0,0 +1,8 @@
++import { Context, type Effect } from "effect"
++
++export const ToolProgress = Context.Reference<((checkpoint: {
++  readonly structured: Readonly<Record<string, unknown>>
++  readonly content: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
++}) => Effect.Effect<void>) | undefined>("@opencode/v2/ToolProgress", {
++  defaultValue: () => undefined,
++})
 diff --git c/packages/core/src/tool/registration-extension.ts i/packages/core/src/tool/registration-extension.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..639283f3755a5638c03bbe9304e99347d6e8720b

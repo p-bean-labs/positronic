@@ -335,9 +335,10 @@ export function createRoutes(
   let executionV2: SessionExecution.Interface | undefined
   const executionProxy = SessionExecution.Service.of({
     active: Effect.suspend(() => executionV2!.active),
+    operations: Effect.suspend(() => executionV2!.operations!),
     resume: (id) => Effect.suspend(() => executionV2!.resume(id)),
     wake: (id) => Effect.suspend(() => executionV2!.wake(id)),
-    interrupt: (id) => Effect.suspend(() => executionV2!.interrupt(id)),
+    interrupt: (id, operationID) => Effect.suspend(() => executionV2!.interrupt(id, operationID)),
   })
   const locationServiceMapV2 = Layer.unwrap(
     Effect.gen(function* () {

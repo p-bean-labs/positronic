@@ -1,3 +1,4 @@
+import { SessionExecution } from "@opencode-ai/core/session/execution"
 import { PermissionV1 } from "@opencode-ai/core/v1/permission"
 import { Agent } from "@/agent/agent"
 import { SessionV1 } from "@opencode-ai/core/v1/session"
@@ -33,6 +34,7 @@ import {
   PermissionResponsePayload,
   PromptPayload,
   RevertPayload,
+  AbortQuery,
   ShellPayload,
   SummarizePayload,
   UpdatePayload,
@@ -54,6 +56,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session", 
     const revertSvc = yield* SessionRevert.Service
     const compactSvc = yield* SessionCompaction.Service
     const runState = yield* SessionRunState.Service
+    const execution = yield* SessionExecution.Service
     const agentSvc = yield* Agent.Service
     const permissionSvc = yield* Permission.Service
     const statusSvc = yield* SessionStatus.Service
@@ -77,7 +80,12 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session", 
     })
 
     const status = Effect.fn("SessionHttpApi.status")(function* () {
-      return Object.fromEntries(yield* statusSvc.list())
+      const statuses = yield* statusSvc.list()
+      for (const [sessionID, operationID] of yield* runState.operations) {
+        const status = statuses.get(sessionID)
+        statuses.set(sessionID, status?.type === "retry" ? { ...status, operationID } : { type: "busy", operationID })
+      }
+      return Object.fromEntries(statuses)
     })
 
     const requireSession = Effect.fn("SessionHttpApi.requireSession")(function* (sessionID: SessionID) {
@@ -235,7 +243,8 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session", 
       return yield* fork({ params: ctx.params, payload })
     })
 
-    const abort = Effect.fn("SessionHttpApi.abort")(function* (ctx: { params: { sessionID: SessionID } }) {
+    const abort = Effect.fn("SessionHttpApi.abort")(function* (ctx: { params: { sessionID: SessionID }; query: typeof AbortQuery.Type }) {
+      if (ctx.query.operationID) return yield* runState.cancelOperation(ctx.params.sessionID, ctx.query.operationID)
       yield* promptSvc.cancel(ctx.params.sessionID)
       return true
     })
@@ -371,11 +380,15 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session", 
       payload: typeof RevertPayload.Type
     }) {
       yield* requireSession(ctx.params.sessionID)
+      if ((yield* execution.active).has(ctx.params.sessionID))
+        return yield* SessionError.mapBusy(Effect.fail(new Session.BusyError({ sessionID: ctx.params.sessionID })))
       return yield* SessionError.mapBusy(revertSvc.revert({ sessionID: ctx.params.sessionID, ...ctx.payload }))
     })
 
     const unrevert = Effect.fn("SessionHttpApi.unrevert")(function* (ctx: { params: { sessionID: SessionID } }) {
       yield* requireSession(ctx.params.sessionID)
+      if ((yield* execution.active).has(ctx.params.sessionID))
+        return yield* SessionError.mapBusy(Effect.fail(new Session.BusyError({ sessionID: ctx.params.sessionID })))
       return yield* SessionError.mapBusy(revertSvc.unrevert({ sessionID: ctx.params.sessionID }))
     })
 

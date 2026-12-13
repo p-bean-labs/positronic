@@ -15,6 +15,8 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "positronic/upstream"
+# The fork keeps root instructions in the local workspace.
+WORKSPACE_ONLY = {"AGENTS.md"}
 
 
 def run(*args, cwd=ROOT, capture=True):
@@ -52,10 +54,11 @@ def baseline():
             if not member.isfile() and not member.issym():
                 continue
             target = mapping.get(member.name, member.name)
+            if target in WORKSPACE_ONLY: continue
             data = member.linkname.encode() if member.issym() else archive.extractfile(member).read()
             value = (data, "120000" if member.issym() else "100755" if member.mode & stat.S_IXUSR else "100644")
             result[target] = value
-            if member.name in {"package.json", "AGENTS.md", ".gitignore", ".prettierignore", ".github/TEAM_MEMBERS"}:
+            if member.name in {"package.json", ".gitignore", ".prettierignore", ".github/TEAM_MEMBERS"}:
                 result[member.name] = value
     return result
 
@@ -65,8 +68,8 @@ def managed():
     tracked = git("ls-files", "--cached", "--others", "--exclude-standard", "-z").decode().split("\0")
     prefixes = ("packages/", "scripts/", "script/", "patches/")
     mapped.update(name for name in tracked if name.startswith(prefixes))
-    mapped.update({"package.json", "bun.lock", "AGENTS.md", ".gitignore", ".prettierignore", ".github/TEAM_MEMBERS"})
-    return {name for name in mapped if (ROOT / name).is_file() or (ROOT / name).is_symlink()}
+    mapped.update({"package.json", "bun.lock", ".gitignore", ".prettierignore", ".github/TEAM_MEMBERS"})
+    return {name for name in mapped - WORKSPACE_ONLY if (ROOT / name).is_file() or (ROOT / name).is_symlink()}
 
 
 def family(path):
@@ -195,6 +198,7 @@ def verify():
         if not (path.is_file() or path.is_symlink()) or content(path) != data or mode(path) != filemode:
             raise SystemExit(f"Uncatalogued change to upstream source: {name}")
     for item in read("source-map.json"):
+        if item["target"] in WORKSPACE_ONLY: continue
         path = ROOT / item["target"]
         # A reviewed reversion to exact pinned upstream has no diff to catalog.
         # Its bytes AND mode were verified above; fork-only files still require

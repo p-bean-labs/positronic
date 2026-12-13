@@ -48,17 +48,19 @@ class ToolLlm(chat.Llm):
         self.rfile.read(int(self.headers["Content-Length"]))
         with chat.Llm.lock:
             chat.Llm.next_scenario = scenario["following"]
-        arguments = json.dumps({"path": str(scenario["file"])})
+        calls = scenario.get("calls") or [("call_read_plan29", "read", {"path": str(scenario["file"])})]
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
-        for delta, finish in (
-            ({"role": "assistant"}, None),
-            ({"tool_calls": [{"index": 0, "id": "call_read_plan29", "type": "function",
-                              "function": {"name": "read", "arguments": ""}}]}, None),
-            ({"tool_calls": [{"index": 0, "function": {"arguments": arguments}}]}, None),
-            ({}, "tool-calls"),
-        ):
+        frames = [({"role": "assistant"}, None)]
+        for index, (call_id, name, arguments) in enumerate(calls):
+            frames.extend((
+                ({"tool_calls": [{"index": index, "id": call_id, "type": "function",
+                                  "function": {"name": name, "arguments": ""}}]}, None),
+                ({"tool_calls": [{"index": index, "function": {"arguments": json.dumps(arguments)}}]}, None),
+            ))
+        frames.append(({}, "tool_calls"))
+        for delta, finish in frames:
             chunk = {"id": "chatcmpl-fixture", "object": "chat.completion.chunk", "choices": [{"delta": delta}]}
             if finish:
                 chunk["choices"][0]["finish_reason"] = finish
@@ -155,6 +157,14 @@ class Attach:
         except AssertionError:
             return False
 
+    def redraw(self):
+        offset = len(self.output)
+        size = fcntl.ioctl(self.master, termios.TIOCGWINSZ, bytes(8))
+        rows, columns, _, _ = struct.unpack("HHHH", size)
+        fcntl.ioctl(self.master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, 121 if columns == 120 else 120, 0, 0))
+        self.child.send_signal(signal.SIGWINCH)
+        return offset
+
     def submit(self, text):
         offset = len(self.output)
         self.send(text.encode())
@@ -211,6 +221,9 @@ class Proxy:
                             record["status"] = "dropped-after-authority-response"
                             record["authorityStatus"] = response.status
                             return
+                        if isinstance(fault, dict):
+                            fault["captured"].set()
+                            fault["release"].wait(25)
                         page = proxy.page
                         if page and path.path == page["route"] and "cursor=" in path.query:
                             page["captured"].set()
@@ -237,12 +250,13 @@ class Proxy:
                             event = json.loads(line[5:])
                             event_payload = event.get("payload", {})
                             properties = event_payload.get("properties", {})
+                            identifiers = {**properties.get("part", {}), **properties}
                             proxy.events.append({
                                 "type": event_payload.get("type"),
                                 "eventID": event_payload.get("id"),
                                 "location": event.get("directory"),
-                                **{k: properties[k] for k in
-                                   ("sessionID", "messageID", "assistantMessageID", "callID") if k in properties},
+                                **{k: identifiers[k] for k in
+                                   ("sessionID", "messageID", "assistantMessageID", "callID") if k in identifiers},
                             })
                         self.wfile.write(line)
                         self.wfile.flush()
@@ -288,7 +302,7 @@ def seed_history(database, session, sources):
             )
 
 
-def run(bun, root):
+def run(bun, root, phase1=False):
     project, other = root / "project", root / "other"
     database = root / "fixture.db"
     state = root / "state"
@@ -326,7 +340,9 @@ def run(bun, root):
             "command": {"baseline": {"template": "baseline command"}},
         }))
         (config / "tui.json").write_text(json.dumps({
-            "keybinds": {"prompt_stash": "ctrl+o", "prompt_stash_pop": "ctrl+e", "messages_last": "ctrl+q"},
+            "keybinds": {"prompt_stash": "ctrl+o", "prompt_stash_pop": "ctrl+e", "messages_last": "ctrl+q",
+                         **({"session_quick_switch_1": "ctrl+o", "session_quick_switch_2": "ctrl+s",
+                             "session_interrupt": "escape,ctrl+t", "variant_cycle": "none", "prompt_stash": "none"} if phase1 else {})},
         }))
         port = chat.free_port()
         log = stack.enter_context((root / "authority.log").open("w"))
@@ -379,7 +395,7 @@ def run(bun, root):
 
         record("authority", wait_for(healthy, "authority failed startup", 45))
         sessions = {}
-        for label, sources in (("legacy", ("v1",)), ("v2", ("v2",)), ("mixed", ("v1", "v2"))):
+        for label, sources in (() if phase1 else (("legacy", ("v1",)), ("v2", ("v2",)), ("mixed", ("v1", "v2")))):
             session = request("/api/session", {"location": {"directory": str(project)}, "model": MODEL})[0]["data"]["id"]
             sessions[label] = session
             seed_history(database, session, sources)
@@ -412,11 +428,16 @@ def run(bun, root):
                 reads[source] = pages
             record(f"history-{label}", {"session": session, "http": 200, "pages": reads})
 
-        def attach(proxy_port, session, name, shared=False):
+        def attach(proxy_port, session, name, shared=False, directory=project, tabs=()):
             client_env = env.copy()
             if not shared:
                 client_env["XDG_STATE_HOME"] = str(root / ("state-" + name))
-            client = Attach(command, proxy_port, project, client_env, session, root / (name + ".ansi"))
+            if tabs:
+                preferences = Path(client_env["XDG_STATE_HOME"]) / "opencode"
+                preferences.mkdir(parents=True, exist_ok=True)
+                (preferences / "session.json").write_text(json.dumps({"pinned": tabs}))
+                (preferences / "kv.json").write_text(json.dumps({"session_tabs_enabled": True}))
+            client = Attach(command, proxy_port, directory, client_env, session, root / (name + ".ansi"))
             stack.callback(client.close)
             assert client.visible("Alpha", seconds=45), f"{name}: fixture model did not render"
             return client
@@ -426,8 +447,16 @@ def run(bun, root):
         legacy_api = f"/session/{session}"
         found = request(session_api, directory=other)[0]["data"]
         assert found["location"]["directory"] == str(project)
-        catalog, _, _, _ = request("/api/model?" + urlencode({"location[directory]": str(project)}))
-        assert {"alpha", "beta"} <= {item["providerID"] for item in catalog["data"]}
+        def has_fixture_models():
+            catalog = request("/api/model?" + urlencode({"location[directory]": str(project)}))[0]
+            return {"alpha", "beta"} <= {item["providerID"] for item in catalog["data"]}
+
+        wait_for(has_fixture_models, "fixture model catalog did not populate", 45)
+        if phase1:
+            from tui_harmonization_phase1 import qualify
+            qualify(stack, root, project, other, request, attach, record, proxies, proxy_port, peer_port, session, database)
+            return
+
         left = attach(proxy_port, session, "left", shared=True)
         left.send(b"baseline-stash-original")
         assert left.visible("baseline-stash-original")
@@ -680,11 +709,12 @@ def run(bun, root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bun", default=shutil.which("bun"))
+    parser.add_argument("--phase1", action="store_true")
     args = parser.parse_args()
     assert args.bun and subprocess.check_output([args.bun, "--version"], text=True).strip() == "1.4.2"
     root = Path(tempfile.mkdtemp(prefix="positronic-plan29-"))
     print(f"Fixture evidence: {root}", flush=True)
-    run(str(Path(args.bun).resolve()), root)
+    run(str(Path(args.bun).resolve()), root, phase1=args.phase1)
 
 
 if __name__ == "__main__":

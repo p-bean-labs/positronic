@@ -338,7 +338,9 @@ export type SessionsCreateOutput = {
   }
 }["data"]
 
-export type SessionsActiveOutput = { readonly data: { readonly [x: string]: { readonly type: "running" } } }["data"]
+export type SessionsActiveOutput = {
+  readonly data: { readonly [x: string]: { readonly type: "running"; readonly operationID?: string | undefined } }
+}["data"]
 
 export type SessionsGetInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
 
@@ -491,6 +493,13 @@ export type SessionsPromptOutput = {
     readonly origin?:
       | { readonly type: "human" }
       | { readonly type: "schedule"; readonly scheduleID: string; readonly runID: string }
+      | { readonly type: "delegation"; readonly delegationID: string }
+      | {
+          readonly type: "goal"
+          readonly goalID: string
+          readonly decisionID: string
+          readonly revision: number | "Infinity" | "-Infinity" | "NaN"
+        }
     readonly disposition?: "blocked" | "skipped"
     readonly timeCreated: number
     readonly promotedSeq?: number
@@ -884,6 +893,13 @@ export type SessionsHistoryOutput = {
           readonly origin?:
             | { readonly type: "human" }
             | { readonly type: "schedule"; readonly scheduleID: string; readonly runID: string }
+            | { readonly type: "delegation"; readonly delegationID: string }
+            | {
+                readonly type: "goal"
+                readonly goalID: string
+                readonly decisionID: string
+                readonly revision: number | "Infinity" | "-Infinity" | "NaN"
+              }
         }
       }
     | {
@@ -914,6 +930,13 @@ export type SessionsHistoryOutput = {
           readonly origin?:
             | { readonly type: "human" }
             | { readonly type: "schedule"; readonly scheduleID: string; readonly runID: string }
+            | { readonly type: "delegation"; readonly delegationID: string }
+            | {
+                readonly type: "goal"
+                readonly goalID: string
+                readonly decisionID: string
+                readonly revision: number | "Infinity" | "-Infinity" | "NaN"
+              }
         }
       }
     | {
@@ -1152,6 +1175,13 @@ export type SessionsHistoryOutput = {
           readonly origin?:
             | { readonly type: "human" }
             | { readonly type: "schedule"; readonly scheduleID: string; readonly runID: string }
+            | { readonly type: "delegation"; readonly delegationID: string }
+            | {
+                readonly type: "goal"
+                readonly goalID: string
+                readonly decisionID: string
+                readonly revision: number | "Infinity" | "-Infinity" | "NaN"
+              }
           readonly name: string
         }
       }
@@ -1169,6 +1199,13 @@ export type SessionsHistoryOutput = {
           readonly origin?:
             | { readonly type: "human" }
             | { readonly type: "schedule"; readonly scheduleID: string; readonly runID: string }
+            | { readonly type: "delegation"; readonly delegationID: string }
+            | {
+                readonly type: "goal"
+                readonly goalID: string
+                readonly decisionID: string
+                readonly revision: number | "Infinity" | "-Infinity" | "NaN"
+              }
           readonly text: string
         }
       }
@@ -1186,6 +1223,13 @@ export type SessionsHistoryOutput = {
           readonly origin?:
             | { readonly type: "human" }
             | { readonly type: "schedule"; readonly scheduleID: string; readonly runID: string }
+            | { readonly type: "delegation"; readonly delegationID: string }
+            | {
+                readonly type: "goal"
+                readonly goalID: string
+                readonly decisionID: string
+                readonly revision: number | "Infinity" | "-Infinity" | "NaN"
+              }
           readonly tool: string
           readonly input: { readonly [x: string]: JsonValue }
           readonly provider: {
@@ -1208,6 +1252,13 @@ export type SessionsHistoryOutput = {
           readonly origin?:
             | { readonly type: "human" }
             | { readonly type: "schedule"; readonly scheduleID: string; readonly runID: string }
+            | { readonly type: "delegation"; readonly delegationID: string }
+            | {
+                readonly type: "goal"
+                readonly goalID: string
+                readonly decisionID: string
+                readonly revision: number | "Infinity" | "-Infinity" | "NaN"
+              }
           readonly structured: { readonly [x: string]: JsonValue }
           readonly content: ReadonlyArray<
             | { readonly type: "text"; readonly text: string }
@@ -1229,6 +1280,13 @@ export type SessionsHistoryOutput = {
           readonly origin?:
             | { readonly type: "human" }
             | { readonly type: "schedule"; readonly scheduleID: string; readonly runID: string }
+            | { readonly type: "delegation"; readonly delegationID: string }
+            | {
+                readonly type: "goal"
+                readonly goalID: string
+                readonly decisionID: string
+                readonly revision: number | "Infinity" | "-Infinity" | "NaN"
+              }
           readonly structured: { readonly [x: string]: JsonValue }
           readonly content: ReadonlyArray<
             | { readonly type: "text"; readonly text: string }
@@ -1256,6 +1314,13 @@ export type SessionsHistoryOutput = {
           readonly origin?:
             | { readonly type: "human" }
             | { readonly type: "schedule"; readonly scheduleID: string; readonly runID: string }
+            | { readonly type: "delegation"; readonly delegationID: string }
+            | {
+                readonly type: "goal"
+                readonly goalID: string
+                readonly decisionID: string
+                readonly revision: number | "Infinity" | "-Infinity" | "NaN"
+              }
           readonly error:
             | { readonly type: "unknown"; readonly message: string }
             | { readonly type: "transport"; readonly message: string; readonly kind?: string }
@@ -1531,6 +1596,8 @@ export type SessionsEventsOutput =
         readonly origin?:
           | { readonly type: "human" }
           | { readonly type: "schedule"; readonly scheduleID: string; readonly runID: string }
+          | { readonly type: "delegation"; readonly delegationID: string }
+          | { readonly type: "goal"; readonly goalID: string; readonly decisionID: string; readonly revision: number }
       }
     }
   | {
@@ -1561,6 +1628,8 @@ export type SessionsEventsOutput =
         readonly origin?:
           | { readonly type: "human" }
           | { readonly type: "schedule"; readonly scheduleID: string; readonly runID: string }
+          | { readonly type: "delegation"; readonly delegationID: string }
+          | { readonly type: "goal"; readonly goalID: string; readonly decisionID: string; readonly revision: number }
       }
     }
   | {
@@ -1799,6 +1868,8 @@ export type SessionsEventsOutput =
         readonly origin?:
           | { readonly type: "human" }
           | { readonly type: "schedule"; readonly scheduleID: string; readonly runID: string }
+          | { readonly type: "delegation"; readonly delegationID: string }
+          | { readonly type: "goal"; readonly goalID: string; readonly decisionID: string; readonly revision: number }
         readonly name: string
       }
     }
@@ -1816,6 +1887,8 @@ export type SessionsEventsOutput =
         readonly origin?:
           | { readonly type: "human" }
           | { readonly type: "schedule"; readonly scheduleID: string; readonly runID: string }
+          | { readonly type: "delegation"; readonly delegationID: string }
+          | { readonly type: "goal"; readonly goalID: string; readonly decisionID: string; readonly revision: number }
         readonly text: string
       }
     }
@@ -1833,6 +1906,8 @@ export type SessionsEventsOutput =
         readonly origin?:
           | { readonly type: "human" }
           | { readonly type: "schedule"; readonly scheduleID: string; readonly runID: string }
+          | { readonly type: "delegation"; readonly delegationID: string }
+          | { readonly type: "goal"; readonly goalID: string; readonly decisionID: string; readonly revision: number }
         readonly tool: string
         readonly input: { readonly [x: string]: unknown }
         readonly provider: {
@@ -1855,6 +1930,8 @@ export type SessionsEventsOutput =
         readonly origin?:
           | { readonly type: "human" }
           | { readonly type: "schedule"; readonly scheduleID: string; readonly runID: string }
+          | { readonly type: "delegation"; readonly delegationID: string }
+          | { readonly type: "goal"; readonly goalID: string; readonly decisionID: string; readonly revision: number }
         readonly structured: { readonly [x: string]: unknown }
         readonly content: ReadonlyArray<
           | { readonly type: "text"; readonly text: string }
@@ -1876,6 +1953,8 @@ export type SessionsEventsOutput =
         readonly origin?:
           | { readonly type: "human" }
           | { readonly type: "schedule"; readonly scheduleID: string; readonly runID: string }
+          | { readonly type: "delegation"; readonly delegationID: string }
+          | { readonly type: "goal"; readonly goalID: string; readonly decisionID: string; readonly revision: number }
         readonly structured: { readonly [x: string]: unknown }
         readonly content: ReadonlyArray<
           | { readonly type: "text"; readonly text: string }
@@ -1903,6 +1982,8 @@ export type SessionsEventsOutput =
         readonly origin?:
           | { readonly type: "human" }
           | { readonly type: "schedule"; readonly scheduleID: string; readonly runID: string }
+          | { readonly type: "delegation"; readonly delegationID: string }
+          | { readonly type: "goal"; readonly goalID: string; readonly decisionID: string; readonly revision: number }
         readonly error:
           | { readonly type: "unknown"; readonly message: string }
           | { readonly type: "transport"; readonly message: string; readonly kind?: string }
@@ -2083,7 +2164,10 @@ export type SessionsEventsOutput =
       readonly data: { readonly timestamp: number; readonly sessionID: string; readonly messageID: string }
     }
 
-export type SessionsInterruptInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+export type SessionsInterruptInput = {
+  readonly sessionID: { readonly sessionID: string }["sessionID"]
+  readonly operationID?: { readonly operationID?: string | undefined }["operationID"]
+}
 
 export type SessionsInterruptOutput = void
 

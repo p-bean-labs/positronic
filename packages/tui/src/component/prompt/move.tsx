@@ -176,8 +176,8 @@ export function usePromptMove(input: { projectID: () => string | undefined; sess
     if (progress()) setProgress("Submitting prompt")
   }
 
-  function finishSubmit() {
-    homeDestination?.clear()
+  function finishSubmit(clearDestination = false) {
+    if (clearDestination) homeDestination?.clear()
     setProgress(undefined)
     setCreating(false)
   }

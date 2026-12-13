@@ -67,7 +67,7 @@ index 5dded3acf3be0a3e41a9817a9477c439a8ccf97f..521f9a7096759160a8ae90e276a9ec91
        ),
        HttpApiEndpoint.get("configGet", GlobalPaths.config, {
 diff --git c/packages/opencode/src/server/routes/instance/httpapi/groups/session.ts i/packages/opencode/src/server/routes/instance/httpapi/groups/session.ts
-index 959a303dc964e97c02056ea634213b39d9da3f08..400ba3bb4075ecda9cfc23a05c2ea9f065623244 100644
+index 959a303dc964e97c02056ea634213b39d9da3f08..804ff946fd4cdd672a6f7de5163991a656b9b1c2 100644
 --- c/packages/opencode/src/server/routes/instance/httpapi/groups/session.ts
 +++ i/packages/opencode/src/server/routes/instance/httpapi/groups/session.ts
 @@ -20,7 +20,7 @@ import {
@@ -90,7 +90,32 @@ index 959a303dc964e97c02056ea634213b39d9da3f08..400ba3bb4075ecda9cfc23a05c2ea9f0
  })
  export const DiffQuery = Schema.Struct({
    ...WorkspaceRoutingQueryFields,
-@@ -345,7 +349,7 @@ export const SessionApi = HttpApi.make("session")
+@@ -70,6 +74,7 @@ export const SummarizePayload = Schema.Struct({
+ export const PromptPayload = Schema.Struct(Struct.omit(SessionPrompt.PromptInput.fields, ["sessionID"]))
+ export const CommandPayload = Schema.Struct(Struct.omit(SessionPrompt.CommandInput.fields, ["sessionID"]))
+ export const ShellPayload = Schema.Struct(Struct.omit(SessionPrompt.ShellInput.fields, ["sessionID"]))
++export const AbortQuery = Schema.Struct({ ...WorkspaceRoutingQueryFields, operationID: Schema.optional(Schema.String) })
+ export const RevertPayload = Schema.Struct(Struct.omit(SessionRevert.RevertInput.fields, ["sessionID"]))
+ export const PermissionResponsePayload = Schema.Struct({
+   response: PermissionV1.Reply,
+@@ -252,14 +257,14 @@ export const SessionApi = HttpApi.make("session")
+         ),
+         HttpApiEndpoint.post("abort", SessionPaths.abort, {
+           params: { sessionID: SessionID },
+-          query: WorkspaceRoutingQuery,
++          query: AbortQuery,
+           success: described(Schema.Boolean, "Aborted session"),
+           error: HttpApiError.BadRequest,
+         }).annotateMerge(
+           OpenApi.annotations({
+             identifier: "session.abort",
+             summary: "Abort session",
+-            description: "Abort an active session and stop any ongoing AI processing or command execution.",
++            description: "Abort an active session. An operation ID restricts cancellation to the matching execution.",
+           }),
+         ),
+         HttpApiEndpoint.post("init", SessionPaths.init, {
+@@ -345,7 +350,7 @@ export const SessionApi = HttpApi.make("session")
            query: WorkspaceRoutingQuery,
            payload: CommandPayload,
            success: described(SessionV1.WithParts, "Created message"),
@@ -695,10 +720,15 @@ index e297bdd0a84310fe521a3a30945a1c95333bdfeb..f797c97c24fc2eadba6a0932e3a1ecfa
 +  )
 +}
 diff --git c/packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts i/packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts
-index 662585020a643d5d2e933a9f74e391d32a7afac7..5e6c57064193b746f0ccd0001b66d20ed43f88f5 100644
+index 662585020a643d5d2e933a9f74e391d32a7afac7..0d124dae44a9c0441763e3f452ed0a339117ffc1 100644
 --- c/packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts
 +++ i/packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts
-@@ -8,7 +8,7 @@ import { SessionShare } from "@/share/session"
+@@ -1,3 +1,4 @@
++import { SessionExecution } from "@opencode-ai/core/session/execution"
+ import { PermissionV1 } from "@opencode-ai/core/v1/permission"
+ import { Agent } from "@/agent/agent"
+ import { SessionV1 } from "@opencode-ai/core/v1/session"
+@@ -8,7 +9,7 @@ import { SessionShare } from "@/share/session"
  import { Session } from "@/session/session"
  import { SessionCompaction } from "@/session/compaction"
  import { MessageV2 } from "@/session/message-v2"
@@ -707,7 +737,7 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..5e6c57064193b746f0ccd0001b66d20e
  import { SessionRevert } from "@/session/revert"
  import { SessionRunState } from "@/session/run-state"
  import { SessionStatus } from "@/session/status"
-@@ -16,9 +16,10 @@ import { SessionSummary } from "@/session/summary"
+@@ -16,9 +17,10 @@ import { SessionSummary } from "@/session/summary"
  import { Todo } from "@/session/todo"
  import { MessageID, PartID, SessionID } from "@/session/schema"
  import { NamedError } from "@opencode-ai/core/util/error"
@@ -719,7 +749,12 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..5e6c57064193b746f0ccd0001b66d20e
  import { HttpServerRequest, HttpServerResponse } from "effect/unstable/http"
  import { HttpApiBuilder, HttpApiError, HttpApiSchema } from "effect/unstable/httpapi"
  import { InstanceHttpApi } from "../api"
-@@ -36,7 +37,7 @@ import {
+@@ -32,11 +34,12 @@ import {
+   PermissionResponsePayload,
+   PromptPayload,
+   RevertPayload,
++  AbortQuery,
+   ShellPayload,
    SummarizePayload,
    UpdatePayload,
  } from "../groups/session"
@@ -728,7 +763,15 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..5e6c57064193b746f0ccd0001b66d20e
  import * as SessionError from "./session-errors"
  
  const tryParseJson = (text: string) =>
-@@ -71,6 +72,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -53,6 +56,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+     const revertSvc = yield* SessionRevert.Service
+     const compactSvc = yield* SessionCompaction.Service
+     const runState = yield* SessionRunState.Service
++    const execution = yield* SessionExecution.Service
+     const agentSvc = yield* Agent.Service
+     const permissionSvc = yield* Permission.Service
+     const statusSvc = yield* SessionStatus.Service
+@@ -71,11 +75,17 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
          start: ctx.query.start,
          search: ctx.query.search,
          limit: ctx.query.limit,
@@ -736,7 +779,18 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..5e6c57064193b746f0ccd0001b66d20e
        })
      })
  
-@@ -100,7 +102,11 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+     const status = Effect.fn("SessionHttpApi.status")(function* () {
+-      return Object.fromEntries(yield* statusSvc.list())
++      const statuses = yield* statusSvc.list()
++      for (const [sessionID, operationID] of yield* runState.operations) {
++        const status = statuses.get(sessionID)
++        statuses.set(sessionID, status?.type === "retry" ? { ...status, operationID } : { type: "busy", operationID })
++      }
++      return Object.fromEntries(statuses)
+     })
+ 
+     const requireSession = Effect.fn("SessionHttpApi.requireSession")(function* (sessionID: SessionID) {
+@@ -100,7 +110,11 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
        params: { sessionID: SessionID }
        query: typeof DiffQuery.Type
      }) {
@@ -749,7 +803,17 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..5e6c57064193b746f0ccd0001b66d20e
      })
  
      const messages = Effect.fn("SessionHttpApi.messages")(function* (ctx: {
-@@ -274,6 +280,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -229,7 +243,8 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+       return yield* fork({ params: ctx.params, payload })
+     })
+ 
+-    const abort = Effect.fn("SessionHttpApi.abort")(function* (ctx: { params: { sessionID: SessionID } }) {
++    const abort = Effect.fn("SessionHttpApi.abort")(function* (ctx: { params: { sessionID: SessionID }; query: typeof AbortQuery.Type }) {
++      if (ctx.query.operationID) return yield* runState.cancelOperation(ctx.params.sessionID, ctx.query.operationID)
+       yield* promptSvc.cancel(ctx.params.sessionID)
+       return true
+     })
+@@ -274,6 +289,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
        params: { sessionID: SessionID }
        payload: typeof SummarizePayload.Type
      }) {
@@ -757,7 +821,7 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..5e6c57064193b746f0ccd0001b66d20e
        yield* revertSvc.cleanup(yield* requireSession(ctx.params.sessionID))
        const messages = yield* SessionError.mapStorageNotFound(session.messages({ sessionID: ctx.params.sessionID }))
        const defaultAgent = yield* agentSvc.defaultAgent()
-@@ -290,6 +297,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -290,6 +306,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
        })
        yield* promptSvc.loop({ sessionID: ctx.params.sessionID })
        return true
@@ -765,7 +829,7 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..5e6c57064193b746f0ccd0001b66d20e
      })
  
      const prompt = Effect.fn("SessionHttpApi.prompt")(function* (ctx: {
-@@ -313,9 +321,14 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -313,9 +330,14 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
        payload: typeof PromptPayload.Type
      }) {
        yield* requireSession(ctx.params.sessionID)
@@ -781,7 +845,7 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..5e6c57064193b746f0ccd0001b66d20e
              yield* Effect.logError("prompt_async failed", { sessionID: ctx.params.sessionID, cause })
              yield* events.publish(Session.Event.Error, {
                sessionID: ctx.params.sessionID,
-@@ -325,6 +338,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -325,6 +347,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
          ),
          Effect.forkIn(scope, { startImmediately: true }),
        )
@@ -789,7 +853,7 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..5e6c57064193b746f0ccd0001b66d20e
        return HttpApiSchema.NoContent.make()
      })
  
-@@ -334,8 +348,14 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -334,8 +357,14 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
      }) {
        yield* requireSession(ctx.params.sessionID)
        return yield* promptSvc
@@ -806,7 +870,7 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..5e6c57064193b746f0ccd0001b66d20e
      })
  
      const shell = Effect.fn("SessionHttpApi.shell")(function* (ctx: {
-@@ -343,7 +363,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -343,7 +372,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
        payload: typeof ShellPayload.Type
      }) {
        yield* requireSession(ctx.params.sessionID)
@@ -815,6 +879,22 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..5e6c57064193b746f0ccd0001b66d20e
      })
  
      const revert = Effect.fn("SessionHttpApi.revert")(function* (ctx: {
+@@ -351,11 +380,15 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+       payload: typeof RevertPayload.Type
+     }) {
+       yield* requireSession(ctx.params.sessionID)
++      if ((yield* execution.active).has(ctx.params.sessionID))
++        return yield* SessionError.mapBusy(Effect.fail(new Session.BusyError({ sessionID: ctx.params.sessionID })))
+       return yield* SessionError.mapBusy(revertSvc.revert({ sessionID: ctx.params.sessionID, ...ctx.payload }))
+     })
+ 
+     const unrevert = Effect.fn("SessionHttpApi.unrevert")(function* (ctx: { params: { sessionID: SessionID } }) {
+       yield* requireSession(ctx.params.sessionID)
++      if ((yield* execution.active).has(ctx.params.sessionID))
++        return yield* SessionError.mapBusy(Effect.fail(new Session.BusyError({ sessionID: ctx.params.sessionID })))
+       return yield* SessionError.mapBusy(revertSvc.unrevert({ sessionID: ctx.params.sessionID }))
+     })
+ 
 diff --git c/packages/opencode/src/server/routes/instance/httpapi/middleware/authorization.ts i/packages/opencode/src/server/routes/instance/httpapi/middleware/authorization.ts
 index 61ce39ad39e0643758861e82220953399bb6c824..ea4dea6bd84345c73c37d9df4e442746fda5d171 100644
 --- c/packages/opencode/src/server/routes/instance/httpapi/middleware/authorization.ts
@@ -1120,7 +1200,7 @@ index 873abd834938ac1a03d705600a823b3836e06926..9cbc8608ec1ced56365c906ea358e9a8
      const workspaceID = url.pathname.startsWith("/api/")
        ? selectedV2WorkspaceID(url, session?.workspaceID)
 diff --git c/packages/opencode/src/server/routes/instance/httpapi/server.ts i/packages/opencode/src/server/routes/instance/httpapi/server.ts
-index fb9d2db65621540a514786f2061714f16b6c766c..64e6bb26ff9d3a3def2952f9df837e1b4e6741b3 100644
+index fb9d2db65621540a514786f2061714f16b6c766c..c56ef4e2ecc1d0209a79bda25cd2e0a9cf9647e4 100644
 --- c/packages/opencode/src/server/routes/instance/httpapi/server.ts
 +++ i/packages/opencode/src/server/routes/instance/httpapi/server.ts
 @@ -1,3 +1,8 @@
@@ -1219,7 +1299,7 @@ index fb9d2db65621540a514786f2061714f16b6c766c..64e6bb26ff9d3a3def2952f9df837e1b
      projectHandlers,
      projectCopyHandlers,
      ptyHandlers,
-@@ -266,12 +304,75 @@ const app = LayerNode.group([
+@@ -266,12 +304,76 @@ const app = LayerNode.group([
    ProjectV2.node,
    ProjectCopy.node,
    PtyTicket.node,
@@ -1255,9 +1335,10 @@ index fb9d2db65621540a514786f2061714f16b6c766c..64e6bb26ff9d3a3def2952f9df837e1b
 +  let executionV2: SessionExecution.Interface | undefined
 +  const executionProxy = SessionExecution.Service.of({
 +    active: Effect.suspend(() => executionV2!.active),
++    operations: Effect.suspend(() => executionV2!.operations!),
 +    resume: (id) => Effect.suspend(() => executionV2!.resume(id)),
 +    wake: (id) => Effect.suspend(() => executionV2!.wake(id)),
-+    interrupt: (id) => Effect.suspend(() => executionV2!.interrupt(id)),
++    interrupt: (id, operationID) => Effect.suspend(() => executionV2!.interrupt(id, operationID)),
 +  })
 +  const locationServiceMapV2 = Layer.unwrap(
 +    Effect.gen(function* () {
@@ -1296,7 +1377,7 @@ index fb9d2db65621540a514786f2061714f16b6c766c..64e6bb26ff9d3a3def2952f9df837e1b
  
    return Layer.mergeAll(
      rootApiRoutes,
-@@ -281,6 +382,10 @@ export function createRoutes(
+@@ -281,6 +383,10 @@ export function createRoutes(
      serverRoutes,
      docRoute,
      uiRoute,
@@ -1307,7 +1388,7 @@ index fb9d2db65621540a514786f2061714f16b6c766c..64e6bb26ff9d3a3def2952f9df837e1b
    ).pipe(
      Layer.provide([
        errorLayer,
-@@ -296,14 +401,17 @@ export function createRoutes(
+@@ -296,14 +402,17 @@ export function createRoutes(
      Layer.provide(locationLayer),
      Layer.provide(PtyEnvironment.layer),
      Layer.provide(
@@ -1328,7 +1409,7 @@ index fb9d2db65621540a514786f2061714f16b6c766c..64e6bb26ff9d3a3def2952f9df837e1b
      // Must stay last: layers provided later in this pipe build beneath earlier ones,
      // so Observability must come after every service graph. Otherwise eagerly forked
      // fibers (e.g. the ModelsDev background refresh) capture Effect's default stdout
-@@ -322,4 +430,14 @@ export const webHandler = lazy(() =>
+@@ -322,4 +431,14 @@ export const webHandler = lazy(() =>
    }),
  )
  
@@ -2545,10 +2626,10 @@ index 29c22038c3b6aaf7f4c26a38a4b8f95e0a819375..d9d3f70417e4364a8878894cf257ec53
      const url = new URL("http://localhost/session/status")
      expect(getWorkspaceRouteSessionID(url)).toBeNull()
 diff --git c/packages/sdk/js/src/v2/gen/sdk.gen.ts i/packages/sdk/js/src/v2/gen/sdk.gen.ts
-index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbdd086227a 100644
+index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f5543bcf6d4 100644
 --- c/packages/sdk/js/src/v2/gen/sdk.gen.ts
 +++ i/packages/sdk/js/src/v2/gen/sdk.gen.ts
-@@ -38,6 +38,240 @@ import type {
+@@ -38,6 +38,252 @@ import type {
    ExperimentalConsoleSwitchOrgResponses,
    ExperimentalControlPlaneMoveSessionErrors,
    ExperimentalControlPlaneMoveSessionResponses,
@@ -2746,6 +2827,8 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
 +  ExperimentalPositronicProjectTreeResponses,
 +  ExperimentalPositronicScheduleAuthorizationErrors,
 +  ExperimentalPositronicScheduleAuthorizationResponses,
++  ExperimentalPositronicScheduleCancelRunErrors,
++  ExperimentalPositronicScheduleCancelRunResponses,
 +  ExperimentalPositronicScheduleCreateErrors,
 +  ExperimentalPositronicScheduleCreateResponses,
 +  ExperimentalPositronicScheduleDeleteErrors,
@@ -2762,8 +2845,18 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
 +  ExperimentalPositronicScheduleResumeResponses,
 +  ExperimentalPositronicScheduleRetryRunErrors,
 +  ExperimentalPositronicScheduleRetryRunResponses,
++  ExperimentalPositronicScheduleSessionsErrors,
++  ExperimentalPositronicScheduleSessionsResponses,
++  ExperimentalPositronicScheduleTargetErrors,
++  ExperimentalPositronicScheduleTargetResponses,
 +  ExperimentalPositronicScheduleUpdatePromptErrors,
 +  ExperimentalPositronicScheduleUpdatePromptResponses,
++  ExperimentalPositronicSessionActivityErrors,
++  ExperimentalPositronicSessionActivityResponses,
++  ExperimentalPositronicSessionDelegationCancelErrors,
++  ExperimentalPositronicSessionDelegationCancelResponses,
++  ExperimentalPositronicSessionProcessCancelErrors,
++  ExperimentalPositronicSessionProcessCancelResponses,
 +  ExperimentalPositronicSessionProjectGetErrors,
 +  ExperimentalPositronicSessionProjectGetResponses,
 +  ExperimentalPositronicSessionProjectReceiptErrors,
@@ -2789,7 +2882,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
    ExperimentalProjectCopyGenerateNameErrors,
    ExperimentalProjectCopyGenerateNameResponses,
    ExperimentalResourceListErrors,
-@@ -130,6 +364,33 @@ import type {
+@@ -130,6 +376,34 @@ import type {
    PermissionRuleset,
    PermissionV2Reply,
    PermissionV2Source,
@@ -2811,6 +2904,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
 +  PositronicPolicyAuthorizeRequest,
 +  PositronicScheduleAuthorizationRequest,
 +  PositronicScheduleCreateRequest,
++  PositronicScheduleTargetUpdateRequest,
 +  PositronicScheduleUpdateRequest,
 +  PositronicSessionProjectTransitionRequest,
 +  PositronicSkillDeleteRequest,
@@ -2823,7 +2917,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
    ProjectCommands,
    ProjectCurrentErrors,
    ProjectCurrentResponses,
-@@ -922,6 +1183,4225 @@ export class Resource extends HeyApiClient {
+@@ -922,6 +1196,4433 @@ export class Resource extends HeyApiClient {
    }
  }
  
@@ -5040,10 +5134,126 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
 +  }
 +}
 +
++export class Delegation extends HeyApiClient {
++  /**
++   * Cancel one delegation owned by a session
++   *
++   * Cancel a delegation of the session. The delegation is authorized by the parent link and by the Location of the session, and the answer carries the state read back by the original identity, so a lost answer still shows the confirmed outcome. The cancel never touches another session or another Location.
++   */
++  public cancel<ThrowOnError extends boolean = false>(
++    parameters: {
++      sessionID: string
++      delegationID: string
++    },
++    options?: Options<never, ThrowOnError>,
++  ) {
++    const params = buildClientParams(
++      [parameters],
++      [
++        {
++          args: [
++            { in: "path", key: "sessionID" },
++            { in: "path", key: "delegationID" },
++          ],
++        },
++      ],
++    )
++    return (options?.client ?? this.client).post<
++      ExperimentalPositronicSessionDelegationCancelResponses,
++      ExperimentalPositronicSessionDelegationCancelErrors,
++      ThrowOnError
++    >({
++      url: "/experimental/positronic/session/{sessionID}/delegation/{delegationID}/cancel",
++      ...options,
++      ...params,
++    })
++  }
++}
++
++export class Process extends HeyApiClient {
++  /**
++   * Cancel one shell job owned by a session
++   *
++   * Cancel a shell job owned by the session and located in its Location. The supervisor that launched the process stops it, and the answer carries the state read back from the receipt, so a lost answer still shows the confirmed outcome.
++   */
++  public cancel<ThrowOnError extends boolean = false>(
++    parameters: {
++      sessionID: string
++      jobID: string
++    },
++    options?: Options<never, ThrowOnError>,
++  ) {
++    const params = buildClientParams(
++      [parameters],
++      [
++        {
++          args: [
++            { in: "path", key: "sessionID" },
++            { in: "path", key: "jobID" },
++          ],
++        },
++      ],
++    )
++    return (options?.client ?? this.client).post<
++      ExperimentalPositronicSessionProcessCancelResponses,
++      ExperimentalPositronicSessionProcessCancelErrors,
++      ThrowOnError
++    >({
++      url: "/experimental/positronic/session/{sessionID}/process/{jobID}/cancel",
++      ...options,
++      ...params,
++    })
++  }
++}
++
 +export class Session2 extends HeyApiClient {
++  /**
++   * Read the activity of a session
++   *
++   * Return the bounded evidence of one session: the inputs it still owes, the inputs it already settled, the delegations it owns and the shell jobs it owns. Every list is capped by `limit`, the delegations are read by the parent link and the Location of the session, and the shell jobs are read from their receipt. The read never promotes, disposes, wakes or spawns.
++   */
++  public activity<ThrowOnError extends boolean = false>(
++    parameters: {
++      sessionID: string
++      limit?: string
++    },
++    options?: Options<never, ThrowOnError>,
++  ) {
++    const params = buildClientParams(
++      [parameters],
++      [
++        {
++          args: [
++            { in: "path", key: "sessionID" },
++            { in: "query", key: "limit" },
++          ],
++        },
++      ],
++    )
++    return (options?.client ?? this.client).get<
++      ExperimentalPositronicSessionActivityResponses,
++      ExperimentalPositronicSessionActivityErrors,
++      ThrowOnError
++    >({
++      url: "/experimental/positronic/session/{sessionID}/activity",
++      ...options,
++      ...params,
++    })
++  }
++
 +  private _project?: Project2
 +  get project(): Project2 {
 +    return (this._project ??= new Project2({ client: this.client }))
++  }
++
++  private _delegation?: Delegation
++  get delegation(): Delegation {
++    return (this._delegation ??= new Delegation({ client: this.client }))
++  }
++
++  private _process?: Process
++  get process(): Process {
++    return (this._process ??= new Process({ client: this.client }))
 +  }
 +}
 +
@@ -5289,7 +5499,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
 +  /**
 +   * Create a session goal
 +   *
-+   * Create the sole non-terminal goal for a session. `projectKeyOrName` resolves the project through `Projects.Service.info`. Returns 409 when the session already has a non-terminal goal.
++   * Create the sole non-terminal goal for a session. `projectKeyOrName` resolves the project through `Projects.Service.info`. `continuation` defaults to off. Returns 409 when the session already has a non-terminal goal.
 +   */
 +  public create<ThrowOnError extends boolean = false>(
 +    parameters: {
@@ -5328,7 +5538,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
 +  /**
 +   * Edit a session goal
 +   *
-+   * Replace the objective of a non-terminal session goal. Returns 404 when no goal exists, 409 when the goal is terminal.
++   * Replace the objective of a non-terminal session goal. An omitted `continuation` leaves the current opt-in. Returns 404 when no goal exists, 409 when the goal is terminal.
 +   */
 +  public edit<ThrowOnError extends boolean = false>(
 +    parameters: {
@@ -5582,6 +5792,29 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
 +  }
 +
 +  /**
++   * List eligible V2 schedule sessions
++   *
++   * List active sessions with implicit-local placement in the selected registered project. This is read-only and does not wake sessions.
++   */
++  public sessions<ThrowOnError extends boolean = false>(
++    parameters: {
++      projectKey: string
++    },
++    options?: Options<never, ThrowOnError>,
++  ) {
++    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "projectKey" }] }])
++    return (options?.client ?? this.client).get<
++      ExperimentalPositronicScheduleSessionsResponses,
++      ExperimentalPositronicScheduleSessionsErrors,
++      ThrowOnError
++    >({
++      url: "/experimental/positronic/schedule/sessions",
++      ...options,
++      ...params,
++    })
++  }
++
++  /**
 +   * Delete schedule
 +   */
 +  public delete<ThrowOnError extends boolean = false>(
@@ -5652,6 +5885,43 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
 +      ThrowOnError
 +    >({
 +      url: "/experimental/positronic/schedule/{name}",
++      ...options,
++      ...params,
++      headers: {
++        "Content-Type": "application/json",
++        ...options?.headers,
++        ...params.headers,
++      },
++    })
++  }
++
++  /**
++   * Change verified schedule destination
++   */
++  public target<ThrowOnError extends boolean = false>(
++    parameters: {
++      name: string
++      positronicScheduleTargetUpdateRequest?: PositronicScheduleTargetUpdateRequest
++    },
++    options?: Options<never, ThrowOnError>,
++  ) {
++    const params = buildClientParams(
++      [parameters],
++      [
++        {
++          args: [
++            { in: "path", key: "name" },
++            { key: "positronicScheduleTargetUpdateRequest", map: "body" },
++          ],
++        },
++      ],
++    )
++    return (options?.client ?? this.client).put<
++      ExperimentalPositronicScheduleTargetResponses,
++      ExperimentalPositronicScheduleTargetErrors,
++      ThrowOnError
++    >({
++      url: "/experimental/positronic/schedule/{name}/target",
 +      ...options,
 +      ...params,
 +      headers: {
@@ -5772,6 +6042,38 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
 +      ThrowOnError
 +    >({
 +      url: "/experimental/positronic/schedule/{name}/runs",
++      ...options,
++      ...params,
++    })
++  }
++
++  /**
++   * Cancel a fixed shell run after the supervisor accepts the job id
++   */
++  public cancelRun<ThrowOnError extends boolean = false>(
++    parameters: {
++      name: string
++      runID: string
++    },
++    options?: Options<never, ThrowOnError>,
++  ) {
++    const params = buildClientParams(
++      [parameters],
++      [
++        {
++          args: [
++            { in: "path", key: "name" },
++            { in: "path", key: "runID" },
++          ],
++        },
++      ],
++    )
++    return (options?.client ?? this.client).post<
++      ExperimentalPositronicScheduleCancelRunResponses,
++      ExperimentalPositronicScheduleCancelRunErrors,
++      ThrowOnError
++    >({
++      url: "/experimental/positronic/schedule/{name}/runs/{runID}/cancel",
 +      ...options,
 +      ...params,
 +    })
@@ -7049,7 +7351,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
  export class ProjectCopy extends HeyApiClient {
    /**
     * Generate project copy name
-@@ -1266,6 +5746,11 @@ export class Experimental extends HeyApiClient {
+@@ -1266,6 +5967,11 @@ export class Experimental extends HeyApiClient {
      return (this._resource ??= new Resource({ client: this.client }))
    }
  
@@ -7061,7 +7363,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
    private _projectCopy?: ProjectCopy
    get projectCopy(): ProjectCopy {
      return (this._projectCopy ??= new ProjectCopy({ client: this.client }))
-@@ -1331,7 +5816,7 @@ export class Global extends HeyApiClient {
+@@ -1331,7 +6037,7 @@ export class Global extends HeyApiClient {
    /**
     * Get global events
     *
@@ -7070,7 +7372,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
     */
    public event<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
      return (options?.client ?? this.client).sse.get<GlobalEventResponses, GlobalEventErrors, ThrowOnError>({
-@@ -1826,7 +6311,7 @@ export class Find extends HeyApiClient {
+@@ -1826,7 +6532,7 @@ export class Find extends HeyApiClient {
    }
  }
  
@@ -7079,7 +7381,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
    /**
     * List files
     *
-@@ -2391,7 +6876,7 @@ export class Auth2 extends HeyApiClient {
+@@ -2391,7 +7097,7 @@ export class Auth2 extends HeyApiClient {
    }
  }
  
@@ -7088,7 +7390,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
    /**
     * Get MCP status
     *
-@@ -2527,7 +7012,7 @@ export class Mcp extends HeyApiClient {
+@@ -2527,7 +7233,7 @@ export class Mcp extends HeyApiClient {
    }
  }
  
@@ -7097,7 +7399,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
    /**
     * List all projects
     *
-@@ -3359,7 +7844,7 @@ export class Provider extends HeyApiClient {
+@@ -3359,7 +8065,7 @@ export class Provider extends HeyApiClient {
    }
  }
  
@@ -7106,7 +7408,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
    /**
     * List sessions
     *
-@@ -3375,6 +7860,7 @@ export class Session2 extends HeyApiClient {
+@@ -3375,6 +8081,7 @@ export class Session2 extends HeyApiClient {
        start?: number
        search?: string
        limit?: number
@@ -7114,7 +7416,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
      },
      options?: Options<never, ThrowOnError>,
    ) {
-@@ -3391,6 +7877,7 @@ export class Session2 extends HeyApiClient {
+@@ -3391,6 +8098,7 @@ export class Session2 extends HeyApiClient {
              { in: "query", key: "start" },
              { in: "query", key: "search" },
              { in: "query", key: "limit" },
@@ -7122,7 +7424,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
            ],
          },
        ],
-@@ -3675,6 +8162,7 @@ export class Session2 extends HeyApiClient {
+@@ -3675,6 +8383,7 @@ export class Session2 extends HeyApiClient {
        directory?: string
        workspace?: string
        messageID?: string
@@ -7130,7 +7432,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
      },
      options?: Options<never, ThrowOnError>,
    ) {
-@@ -3687,6 +8175,7 @@ export class Session2 extends HeyApiClient {
+@@ -3687,6 +8396,7 @@ export class Session2 extends HeyApiClient {
              { in: "query", key: "directory" },
              { in: "query", key: "workspace" },
              { in: "query", key: "messageID" },
@@ -7138,7 +7440,31 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
            ],
          },
        ],
-@@ -5059,7 +9548,7 @@ export class Location extends HeyApiClient {
+@@ -3908,13 +8618,14 @@ export class Session2 extends HeyApiClient {
+   /**
+    * Abort session
+    *
+-   * Abort an active session and stop any ongoing AI processing or command execution.
++   * Abort an active session. An operation ID restricts cancellation to the matching execution.
+    */
+   public abort<ThrowOnError extends boolean = false>(
+     parameters: {
+       sessionID: string
+       directory?: string
+       workspace?: string
++      operationID?: string
+     },
+     options?: Options<never, ThrowOnError>,
+   ) {
+@@ -3926,6 +8637,7 @@ export class Session2 extends HeyApiClient {
+             { in: "path", key: "sessionID" },
+             { in: "query", key: "directory" },
+             { in: "query", key: "workspace" },
++            { in: "query", key: "operationID" },
+           ],
+         },
+       ],
+@@ -5059,7 +9771,7 @@ export class Location extends HeyApiClient {
    }
  }
  
@@ -7147,7 +7473,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
    /**
     * List agents
     *
-@@ -5423,7 +9912,7 @@ export class Question2 extends HeyApiClient {
+@@ -5423,7 +10135,7 @@ export class Question2 extends HeyApiClient {
    }
  }
  
@@ -7156,7 +7482,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
    /**
     * List sessions
     *
-@@ -5474,6 +9963,7 @@ export class Session3 extends HeyApiClient {
+@@ -5474,6 +10186,7 @@ export class Session3 extends HeyApiClient {
    public create<ThrowOnError extends boolean = false>(
      parameters?: {
        id?: string
@@ -7164,7 +7490,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
        agent?: string
        model?: ModelRef
        location?: LocationRef
-@@ -5486,6 +9976,7 @@ export class Session3 extends HeyApiClient {
+@@ -5486,6 +10199,7 @@ export class Session3 extends HeyApiClient {
          {
            args: [
              { in: "body", key: "id" },
@@ -7172,7 +7498,36 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
              { in: "body", key: "agent" },
              { in: "body", key: "model" },
              { in: "body", key: "location" },
-@@ -6522,7 +11013,7 @@ export class Command2 extends HeyApiClient {
+@@ -5777,15 +10491,26 @@ export class Session3 extends HeyApiClient {
+   /**
+    * Interrupt session execution
+    *
+-   * Interrupt active execution owned by this OpenCode process. Idle interruption is a no-op.
++   * Interrupt active execution owned by this OpenCode process. An operation ID restricts interruption to the corresponding drain.
+    */
+   public interrupt<ThrowOnError extends boolean = false>(
+     parameters: {
+       sessionID: string
++      operationID?: string
+     },
+     options?: Options<never, ThrowOnError>,
+   ) {
+-    const params = buildClientParams([parameters], [{ args: [{ in: "path", key: "sessionID" }] }])
++    const params = buildClientParams(
++      [parameters],
++      [
++        {
++          args: [
++            { in: "path", key: "sessionID" },
++            { in: "query", key: "operationID" },
++          ],
++        },
++      ],
++    )
+     return (options?.client ?? this.client).post<V2SessionInterruptResponses, V2SessionInterruptErrors, ThrowOnError>({
+       url: "/api/session/{sessionID}/interrupt",
+       ...options,
+@@ -6522,7 +11247,7 @@ export class Command2 extends HeyApiClient {
    }
  }
  
@@ -7181,7 +7536,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
    /**
     * List skills
     *
-@@ -6998,14 +11489,14 @@ export class V2 extends HeyApiClient {
+@@ -6998,14 +11723,14 @@ export class V2 extends HeyApiClient {
      return (this._location ??= new Location({ client: this.client }))
    }
  
@@ -7202,7 +7557,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
    }
  
    private _model?: Model
-@@ -7043,9 +11534,9 @@ export class V2 extends HeyApiClient {
+@@ -7043,9 +11768,9 @@ export class V2 extends HeyApiClient {
      return (this._command ??= new Command2({ client: this.client }))
    }
  
@@ -7215,7 +7570,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
    }
  
    private _event?: Event2
-@@ -7127,9 +11618,9 @@ export class OpencodeClient extends HeyApiClient {
+@@ -7127,9 +11852,9 @@ export class OpencodeClient extends HeyApiClient {
      return (this._find ??= new Find({ client: this.client }))
    }
  
@@ -7228,7 +7583,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
    }
  
    private _instance?: Instance
-@@ -7162,14 +11653,14 @@ export class OpencodeClient extends HeyApiClient {
+@@ -7162,14 +11887,14 @@ export class OpencodeClient extends HeyApiClient {
      return (this._formatter ??= new Formatter({ client: this.client }))
    }
  
@@ -7249,7 +7604,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
    }
  
    private _pty?: Pty
-@@ -7192,9 +11683,9 @@ export class OpencodeClient extends HeyApiClient {
+@@ -7192,9 +11917,9 @@ export class OpencodeClient extends HeyApiClient {
      return (this._provider ??= new Provider({ client: this.client }))
    }
  
@@ -7263,22 +7618,23 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..ce0c23fe3485110bfee2b3543068acbd
  
    private _part?: Part
 diff --git c/packages/sdk/js/src/v2/gen/types.gen.ts i/packages/sdk/js/src/v2/gen/types.gen.ts
-index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58cb37572f1 100644
+index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..1f76b637ca313152883533ddf8c28c95aa95fb99 100644
 --- c/packages/sdk/js/src/v2/gen/types.gen.ts
 +++ i/packages/sdk/js/src/v2/gen/types.gen.ts
-@@ -19,8 +19,11 @@ export type Event =
+@@ -19,8 +19,12 @@ export type Event =
    | EventSessionNextAgentSwitched
    | EventSessionNextModelSwitched
    | EventSessionNextMoved
 +  | EventSessionNextPlacementChanged
    | EventSessionNextPrompted
    | EventSessionNextPromptAdmitted
++  | EventSessionNextPromptDispositioned
 +  | EventSessionNextPreparationFailed
 +  | EventSessionNextTitleUpdated
    | EventSessionNextContextUpdated
    | EventSessionNextSynthetic
    | EventSessionNextShellStarted
-@@ -155,6 +158,7 @@ export type SnapshotFileDiff = {
+@@ -155,6 +159,7 @@ export type SnapshotFileDiff = {
    additions: number
    deletions: number
    status?: "added" | "deleted" | "modified"
@@ -7286,7 +7642,23 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
  }
  
  export type PermissionAction = "allow" | "deny" | "ask"
-@@ -848,6 +852,22 @@ export type GlobalEvent = {
+@@ -676,6 +681,7 @@ export type SessionStatus =
+     }
+   | {
+       type: "retry"
++      operationID?: string
+       attempt: number
+       message: string
+       action?: {
+@@ -690,6 +696,7 @@ export type SessionStatus =
+     }
+   | {
+       type: "busy"
++      operationID?: string
+     }
+ 
+ export type QuestionOption = {
+@@ -848,6 +855,22 @@ export type GlobalEvent = {
            subdirectory?: string
          }
        }
@@ -7309,10 +7681,32 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
      | {
          id: string
          type: "session.next.prompted"
-@@ -870,6 +890,32 @@ export type GlobalEvent = {
+@@ -857,6 +880,7 @@ export type GlobalEvent = {
+           messageID: string
+           prompt: Prompt
            delivery: "steer" | "queue"
++          origin?: SessionInputOrigin
          }
        }
+     | {
+@@ -868,6 +892,44 @@ export type GlobalEvent = {
+           messageID: string
+           prompt: Prompt
+           delivery: "steer" | "queue"
++          origin?: SessionInputOrigin
++        }
++      }
++    | {
++        id: string
++        type: "session.next.prompt.dispositioned"
++        properties: {
++          timestamp: number
++          sessionID: string
++          messageID: string
++          disposition: "blocked" | "skipped"
++          reason: string
++        }
++      }
 +    | {
 +        id: string
 +        type: "session.next.preparation.failed"
@@ -7337,12 +7731,19 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
 +          timestamp: number
 +          sessionID: string
 +          title: string
-+        }
-+      }
+         }
+       }
      | {
-         id: string
-         type: "session.next.context.updated"
-@@ -952,7 +998,7 @@ export type GlobalEvent = {
+@@ -920,6 +982,8 @@ export type GlobalEvent = {
+           assistantMessageID: string
+           agent: string
+           model: ModelRef
++          mode?: string
++          parentID?: string
+           snapshot?: string
+         }
+       }
+@@ -952,7 +1016,7 @@ export type GlobalEvent = {
            timestamp: number
            sessionID: string
            assistantMessageID: string
@@ -7351,11 +7752,60 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
          }
        }
      | {
-@@ -1114,7 +1160,12 @@ export type GlobalEvent = {
+@@ -1029,6 +1093,7 @@ export type GlobalEvent = {
+           sessionID: string
+           assistantMessageID: string
+           callID: string
++          origin?: SessionInputOrigin
+           name: string
+         }
+       }
+@@ -1040,6 +1105,7 @@ export type GlobalEvent = {
+           sessionID: string
+           assistantMessageID: string
+           callID: string
++          origin?: SessionInputOrigin
+           delta: string
+         }
+       }
+@@ -1051,6 +1117,7 @@ export type GlobalEvent = {
+           sessionID: string
+           assistantMessageID: string
+           callID: string
++          origin?: SessionInputOrigin
+           text: string
+         }
+       }
+@@ -1062,6 +1129,7 @@ export type GlobalEvent = {
+           sessionID: string
+           assistantMessageID: string
+           callID: string
++          origin?: SessionInputOrigin
+           tool: string
+           input: {
+             [key: string]: unknown
+@@ -1080,6 +1148,7 @@ export type GlobalEvent = {
+           sessionID: string
+           assistantMessageID: string
+           callID: string
++          origin?: SessionInputOrigin
+           structured: {
+             [key: string]: unknown
+           }
+@@ -1094,6 +1163,7 @@ export type GlobalEvent = {
+           sessionID: string
+           assistantMessageID: string
+           callID: string
++          origin?: SessionInputOrigin
+           structured: {
+             [key: string]: unknown
+           }
+@@ -1114,7 +1184,13 @@ export type GlobalEvent = {
            sessionID: string
            assistantMessageID: string
            callID: string
 -          error: SessionErrorUnknown
++          origin?: SessionInputOrigin
 +          error: SessionFailure
 +          content?: Array<LlmToolContent>
 +          structured?: {
@@ -7365,19 +7815,20 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
            result?: unknown
            provider: {
              executed: boolean
-@@ -1611,8 +1662,11 @@ export type GlobalEvent = {
+@@ -1611,8 +1687,12 @@ export type GlobalEvent = {
      | SyncEventSessionNextAgentSwitched
      | SyncEventSessionNextModelSwitched
      | SyncEventSessionNextMoved
 +    | SyncEventSessionNextPlacementChanged
      | SyncEventSessionNextPrompted
      | SyncEventSessionNextPromptAdmitted
++    | SyncEventSessionNextPromptDispositioned
 +    | SyncEventSessionNextPreparationFailed
 +    | SyncEventSessionNextTitleUpdated
      | SyncEventSessionNextContextUpdated
      | SyncEventSessionNextSynthetic
      | SyncEventSessionNextShellStarted
-@@ -1680,6 +1734,21 @@ export type PermissionConfig =
+@@ -1680,6 +1760,21 @@ export type PermissionConfig =
        lsp?: PermissionRuleConfig
        doom_loop?: PermissionActionConfig
        skill?: PermissionRuleConfig
@@ -7399,7 +7850,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
        [key: string]: PermissionRuleConfig | PermissionActionConfig | undefined
      }
  
-@@ -2029,6 +2098,31 @@ export type Config = {
+@@ -2029,6 +2124,31 @@ export type Config = {
      continue_loop_on_deny?: boolean
      mcp_timeout?: number
      policies?: Array<ConfigV2ExperimentalPolicy>
@@ -7431,7 +7882,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
    }
  }
  
-@@ -2424,6 +2518,1190 @@ export type McpServerNotFoundError = {
+@@ -2424,6 +2544,1441 @@ export type McpServerNotFoundError = {
    message: string
  }
  
@@ -8074,15 +8525,103 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
 +    changedFiles: Array<string>
 +    limitations?: string
 +  }
++  revision?: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
++  continuation?: "off" | "on"
++  review?: {
++    state: string
++    decision?: string
++    reason?: string
++  }
 +}
 +
 +export type PositronicGoalRead = {
 +  goal?: PositronicGoal
 +}
 +
++export type PositronicActivityOrigin =
++  | {
++      type: "human"
++    }
++  | {
++      type: "schedule"
++      scheduleID: string
++      runID: string
++    }
++  | {
++      type: "delegation"
++      delegationID: string
++    }
++  | {
++      type: "goal"
++      goalID: string
++      decisionID: string
++      revision: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
++    }
++
++export type PositronicActivityInput = {
++  messageID: string
++  delivery: "steer" | "queue"
++  state: "admitted" | "promoted" | "dispositioned"
++  admittedAt: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
++  origin?: PositronicActivityOrigin
++  disposition?: "blocked" | "skipped"
++}
++
++export type PositronicActivityDelegation = {
++  id: string
++  childSessionID: string
++  state: "registered" | "linked" | "admitted" | "started" | "terminal"
++  phase: "admitted" | "progress" | "active" | "queued" | "cancel_requested" | "terminal"
++  origin:
++    | {
++        type: "tool"
++        assistantMessageID: string
++        toolCallID: string
++      }
++    | {
++        type: "schedule"
++        scheduleID: string
++        runID: string
++      }
++  mode: "sync" | "background"
++  outcome?: "success" | "failure" | "cancelled" | "uncertain"
++  cancelRequested: boolean
++}
++
++export type PositronicActivityProcess = {
++  id: string
++  toolCallID: string
++  state: "reserved" | "running" | "completed" | "error" | "cancelled" | "uncertain"
++  cancelRequested: boolean
++  reason?: string
++}
++
++export type PositronicSessionActivity = {
++  sessionID: string
++  location: string
++  inbox: {
++    pending: Array<PositronicActivityInput>
++    pendingTotal: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
++    settled: Array<PositronicActivityInput>
++    settledTotal: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
++  }
++  delegations: Array<PositronicActivityDelegation>
++  delegationsTotal: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
++  processes: Array<PositronicActivityProcess>
++  processesTotal: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
++}
++
++export type PositronicActivityCancel = {
++  delegation?: PositronicActivityDelegation
++  process?: PositronicActivityProcess
++  confirmed: boolean
++  detail: string
++}
++
 +export type PositronicGoalCreateRequest = {
 +  projectKeyOrName?: string
 +  objective: string
++  continuation?: "off" | "on"
 +}
 +
 +export type PositronicGoalMutation = {
@@ -8091,6 +8630,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
 +
 +export type PositronicGoalEditRequest = {
 +  objective: string
++  continuation?: "off" | "on"
 +}
 +
 +export type PositronicGoalLimitsUpdateRequest = {
@@ -8133,14 +8673,33 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
 +    name: string
 +    enabled: boolean
 +    kind: "cron" | "interval" | "once"
-+    trigger: "wake_session" | "run_skill" | "notify_only"
++    trigger: "wake_session" | "run_skill" | "notify_only" | "fixed_shell"
 +    prompt: string
++    action?: "shell"
++    command?: string
++    shell?: string
++    location?: string
++    directory?: string
++    deadlineMs?: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
++    directoryIdentity?: string
 +    cron?: string
 +    intervalMs?: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
 +    runAt?: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
 +    projectKey?: string
 +    projectPath?: string
 +    sessionID?: string
++    target?:
++      | {
++          generation: "v1"
++          sessionID: string
++        }
++      | {
++          generation: "v2"
++          sessionID: string
++          projectKey: string
++          projectPath: string
++          placementRevision?: number
++        }
 +    skill?: string
 +    grants?: Array<{
 +      permission: string
@@ -8154,10 +8713,23 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
 +  schedules: Array<PositronicScheduleSummary>
 +}
 +
++export type PositronicScheduleSession = {
++  id: string
++  title: string
++  projectKey: string
++  projectPath: string
++  directory: string
++  updatedAt: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
++}
++
++export type PositronicScheduleSessionList = {
++  sessions: Array<PositronicScheduleSession>
++}
++
 +export type PositronicScheduleCreateRequest = {
 +  name: string
 +  kind: "cron" | "interval" | "once"
-+  trigger: "wake_session" | "run_skill" | "notify_only"
++  trigger: "wake_session" | "run_skill" | "notify_only" | "fixed_shell"
 +  prompt: string
 +  cron?: string
 +  intervalMs?: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
@@ -8165,6 +8737,18 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
 +  projectKey?: string
 +  projectPath?: string
 +  sessionID?: string
++  target?:
++    | {
++        generation: "v1"
++        sessionID: string
++      }
++    | {
++        generation: "v2"
++        sessionID: string
++        projectKey: string
++        projectPath: string
++        placementRevision?: number
++      }
 +  skill?: string
 +  grants?: Array<{
 +    permission: string
@@ -8179,14 +8763,34 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
 +    name: string
 +    enabled: boolean
 +    kind: "cron" | "interval" | "once"
-+    trigger: "wake_session" | "run_skill" | "notify_only"
++    trigger: "wake_session" | "run_skill" | "notify_only" | "fixed_shell"
 +    prompt: string
++    action?: "shell"
++    command?: string
++    shell?: string
++    location?: string
++    directory?: string
++    deadlineMs?: number
++    directoryIdentity?: string
 +    cron?: string
 +    intervalMs?: number
 +    runAt?: number
 +    projectKey?: string
 +    projectPath?: string
 +    sessionID?: string
++    target?:
++      | {
++          generation: "v1"
++          sessionID: string
++        }
++      | {
++          generation: "v2"
++          sessionID: string
++          projectKey: string
++          projectPath: string
++          placementRevision?: number
++        }
++    authorizationInvalidatedAt?: number
 +    skill?: string
 +    grants?: Array<{
 +      permission: string
@@ -8209,14 +8813,34 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
 +    name: string
 +    enabled: boolean
 +    kind: "cron" | "interval" | "once"
-+    trigger: "wake_session" | "run_skill" | "notify_only"
++    trigger: "wake_session" | "run_skill" | "notify_only" | "fixed_shell"
 +    prompt: string
++    action?: "shell"
++    command?: string
++    shell?: string
++    location?: string
++    directory?: string
++    deadlineMs?: number
++    directoryIdentity?: string
 +    cron?: string
 +    intervalMs?: number
 +    runAt?: number
 +    projectKey?: string
 +    projectPath?: string
 +    sessionID?: string
++    target?:
++      | {
++          generation: "v1"
++          sessionID: string
++        }
++      | {
++          generation: "v2"
++          sessionID: string
++          projectKey: string
++          projectPath: string
++          placementRevision?: number
++        }
++    authorizationInvalidatedAt?: number
 +    skill?: string
 +    grants?: Array<{
 +      permission: string
@@ -8227,6 +8851,64 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
 +    updatedAt: number
 +  }
 +  confirmAuthorizationInvalidation?: boolean
++}
++
++export type PositronicScheduleTargetUpdateRequest = {
++  target?:
++    | {
++        generation: "v1"
++        sessionID: string
++      }
++    | {
++        generation: "v2"
++        sessionID: string
++        projectKey: string
++        projectPath: string
++        placementRevision?: number
++      }
++  expected: {
++    schemaVersion: 1
++    id: string
++    name: string
++    enabled: boolean
++    kind: "cron" | "interval" | "once"
++    trigger: "wake_session" | "run_skill" | "notify_only" | "fixed_shell"
++    prompt: string
++    action?: "shell"
++    command?: string
++    shell?: string
++    location?: string
++    directory?: string
++    deadlineMs?: number
++    directoryIdentity?: string
++    cron?: string
++    intervalMs?: number
++    runAt?: number
++    projectKey?: string
++    projectPath?: string
++    sessionID?: string
++    target?:
++      | {
++          generation: "v1"
++          sessionID: string
++        }
++      | {
++          generation: "v2"
++          sessionID: string
++          projectKey: string
++          projectPath: string
++          placementRevision?: number
++        }
++    authorizationInvalidatedAt?: number
++    skill?: string
++    grants?: Array<{
++      permission: string
++      pattern: string
++    }>
++    approvalFingerprint?: string
++    createdAt: number
++    updatedAt: number
++  }
 +}
 +
 +export type PositronicScheduleAuthorizationRequest = {
@@ -8240,14 +8922,34 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
 +    name: string
 +    enabled: boolean
 +    kind: "cron" | "interval" | "once"
-+    trigger: "wake_session" | "run_skill" | "notify_only"
++    trigger: "wake_session" | "run_skill" | "notify_only" | "fixed_shell"
 +    prompt: string
++    action?: "shell"
++    command?: string
++    shell?: string
++    location?: string
++    directory?: string
++    deadlineMs?: number
++    directoryIdentity?: string
 +    cron?: string
 +    intervalMs?: number
 +    runAt?: number
 +    projectKey?: string
 +    projectPath?: string
 +    sessionID?: string
++    target?:
++      | {
++          generation: "v1"
++          sessionID: string
++        }
++      | {
++          generation: "v2"
++          sessionID: string
++          projectKey: string
++          projectPath: string
++          placementRevision?: number
++        }
++    authorizationInvalidatedAt?: number
 +    skill?: string
 +    grants?: Array<{
 +      permission: string
@@ -8622,7 +9324,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
  export type Project = {
    id: string
    worktree: string
-@@ -2598,6 +3876,12 @@ export type SubtaskPartInput = {
+@@ -2598,6 +4153,12 @@ export type SubtaskPartInput = {
    command?: string
  }
  
@@ -8635,7 +9337,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
  export type SessionBusyError = {
    _tag: "SessionBusyError"
    sessionID: string
-@@ -2698,6 +3982,12 @@ export type InvalidCursorError = {
+@@ -2698,8 +4259,15 @@ export type InvalidCursorError = {
    message: string
  }
  
@@ -8647,8 +9349,11 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
 +
  export type SessionActive = {
    type: "running"
++  operationID?: string
  }
-@@ -2714,18 +4004,6 @@ export type PromptInput = {
+ 
+ export type SessionNotFoundError = {
+@@ -2714,18 +4282,6 @@ export type PromptInput = {
    agents?: Array<PromptAgentAttachment>
  }
  
@@ -8667,31 +9372,33 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
  export type MessageNotFoundError = {
    _tag: "MessageNotFoundError"
    sessionID: string
-@@ -2743,8 +4021,11 @@ export type SessionDurableEvent =
+@@ -2743,8 +4299,12 @@ export type SessionDurableEvent =
    | SessionNextAgentSwitched
    | SessionNextModelSwitched
    | SessionNextMoved
 +  | SessionNextPlacementChanged
    | SessionNextPrompted
    | SessionNextPromptAdmitted
++  | SessionNextPromptDispositioned
 +  | SessionNextPreparationFailed
 +  | SessionNextTitleUpdated
    | SessionNextContextUpdated
    | SessionNextSynthetic
    | SessionNextShellStarted
-@@ -2870,8 +4151,11 @@ export type V2Event =
+@@ -2870,8 +4430,12 @@ export type V2Event =
    | SessionNextAgentSwitched
    | SessionNextModelSwitched
    | SessionNextMoved
 +  | SessionNextPlacementChanged
    | SessionNextPrompted
    | SessionNextPromptAdmitted
++  | SessionNextPromptDispositioned
 +  | SessionNextPreparationFailed
 +  | SessionNextTitleUpdated
    | SessionNextContextUpdated
    | SessionNextSynthetic
    | SessionNextShellStarted
-@@ -2960,10 +4244,6 @@ export type ProjectCopyError = {
+@@ -2960,10 +4524,6 @@ export type ProjectCopyError = {
    }
  }
  
@@ -8702,7 +9409,32 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
  export type EventTuiPromptAppend2 = {
    id: string
    type: "tui.prompt.append"
-@@ -3073,6 +4353,76 @@ export type SessionErrorUnknown = {
+@@ -3068,11 +4628,101 @@ export type PromptAgentAttachment = {
+   source?: PromptSource
+ }
+ 
++export type SessionInputOrigin =
++  | {
++      type: "human"
++    }
++  | {
++      type: "schedule"
++      scheduleID: string
++      runID: string
++    }
++  | {
++      type: "delegation"
++      delegationID: string
++    }
++  | {
++      type: "goal"
++      goalID: string
++      decisionID: string
++      revision: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
++    }
++
+ export type SessionErrorUnknown = {
+   type: "unknown"
    message: string
  }
  
@@ -8779,7 +9511,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
  export type LlmProviderMetadata = {
    [key: string]: {
      [key: string]: unknown
-@@ -3352,6 +4702,29 @@ export type SyncEventSessionNextMoved = {
+@@ -3352,6 +5002,29 @@ export type SyncEventSessionNextMoved = {
    }
  }
  
@@ -8809,10 +9541,41 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
  export type SyncEventSessionNextPrompted = {
    type: "sync"
    id: string
-@@ -3388,6 +4761,46 @@ export type SyncEventSessionNextPromptAdmitted = {
+@@ -3366,6 +5039,7 @@ export type SyncEventSessionNextPrompted = {
+       messageID: string
+       prompt: Prompt
+       delivery: "steer" | "queue"
++      origin?: SessionInputOrigin
+     }
    }
  }
- 
+@@ -3384,6 +5058,65 @@ export type SyncEventSessionNextPromptAdmitted = {
+       messageID: string
+       prompt: Prompt
+       delivery: "steer" | "queue"
++      origin?: SessionInputOrigin
++    }
++  }
++}
++
++export type SyncEventSessionNextPromptDispositioned = {
++  type: "sync"
++  id: string
++  syncEvent: {
++    type: "session.next.prompt.dispositioned.1"
++    id: string
++    seq: number
++    aggregateID: string
++    data: {
++      timestamp: number
++      sessionID: string
++      messageID: string
++      disposition: "blocked" | "skipped"
++      reason: string
++    }
++  }
++}
++
 +export type SyncEventSessionNextPreparationFailed = {
 +  type: "sync"
 +  id: string
@@ -8849,14 +9612,19 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
 +      timestamp: number
 +      sessionID: string
 +      title: string
-+    }
-+  }
-+}
-+
- export type SyncEventSessionNextContextUpdated = {
-   type: "sync"
-   id: string
-@@ -3517,7 +4930,7 @@ export type SyncEventSessionNextStepFailed = {
+     }
+   }
+ }
+@@ -3471,6 +5204,8 @@ export type SyncEventSessionNextStepStarted = {
+       assistantMessageID: string
+       agent: string
+       model: ModelRef
++      mode?: string
++      parentID?: string
+       snapshot?: string
+     }
+   }
+@@ -3517,7 +5252,7 @@ export type SyncEventSessionNextStepFailed = {
        timestamp: number
        sessionID: string
        assistantMessageID: string
@@ -8865,11 +9633,52 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
      }
    }
  }
-@@ -3716,7 +5129,12 @@ export type SyncEventSessionNextToolFailed = {
+@@ -3607,6 +5342,7 @@ export type SyncEventSessionNextToolInputStarted = {
+       sessionID: string
+       assistantMessageID: string
+       callID: string
++      origin?: SessionInputOrigin
+       name: string
+     }
+   }
+@@ -3625,6 +5361,7 @@ export type SyncEventSessionNextToolInputEnded = {
+       sessionID: string
+       assistantMessageID: string
+       callID: string
++      origin?: SessionInputOrigin
+       text: string
+     }
+   }
+@@ -3643,6 +5380,7 @@ export type SyncEventSessionNextToolCalled = {
+       sessionID: string
+       assistantMessageID: string
+       callID: string
++      origin?: SessionInputOrigin
+       tool: string
+       input: {
+         [key: string]: unknown
+@@ -3668,6 +5406,7 @@ export type SyncEventSessionNextToolProgress = {
+       sessionID: string
+       assistantMessageID: string
+       callID: string
++      origin?: SessionInputOrigin
+       structured: {
+         [key: string]: unknown
+       }
+@@ -3689,6 +5428,7 @@ export type SyncEventSessionNextToolSuccess = {
+       sessionID: string
+       assistantMessageID: string
+       callID: string
++      origin?: SessionInputOrigin
+       structured: {
+         [key: string]: unknown
+       }
+@@ -3716,7 +5456,13 @@ export type SyncEventSessionNextToolFailed = {
        sessionID: string
        assistantMessageID: string
        callID: string
 -      error: SessionErrorUnknown
++      origin?: SessionInputOrigin
 +      error: SessionFailure
 +      content?: Array<LlmToolContent>
 +      structured?: {
@@ -8879,7 +9688,16 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
        result?: unknown
        provider: {
          executed: boolean
-@@ -4083,7 +5501,8 @@ export type SessionMessageToolStateError = {
+@@ -3945,6 +5691,8 @@ export type SessionInputAdmitted = {
+   sessionID: string
+   prompt: Prompt
+   delivery: "steer" | "queue"
++  origin?: SessionInputOrigin
++  disposition?: "blocked" | "skipped"
+   timeCreated: number
+   promotedSeq?: number
+ }
+@@ -4083,7 +5831,8 @@ export type SessionMessageToolStateError = {
    structured: {
      [key: string]: unknown
    }
@@ -8889,7 +9707,16 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
    result?: unknown
  }
  
-@@ -4138,7 +5557,7 @@ export type SessionMessageAssistant = {
+@@ -4120,6 +5869,8 @@ export type SessionMessageAssistant = {
+   }
+   type: "assistant"
+   agent: string
++  mode?: string
++  parentID?: string
+   model: ModelRef
+   content: Array<SessionMessageAssistantText | SessionMessageAssistantReasoning | SessionMessageAssistantTool>
+   snapshot?: {
+@@ -4138,7 +5889,7 @@ export type SessionMessageAssistant = {
        write: number
      }
    }
@@ -8898,7 +9725,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
  }
  
  export type SessionMessageCompaction = {
-@@ -4225,6 +5644,32 @@ export type SessionNextMoved = {
+@@ -4225,6 +5976,32 @@ export type SessionNextMoved = {
    }
  }
  
@@ -8931,10 +9758,43 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
  export type SessionNextPrompted = {
    id: string
    metadata?: {
-@@ -4267,6 +5712,47 @@ export type SessionNextPromptAdmitted = {
+@@ -4243,6 +6020,7 @@ export type SessionNextPrompted = {
+     messageID: string
+     prompt: Prompt
+     delivery: "steer" | "queue"
++    origin?: SessionInputOrigin
    }
  }
  
+@@ -4264,6 +6042,69 @@ export type SessionNextPromptAdmitted = {
+     messageID: string
+     prompt: Prompt
+     delivery: "steer" | "queue"
++    origin?: SessionInputOrigin
++  }
++}
++
++export type SessionNextPromptDispositioned = {
++  id: string
++  metadata?: {
++    [key: string]: unknown
++  }
++  type: "session.next.prompt.dispositioned"
++  durable?: {
++    aggregateID: string
++    seq: number
++    version: number
++  }
++  location?: LocationRef
++  data: {
++    timestamp: number
++    sessionID: string
++    messageID: string
++    disposition: "blocked" | "skipped"
++    reason: string
++  }
++}
++
 +export type SessionNextPreparationFailed = {
 +  id: string
 +  metadata?: {
@@ -8973,13 +9833,19 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
 +    timestamp: number
 +    sessionID: string
 +    title: string
-+  }
-+}
-+
- export type SessionNextContextUpdated = {
-   id: string
-   metadata?: {
-@@ -4418,7 +5904,7 @@ export type SessionNextStepFailed = {
+   }
+ }
+ 
+@@ -4366,6 +6207,8 @@ export type SessionNextStepStarted = {
+     assistantMessageID: string
+     agent: string
+     model: ModelRef
++    mode?: string
++    parentID?: string
+     snapshot?: string
+   }
+ }
+@@ -4418,7 +6261,7 @@ export type SessionNextStepFailed = {
      timestamp: number
      sessionID: string
      assistantMessageID: string
@@ -8988,11 +9854,52 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
    }
  }
  
-@@ -4604,7 +6090,12 @@ export type SessionNextToolFailed = {
+@@ -4480,6 +6323,7 @@ export type SessionNextToolInputStarted = {
+     sessionID: string
+     assistantMessageID: string
+     callID: string
++    origin?: SessionInputOrigin
+     name: string
+   }
+ }
+@@ -4501,6 +6345,7 @@ export type SessionNextToolInputEnded = {
+     sessionID: string
+     assistantMessageID: string
+     callID: string
++    origin?: SessionInputOrigin
+     text: string
+   }
+ }
+@@ -4522,6 +6367,7 @@ export type SessionNextToolCalled = {
+     sessionID: string
+     assistantMessageID: string
+     callID: string
++    origin?: SessionInputOrigin
+     tool: string
+     input: {
+       [key: string]: unknown
+@@ -4550,6 +6396,7 @@ export type SessionNextToolProgress = {
+     sessionID: string
+     assistantMessageID: string
+     callID: string
++    origin?: SessionInputOrigin
+     structured: {
+       [key: string]: unknown
+     }
+@@ -4574,6 +6421,7 @@ export type SessionNextToolSuccess = {
+     sessionID: string
+     assistantMessageID: string
+     callID: string
++    origin?: SessionInputOrigin
+     structured: {
+       [key: string]: unknown
+     }
+@@ -4604,7 +6452,13 @@ export type SessionNextToolFailed = {
      sessionID: string
      assistantMessageID: string
      callID: string
 -    error: SessionErrorUnknown
++    origin?: SessionInputOrigin
 +    error: SessionFailure
 +    content?: Array<LlmToolContent>
 +    structured?: {
@@ -9002,10 +9909,30 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
      result?: unknown
      provider: {
        executed: boolean
-@@ -4774,6 +6265,59 @@ export type SessionNextRevertCommitted = {
+@@ -4774,6 +6628,99 @@ export type SessionNextRevertCommitted = {
    }
  }
  
++export type SessionInputOrigin3 =
++  | {
++      type: "human"
++    }
++  | {
++      type: "schedule"
++      scheduleID: string
++      runID: string
++    }
++  | {
++      type: "delegation"
++      delegationID: string
++    }
++  | {
++      type: "goal"
++      goalID: string
++      decisionID: string
++      revision: number | "NaN" | "Infinity" | "-Infinity"
++    }
++
 +export type SessionErrorAuthentication1 = {
 +  type: "authentication"
 +  message: string
@@ -9059,10 +9986,38 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
 +  requestId?: string
 +}
 +
++export type SessionInputOrigin4 =
++  | {
++      type: "human"
++    }
++  | {
++      type: "schedule"
++      scheduleID: string
++      runID: string
++    }
++  | {
++      type: "delegation"
++      delegationID: string
++    }
++  | {
++      type: "goal"
++      goalID: string
++      decisionID: string
++      revision: number | "NaN" | "Infinity" | "-Infinity"
++    }
++
  export type ModelApi =
    | {
        id: string
-@@ -6284,6 +7828,23 @@ export type EventSessionNextMoved = {
+@@ -5279,6 +7226,7 @@ export type SessionNextToolInputDelta = {
+     sessionID: string
+     assistantMessageID: string
+     callID: string
++    origin?: SessionInputOrigin4
+     delta: string
+   }
+ }
+@@ -6284,6 +8232,43 @@ export type EventSessionNextMoved = {
    }
  }
  
@@ -9083,13 +10038,57 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
 +  }
 +}
 +
++export type SessionInputOrigin5 =
++  | {
++      type: "human"
++    }
++  | {
++      type: "schedule"
++      scheduleID: string
++      runID: string
++    }
++  | {
++      type: "delegation"
++      delegationID: string
++    }
++  | {
++      type: "goal"
++      goalID: string
++      decisionID: string
++      revision: number | "NaN" | "Infinity" | "-Infinity"
++    }
++
  export type EventSessionNextPrompted = {
    id: string
    type: "session.next.prompted"
-@@ -6308,6 +7869,29 @@ export type EventSessionNextPromptAdmitted = {
+@@ -6293,6 +8278,7 @@ export type EventSessionNextPrompted = {
+     messageID: string
+     prompt: Prompt
+     delivery: "steer" | "queue"
++    origin?: SessionInputOrigin5
    }
  }
  
+@@ -6305,6 +8291,42 @@ export type EventSessionNextPromptAdmitted = {
+     messageID: string
+     prompt: Prompt
+     delivery: "steer" | "queue"
++    origin?: SessionInputOrigin5
++  }
++}
++
++export type EventSessionNextPromptDispositioned = {
++  id: string
++  type: "session.next.prompt.dispositioned"
++  properties: {
++    timestamp: number
++    sessionID: string
++    messageID: string
++    disposition: "blocked" | "skipped"
++    reason: string
++  }
++}
++
 +export type EventSessionNextPreparationFailed = {
 +  id: string
 +  type: "session.next.preparation.failed"
@@ -9110,13 +10109,19 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
 +    timestamp: number
 +    sessionID: string
 +    title: string
-+  }
-+}
-+
- export type EventSessionNextContextUpdated = {
-   id: string
-   type: "session.next.context.updated"
-@@ -6389,6 +7973,59 @@ export type EventSessionNextStepEnded = {
+   }
+ }
+ 
+@@ -6362,6 +8384,8 @@ export type EventSessionNextStepStarted = {
+     assistantMessageID: string
+     agent: string
+     model: ModelRef
++    mode?: string
++    parentID?: string
+     snapshot?: string
+   }
+ }
+@@ -6389,6 +8413,59 @@ export type EventSessionNextStepEnded = {
    }
  }
  
@@ -9176,7 +10181,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
  export type EventSessionNextStepFailed = {
    id: string
    type: "session.next.step.failed"
-@@ -6396,7 +8033,7 @@ export type EventSessionNextStepFailed = {
+@@ -6396,7 +8473,7 @@ export type EventSessionNextStepFailed = {
      timestamp: number
      sessionID: string
      assistantMessageID: string
@@ -9185,11 +10190,87 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
    }
  }
  
-@@ -6571,7 +8208,12 @@ export type EventSessionNextToolFailed = {
+@@ -6472,6 +8549,26 @@ export type EventSessionNextReasoningEnded = {
+   }
+ }
+ 
++export type SessionInputOrigin6 =
++  | {
++      type: "human"
++    }
++  | {
++      type: "schedule"
++      scheduleID: string
++      runID: string
++    }
++  | {
++      type: "delegation"
++      delegationID: string
++    }
++  | {
++      type: "goal"
++      goalID: string
++      decisionID: string
++      revision: number | "NaN" | "Infinity" | "-Infinity"
++    }
++
+ export type EventSessionNextToolInputStarted = {
+   id: string
+   type: "session.next.tool.input.started"
+@@ -6480,6 +8577,7 @@ export type EventSessionNextToolInputStarted = {
+     sessionID: string
+     assistantMessageID: string
+     callID: string
++    origin?: SessionInputOrigin6
+     name: string
+   }
+ }
+@@ -6492,6 +8590,7 @@ export type EventSessionNextToolInputDelta = {
+     sessionID: string
+     assistantMessageID: string
+     callID: string
++    origin?: SessionInputOrigin6
+     delta: string
+   }
+ }
+@@ -6504,6 +8603,7 @@ export type EventSessionNextToolInputEnded = {
+     sessionID: string
+     assistantMessageID: string
+     callID: string
++    origin?: SessionInputOrigin6
+     text: string
+   }
+ }
+@@ -6516,6 +8616,7 @@ export type EventSessionNextToolCalled = {
+     sessionID: string
+     assistantMessageID: string
+     callID: string
++    origin?: SessionInputOrigin6
+     tool: string
+     input: {
+       [key: string]: unknown
+@@ -6535,6 +8636,7 @@ export type EventSessionNextToolProgress = {
+     sessionID: string
+     assistantMessageID: string
+     callID: string
++    origin?: SessionInputOrigin6
+     structured: {
+       [key: string]: unknown
+     }
+@@ -6550,6 +8652,7 @@ export type EventSessionNextToolSuccess = {
+     sessionID: string
+     assistantMessageID: string
+     callID: string
++    origin?: SessionInputOrigin6
+     structured: {
+       [key: string]: unknown
+     }
+@@ -6571,7 +8674,13 @@ export type EventSessionNextToolFailed = {
      sessionID: string
      assistantMessageID: string
      callID: string
 -    error: SessionErrorUnknown
++    origin?: SessionInputOrigin6
 +    error: SessionFailure
 +    content?: Array<LlmToolContent>
 +    structured?: {
@@ -9199,7 +10280,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
      result?: unknown
      provider: {
        executed: boolean
-@@ -8705,6 +10347,6831 @@ export type McpDisconnectResponses = {
+@@ -8705,6 +10814,7178 @@ export type McpDisconnectResponses = {
  
  export type McpDisconnectResponse = McpDisconnectResponses[keyof McpDisconnectResponses]
  
@@ -13060,6 +14141,129 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
 +export type ExperimentalPositronicGoalReadResponse =
 +  ExperimentalPositronicGoalReadResponses[keyof ExperimentalPositronicGoalReadResponses]
 +
++export type ExperimentalPositronicSessionActivityData = {
++  body?: never
++  path: {
++    sessionID: string
++  }
++  query?: {
++    limit?: string
++  }
++  url: "/experimental/positronic/session/{sessionID}/activity"
++}
++
++export type ExperimentalPositronicSessionActivityErrors = {
++  /**
++   * BadRequest | InvalidRequestError
++   */
++  400: EffectHttpApiErrorBadRequest | InvalidRequestError
++  /**
++   * Not found
++   */
++  404: NotFoundError
++  /**
++   * InternalServerError
++   */
++  500: EffectHttpApiErrorInternalServerError
++}
++
++export type ExperimentalPositronicSessionActivityError =
++  ExperimentalPositronicSessionActivityErrors[keyof ExperimentalPositronicSessionActivityErrors]
++
++export type ExperimentalPositronicSessionActivityResponses = {
++  /**
++   * Positronic session activity
++   */
++  200: PositronicSessionActivity
++}
++
++export type ExperimentalPositronicSessionActivityResponse =
++  ExperimentalPositronicSessionActivityResponses[keyof ExperimentalPositronicSessionActivityResponses]
++
++export type ExperimentalPositronicSessionDelegationCancelData = {
++  body?: never
++  path: {
++    sessionID: string
++    delegationID: string
++  }
++  query?: never
++  url: "/experimental/positronic/session/{sessionID}/delegation/{delegationID}/cancel"
++}
++
++export type ExperimentalPositronicSessionDelegationCancelErrors = {
++  /**
++   * BadRequest | InvalidRequestError
++   */
++  400: EffectHttpApiErrorBadRequest | InvalidRequestError
++  /**
++   * Not found
++   */
++  404: NotFoundError
++  /**
++   * Conflict
++   */
++  409: EffectHttpApiErrorConflict
++  /**
++   * InternalServerError
++   */
++  500: EffectHttpApiErrorInternalServerError
++}
++
++export type ExperimentalPositronicSessionDelegationCancelError =
++  ExperimentalPositronicSessionDelegationCancelErrors[keyof ExperimentalPositronicSessionDelegationCancelErrors]
++
++export type ExperimentalPositronicSessionDelegationCancelResponses = {
++  /**
++   * Confirmed state of the delegation after the cancel
++   */
++  200: PositronicActivityCancel
++}
++
++export type ExperimentalPositronicSessionDelegationCancelResponse =
++  ExperimentalPositronicSessionDelegationCancelResponses[keyof ExperimentalPositronicSessionDelegationCancelResponses]
++
++export type ExperimentalPositronicSessionProcessCancelData = {
++  body?: never
++  path: {
++    sessionID: string
++    jobID: string
++  }
++  query?: never
++  url: "/experimental/positronic/session/{sessionID}/process/{jobID}/cancel"
++}
++
++export type ExperimentalPositronicSessionProcessCancelErrors = {
++  /**
++   * BadRequest | InvalidRequestError
++   */
++  400: EffectHttpApiErrorBadRequest | InvalidRequestError
++  /**
++   * Not found
++   */
++  404: NotFoundError
++  /**
++   * Conflict
++   */
++  409: EffectHttpApiErrorConflict
++  /**
++   * InternalServerError
++   */
++  500: EffectHttpApiErrorInternalServerError
++}
++
++export type ExperimentalPositronicSessionProcessCancelError =
++  ExperimentalPositronicSessionProcessCancelErrors[keyof ExperimentalPositronicSessionProcessCancelErrors]
++
++export type ExperimentalPositronicSessionProcessCancelResponses = {
++  /**
++   * Confirmed state of the shell job after the cancel
++   */
++  200: PositronicActivityCancel
++}
++
++export type ExperimentalPositronicSessionProcessCancelResponse =
++  ExperimentalPositronicSessionProcessCancelResponses[keyof ExperimentalPositronicSessionProcessCancelResponses]
++
 +export type ExperimentalPositronicGoalCreateData = {
 +  body?: PositronicGoalCreateRequest
 +  path: {
@@ -13421,6 +14625,47 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
 +export type ExperimentalPositronicScheduleCreateResponse =
 +  ExperimentalPositronicScheduleCreateResponses[keyof ExperimentalPositronicScheduleCreateResponses]
 +
++export type ExperimentalPositronicScheduleSessionsData = {
++  body?: never
++  path?: never
++  query: {
++    projectKey: string
++  }
++  url: "/experimental/positronic/schedule/sessions"
++}
++
++export type ExperimentalPositronicScheduleSessionsErrors = {
++  /**
++   * BadRequest | InvalidRequestError
++   */
++  400: EffectHttpApiErrorBadRequest | InvalidRequestError
++  /**
++   * Not found
++   */
++  404: NotFoundError
++  /**
++   * Conflict
++   */
++  409: EffectHttpApiErrorConflict
++  /**
++   * InternalServerError
++   */
++  500: EffectHttpApiErrorInternalServerError
++}
++
++export type ExperimentalPositronicScheduleSessionsError =
++  ExperimentalPositronicScheduleSessionsErrors[keyof ExperimentalPositronicScheduleSessionsErrors]
++
++export type ExperimentalPositronicScheduleSessionsResponses = {
++  /**
++   * Eligible V2 schedule sessions
++   */
++  200: PositronicScheduleSessionList
++}
++
++export type ExperimentalPositronicScheduleSessionsResponse =
++  ExperimentalPositronicScheduleSessionsResponses[keyof ExperimentalPositronicScheduleSessionsResponses]
++
 +export type ExperimentalPositronicScheduleDeleteData = {
 +  body?: never
 +  path: {
@@ -13546,6 +14791,47 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
 +
 +export type ExperimentalPositronicScheduleUpdatePromptResponse =
 +  ExperimentalPositronicScheduleUpdatePromptResponses[keyof ExperimentalPositronicScheduleUpdatePromptResponses]
++
++export type ExperimentalPositronicScheduleTargetData = {
++  body?: PositronicScheduleTargetUpdateRequest
++  path: {
++    name: string
++  }
++  query?: never
++  url: "/experimental/positronic/schedule/{name}/target"
++}
++
++export type ExperimentalPositronicScheduleTargetErrors = {
++  /**
++   * BadRequest | InvalidRequestError
++   */
++  400: EffectHttpApiErrorBadRequest | InvalidRequestError
++  /**
++   * Not found
++   */
++  404: NotFoundError
++  /**
++   * Conflict
++   */
++  409: EffectHttpApiErrorConflict
++  /**
++   * InternalServerError
++   */
++  500: EffectHttpApiErrorInternalServerError
++}
++
++export type ExperimentalPositronicScheduleTargetError =
++  ExperimentalPositronicScheduleTargetErrors[keyof ExperimentalPositronicScheduleTargetErrors]
++
++export type ExperimentalPositronicScheduleTargetResponses = {
++  /**
++   * PositronicScheduleRead
++   */
++  200: PositronicScheduleRead
++}
++
++export type ExperimentalPositronicScheduleTargetResponse =
++  ExperimentalPositronicScheduleTargetResponses[keyof ExperimentalPositronicScheduleTargetResponses]
 +
 +export type ExperimentalPositronicScheduleAuthorizationData = {
 +  body?: PositronicScheduleAuthorizationRequest
@@ -13726,12 +15012,108 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
 +        detail?: string
 +        reasonCode?: "grants-absent" | "approval-stale" | "policy-ask" | "policy-deny"
 +      }>
++      receipt?: {
++        scheduleID: string
++        runID: string
++        occurrenceAt: number
++        action: "wake_session"
++        generation: "v2"
++        stage:
++          | "intent-recorded"
++          | "admitted"
++          | "promoted"
++          | "running"
++          | "succeeded"
++          | "blocked"
++          | "skipped"
++          | "cancelled"
++          | "failed"
++          | "uncertain"
++        revision: string
++        authorizationScope: string
++        sessionID: string
++        parentSessionID?: string
++        childSessionID?: string
++        sessionDirectory: string
++        projectKey: string
++        projectPath: string
++        placementRevision?: number
++        messageID: string
++        delivery: "queue"
++        payloadHash: string
++        admissionSequence?: number
++        updatedAt: number
++        events?: Array<{
++          at: number
++          stage:
++            | "intent-recorded"
++            | "admitted"
++            | "promoted"
++            | "running"
++            | "succeeded"
++            | "blocked"
++            | "skipped"
++            | "cancelled"
++            | "failed"
++            | "uncertain"
++        }>
++      }
 +    }>
++    total: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
 +  }
 +}
 +
 +export type ExperimentalPositronicScheduleHistoryResponse =
 +  ExperimentalPositronicScheduleHistoryResponses[keyof ExperimentalPositronicScheduleHistoryResponses]
++
++export type ExperimentalPositronicScheduleCancelRunData = {
++  body?: never
++  path: {
++    name: string
++    runID: string
++  }
++  query?: never
++  url: "/experimental/positronic/schedule/{name}/runs/{runID}/cancel"
++}
++
++export type ExperimentalPositronicScheduleCancelRunErrors = {
++  /**
++   * BadRequest | InvalidRequestError
++   */
++  400: EffectHttpApiErrorBadRequest | InvalidRequestError
++  /**
++   * Not found
++   */
++  404: NotFoundError
++  /**
++   * Conflict
++   */
++  409: EffectHttpApiErrorConflict
++  /**
++   * InternalServerError
++   */
++  500: EffectHttpApiErrorInternalServerError
++}
++
++export type ExperimentalPositronicScheduleCancelRunError =
++  ExperimentalPositronicScheduleCancelRunErrors[keyof ExperimentalPositronicScheduleCancelRunErrors]
++
++export type ExperimentalPositronicScheduleCancelRunResponses = {
++  /**
++   * Success
++   */
++  200: {
++    scheduleID: string
++    scheduleName: string
++    status: string
++    runID?: string
++    detail?: string
++    reasonCode?: string
++  }
++}
++
++export type ExperimentalPositronicScheduleCancelRunResponse =
++  ExperimentalPositronicScheduleCancelRunResponses[keyof ExperimentalPositronicScheduleCancelRunResponses]
 +
 +export type ExperimentalPositronicScheduleRetryRunData = {
 +  body?: {
@@ -13788,6 +15170,52 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
 +        detail?: string
 +        reasonCode?: "grants-absent" | "approval-stale" | "policy-ask" | "policy-deny"
 +      }>
++      receipt?: {
++        scheduleID: string
++        runID: string
++        occurrenceAt: number
++        action: "wake_session"
++        generation: "v2"
++        stage:
++          | "intent-recorded"
++          | "admitted"
++          | "promoted"
++          | "running"
++          | "succeeded"
++          | "blocked"
++          | "skipped"
++          | "cancelled"
++          | "failed"
++          | "uncertain"
++        revision: string
++        authorizationScope: string
++        sessionID: string
++        parentSessionID?: string
++        childSessionID?: string
++        sessionDirectory: string
++        projectKey: string
++        projectPath: string
++        placementRevision?: number
++        messageID: string
++        delivery: "queue"
++        payloadHash: string
++        admissionSequence?: number
++        updatedAt: number
++        events?: Array<{
++          at: number
++          stage:
++            | "intent-recorded"
++            | "admitted"
++            | "promoted"
++            | "running"
++            | "succeeded"
++            | "blocked"
++            | "skipped"
++            | "cancelled"
++            | "failed"
++            | "uncertain"
++        }>
++      }
 +    }
 +  }
 +}
@@ -16031,7 +17459,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
  export type ProjectListData = {
    body?: never
    path?: never
-@@ -9451,6 +17918,7 @@ export type SessionListData = {
+@@ -9451,6 +18732,7 @@ export type SessionListData = {
      start?: number
      search?: string
      limit?: number
@@ -16039,7 +17467,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
    }
    url: "/session"
  }
-@@ -9733,6 +18201,7 @@ export type SessionDiffData = {
+@@ -9733,6 +19015,7 @@ export type SessionDiffData = {
      directory?: string
      workspace?: string
      messageID?: string
@@ -16047,7 +17475,15 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
    }
    url: "/session/{sessionID}/diff"
  }
-@@ -10219,9 +18688,9 @@ export type SessionCommandData = {
+@@ -9967,6 +19250,7 @@ export type SessionAbortData = {
+   query?: {
+     directory?: string
+     workspace?: string
++    operationID?: string
+   }
+   url: "/session/{sessionID}/abort"
+ }
+@@ -10219,9 +19503,9 @@ export type SessionCommandData = {
  
  export type SessionCommandErrors = {
    /**
@@ -16059,7 +17495,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
    /**
     * NotFoundError
     */
-@@ -11376,6 +19845,7 @@ export type V2SessionListResponse = V2SessionListResponses[keyof V2SessionListRe
+@@ -11376,6 +20660,7 @@ export type V2SessionListResponse = V2SessionListResponses[keyof V2SessionListRe
  export type V2SessionCreateData = {
    body: {
      id?: string
@@ -16067,7 +17503,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
      agent?: string
      model?: ModelRef
      location?: LocationRef
-@@ -11394,6 +19864,10 @@ export type V2SessionCreateErrors = {
+@@ -11394,6 +20679,10 @@ export type V2SessionCreateErrors = {
     * UnauthorizedError
     */
    401: UnauthorizedError
@@ -16078,6 +17514,39 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..154d8e7f5ef35d66499a26642588c58c
  }
  
  export type V2SessionCreateError = V2SessionCreateErrors[keyof V2SessionCreateErrors]
+@@ -11702,6 +20991,10 @@ export type V2SessionRevertStageErrors = {
+    * MessageNotFoundError | SessionNotFoundError
+    */
+   404: MessageNotFoundError | SessionNotFoundError
++  /**
++   * ConflictError
++   */
++  409: ConflictError
+   /**
+    * UnknownError
+    */
+@@ -11743,6 +21036,10 @@ export type V2SessionRevertClearErrors = {
+    * SessionNotFoundError
+    */
+   404: SessionNotFoundError
++  /**
++   * ConflictError
++   */
++  409: ConflictError
+   /**
+    * UnknownError
+    */
+@@ -11920,7 +21217,9 @@ export type V2SessionInterruptData = {
+   path: {
+     sessionID: string
+   }
+-  query?: never
++  query?: {
++    operationID?: string
++  }
+   url: "/api/session/{sessionID}/interrupt"
+ }
+ 
 diff --git c/packages/server/src/handlers/event.ts i/packages/server/src/handlers/event.ts
 index 47e94731ee081f77cd5f6d38165899c8f0cff8be..482db5c97520f3be4a7c599333a76832b2cd7f04 100644
 --- c/packages/server/src/handlers/event.ts
@@ -16172,7 +17641,7 @@ index c3f25ab0dfc395295f46637debe31960bec2cd29..9b3fe90b86933098551d22fe18419453
        )
    }),
 diff --git c/packages/server/src/handlers/session.ts i/packages/server/src/handlers/session.ts
-index 5b7d354b04fc32567e41582e6a8e74537be6e57d..f2f0305ee832884d46ddbd0d885427c87c4ff6ec 100644
+index 5b7d354b04fc32567e41582e6a8e74537be6e57d..a351e620268978119439ed4ed819a1093532c32b 100644
 --- c/packages/server/src/handlers/session.ts
 +++ i/packages/server/src/handlers/session.ts
 @@ -6,6 +6,7 @@ import { SessionsCursor } from "@opencode-ai/protocol/groups/session"
@@ -16196,7 +17665,7 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..f2f0305ee832884d46ddbd0d885427c8
            const sessions = yield* session.list({
              ...query,
              workspaceID: query.workspace,
-@@ -70,10 +77,13 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+@@ -70,19 +77,25 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
            return {
              data: yield* session.create({
                id: ctx.payload.id,
@@ -16211,7 +17680,20 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..f2f0305ee832884d46ddbd0d885427c8
            }
          }),
        )
-@@ -165,6 +175,9 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+       .handle(
+         "session.active",
+         Effect.fn(function* () {
++          const operations = yield* session.operations
+           return {
+             data: Object.fromEntries(
+-              Array.from(yield* session.active, (sessionID) => [sessionID, { type: "running" as const }]),
++              Array.from(operations, ([sessionID, operationID]) => [
++                sessionID, { type: "running" as const, operationID },
++              ]),
+             ),
+           }
+         }),
+@@ -165,6 +178,9 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                      }),
                    ),
                  ),
@@ -16221,7 +17703,17 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..f2f0305ee832884d46ddbd0d885427c8
                ),
            }
          }),
-@@ -239,6 +252,10 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+@@ -222,6 +238,9 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+         Effect.fn(function* (ctx) {
+           return {
+             data: yield* session.revert.stage({ ...ctx.params, ...ctx.payload }).pipe(
++              Effect.catchTag("Session.PlacementBusyError", (error) =>
++                Effect.fail(new ConflictError({ message: "Session still has active execution", resource: error.sessionID })),
++              ),
+               Effect.catchTag(
+                 "Session.NotFoundError",
+                 (error) =>
+@@ -239,6 +258,10 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                      message: `Message not found: ${error.messageID}`,
                    }),
                ),
@@ -16232,7 +17724,17 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..f2f0305ee832884d46ddbd0d885427c8
                Effect.catchTag("Snapshot.Error", (error) => {
                  const ref = `err_${crypto.randomUUID().slice(0, 8)}`
                  return Effect.logError("failed to stage session revert", { cause: error }).pipe(
-@@ -268,6 +285,10 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+@@ -260,6 +283,9 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+         "session.revert.clear",
+         Effect.fn(function* (ctx) {
+           yield* session.revert.clear(ctx.params.sessionID).pipe(
++            Effect.catchTag("Session.PlacementBusyError", (error) =>
++              Effect.fail(new ConflictError({ message: "Session still has active execution", resource: error.sessionID })),
++            ),
+             Effect.catchTag(
+               "Session.NotFoundError",
+               (error) =>
+@@ -268,6 +294,10 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                    message: `Session not found: ${error.sessionID}`,
                  }),
              ),
@@ -16243,6 +17745,15 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..f2f0305ee832884d46ddbd0d885427c8
              Effect.catchTag("Snapshot.Error", (error) => {
                const ref = `err_${crypto.randomUUID().slice(0, 8)}`
                return Effect.logError("failed to clear session revert", { cause: error }).pipe(
+@@ -365,7 +395,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+       .handle(
+         "session.interrupt",
+         Effect.fn(function* (ctx) {
+-          yield* session.interrupt(ctx.params.sessionID)
++          yield* session.interrupt(ctx.params.sessionID, ctx.query.operationID)
+           return HttpApiSchema.NoContent.make()
+         }),
+       )
 diff --git c/packages/server/src/routes.ts i/packages/server/src/routes.ts
 index cc1b1ae6a55d77a8898cbb4f7135527110172fae..c607c5e41bd377f77c15f015a448cabb188bd2bb 100644
 --- c/packages/server/src/routes.ts

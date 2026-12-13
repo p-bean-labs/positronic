@@ -3,6 +3,8 @@ import { Cause, Deferred, Effect, Exit, Fiber, Latch, Schema, Scope, Synchronize
 export interface Runner<A, E = never> {
   readonly state: State<A, E>
   readonly busy: boolean
+  readonly operationID: string | undefined
+  readonly cancelOperation: (operationID: string) => Effect.Effect<boolean>
   readonly ensureRunning: (work: Effect.Effect<A, E>) => Effect.Effect<A, E>
   readonly runIfIdle: (work: Effect.Effect<A, E>) => Effect.Effect<A, E | Busy>
   readonly startShell: (work: Effect.Effect<A, E>, ready?: Latch.Latch) => Effect.Effect<A, E | Busy>
@@ -53,6 +55,9 @@ export const make = <A, E = never>(
   const onRejected = opts?.onRejected ?? Effect.void
   const onInterrupt = opts?.onInterrupt
   let ids = 0
+  const ownerID = crypto.randomUUID()
+  const operation = (state: State<A, E>) => state._tag === "Idle" ? undefined
+    : `${ownerID}:${state._tag === "Running" ? state.run.id : state.shell.id}`
 
   const state = () => SynchronizedRef.getUnsafe(ref)
   const next = () => {
@@ -198,16 +203,18 @@ export const make = <A, E = never>(
       }),
     ).pipe(Effect.flatten)
 
-  const cancel = SynchronizedRef.modify(ref, (st) => {
+  const cancel = (operationID?: string) => SynchronizedRef.modify(ref, (st) => {
+    if (operationID !== undefined && operationID !== operation(st)) return [Effect.succeed(false), st] as const
     switch (st._tag) {
       case "Idle":
-        return [Effect.void, st] as const
+        return [Effect.succeed(false), st] as const
       case "Running":
         return [
           Effect.gen(function* () {
             yield* Fiber.interrupt(st.run.fiber)
             yield* Deferred.fail(st.run.done, new Cancelled()).pipe(Effect.asVoid)
             yield* idleIfCurrent()
+            return true
           }),
           { _tag: "Idle" } as const,
         ] as const
@@ -216,6 +223,7 @@ export const make = <A, E = never>(
           Effect.gen(function* () {
             yield* stopShell(st.shell)
             yield* idleIfCurrent()
+            return true
           }),
           { _tag: "Idle" } as const,
         ] as const
@@ -225,6 +233,7 @@ export const make = <A, E = never>(
             yield* stopShell(st.shell)
             yield* Deferred.fail(st.run.done, new Cancelled()).pipe(Effect.asVoid)
             yield* idleIfCurrent()
+            return true
           }),
           { _tag: "Idle" } as const,
         ] as const
@@ -238,10 +247,14 @@ export const make = <A, E = never>(
     get busy() {
       return state()._tag !== "Idle"
     },
+    get operationID() {
+      return operation(state())
+    },
     ensureRunning,
     runIfIdle,
     startShell,
-    cancel,
+    cancel: cancel().pipe(Effect.asVoid),
+    cancelOperation: cancel,
   }
 }
 

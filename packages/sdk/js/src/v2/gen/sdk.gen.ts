@@ -232,6 +232,8 @@ import type {
   ExperimentalPositronicProjectTreeResponses,
   ExperimentalPositronicScheduleAuthorizationErrors,
   ExperimentalPositronicScheduleAuthorizationResponses,
+  ExperimentalPositronicScheduleCancelRunErrors,
+  ExperimentalPositronicScheduleCancelRunResponses,
   ExperimentalPositronicScheduleCreateErrors,
   ExperimentalPositronicScheduleCreateResponses,
   ExperimentalPositronicScheduleDeleteErrors,
@@ -248,8 +250,18 @@ import type {
   ExperimentalPositronicScheduleResumeResponses,
   ExperimentalPositronicScheduleRetryRunErrors,
   ExperimentalPositronicScheduleRetryRunResponses,
+  ExperimentalPositronicScheduleSessionsErrors,
+  ExperimentalPositronicScheduleSessionsResponses,
+  ExperimentalPositronicScheduleTargetErrors,
+  ExperimentalPositronicScheduleTargetResponses,
   ExperimentalPositronicScheduleUpdatePromptErrors,
   ExperimentalPositronicScheduleUpdatePromptResponses,
+  ExperimentalPositronicSessionActivityErrors,
+  ExperimentalPositronicSessionActivityResponses,
+  ExperimentalPositronicSessionDelegationCancelErrors,
+  ExperimentalPositronicSessionDelegationCancelResponses,
+  ExperimentalPositronicSessionProcessCancelErrors,
+  ExperimentalPositronicSessionProcessCancelResponses,
   ExperimentalPositronicSessionProjectGetErrors,
   ExperimentalPositronicSessionProjectGetResponses,
   ExperimentalPositronicSessionProjectReceiptErrors,
@@ -382,6 +394,7 @@ import type {
   PositronicPolicyAuthorizeRequest,
   PositronicScheduleAuthorizationRequest,
   PositronicScheduleCreateRequest,
+  PositronicScheduleTargetUpdateRequest,
   PositronicScheduleUpdateRequest,
   PositronicSessionProjectTransitionRequest,
   PositronicSkillDeleteRequest,
@@ -3396,10 +3409,126 @@ export class Project2 extends HeyApiClient {
   }
 }
 
+export class Delegation extends HeyApiClient {
+  /**
+   * Cancel one delegation owned by a session
+   *
+   * Cancel a delegation of the session. The delegation is authorized by the parent link and by the Location of the session, and the answer carries the state read back by the original identity, so a lost answer still shows the confirmed outcome. The cancel never touches another session or another Location.
+   */
+  public cancel<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      delegationID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "path", key: "delegationID" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      ExperimentalPositronicSessionDelegationCancelResponses,
+      ExperimentalPositronicSessionDelegationCancelErrors,
+      ThrowOnError
+    >({
+      url: "/experimental/positronic/session/{sessionID}/delegation/{delegationID}/cancel",
+      ...options,
+      ...params,
+    })
+  }
+}
+
+export class Process extends HeyApiClient {
+  /**
+   * Cancel one shell job owned by a session
+   *
+   * Cancel a shell job owned by the session and located in its Location. The supervisor that launched the process stops it, and the answer carries the state read back from the receipt, so a lost answer still shows the confirmed outcome.
+   */
+  public cancel<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      jobID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "path", key: "jobID" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      ExperimentalPositronicSessionProcessCancelResponses,
+      ExperimentalPositronicSessionProcessCancelErrors,
+      ThrowOnError
+    >({
+      url: "/experimental/positronic/session/{sessionID}/process/{jobID}/cancel",
+      ...options,
+      ...params,
+    })
+  }
+}
+
 export class Session2 extends HeyApiClient {
+  /**
+   * Read the activity of a session
+   *
+   * Return the bounded evidence of one session: the inputs it still owes, the inputs it already settled, the delegations it owns and the shell jobs it owns. Every list is capped by `limit`, the delegations are read by the parent link and the Location of the session, and the shell jobs are read from their receipt. The read never promotes, disposes, wakes or spawns.
+   */
+  public activity<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      limit?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "limit" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      ExperimentalPositronicSessionActivityResponses,
+      ExperimentalPositronicSessionActivityErrors,
+      ThrowOnError
+    >({
+      url: "/experimental/positronic/session/{sessionID}/activity",
+      ...options,
+      ...params,
+    })
+  }
+
   private _project?: Project2
   get project(): Project2 {
     return (this._project ??= new Project2({ client: this.client }))
+  }
+
+  private _delegation?: Delegation
+  get delegation(): Delegation {
+    return (this._delegation ??= new Delegation({ client: this.client }))
+  }
+
+  private _process?: Process
+  get process(): Process {
+    return (this._process ??= new Process({ client: this.client }))
   }
 }
 
@@ -3645,7 +3774,7 @@ export class Goal extends HeyApiClient {
   /**
    * Create a session goal
    *
-   * Create the sole non-terminal goal for a session. `projectKeyOrName` resolves the project through `Projects.Service.info`. Returns 409 when the session already has a non-terminal goal.
+   * Create the sole non-terminal goal for a session. `projectKeyOrName` resolves the project through `Projects.Service.info`. `continuation` defaults to off. Returns 409 when the session already has a non-terminal goal.
    */
   public create<ThrowOnError extends boolean = false>(
     parameters: {
@@ -3684,7 +3813,7 @@ export class Goal extends HeyApiClient {
   /**
    * Edit a session goal
    *
-   * Replace the objective of a non-terminal session goal. Returns 404 when no goal exists, 409 when the goal is terminal.
+   * Replace the objective of a non-terminal session goal. An omitted `continuation` leaves the current opt-in. Returns 404 when no goal exists, 409 when the goal is terminal.
    */
   public edit<ThrowOnError extends boolean = false>(
     parameters: {
@@ -3938,6 +4067,29 @@ export class Schedule extends HeyApiClient {
   }
 
   /**
+   * List eligible V2 schedule sessions
+   *
+   * List active sessions with implicit-local placement in the selected registered project. This is read-only and does not wake sessions.
+   */
+  public sessions<ThrowOnError extends boolean = false>(
+    parameters: {
+      projectKey: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "projectKey" }] }])
+    return (options?.client ?? this.client).get<
+      ExperimentalPositronicScheduleSessionsResponses,
+      ExperimentalPositronicScheduleSessionsErrors,
+      ThrowOnError
+    >({
+      url: "/experimental/positronic/schedule/sessions",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
    * Delete schedule
    */
   public delete<ThrowOnError extends boolean = false>(
@@ -4008,6 +4160,43 @@ export class Schedule extends HeyApiClient {
       ThrowOnError
     >({
       url: "/experimental/positronic/schedule/{name}",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Change verified schedule destination
+   */
+  public target<ThrowOnError extends boolean = false>(
+    parameters: {
+      name: string
+      positronicScheduleTargetUpdateRequest?: PositronicScheduleTargetUpdateRequest
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "name" },
+            { key: "positronicScheduleTargetUpdateRequest", map: "body" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).put<
+      ExperimentalPositronicScheduleTargetResponses,
+      ExperimentalPositronicScheduleTargetErrors,
+      ThrowOnError
+    >({
+      url: "/experimental/positronic/schedule/{name}/target",
       ...options,
       ...params,
       headers: {
@@ -4128,6 +4317,38 @@ export class Schedule extends HeyApiClient {
       ThrowOnError
     >({
       url: "/experimental/positronic/schedule/{name}/runs",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Cancel a fixed shell run after the supervisor accepts the job id
+   */
+  public cancelRun<ThrowOnError extends boolean = false>(
+    parameters: {
+      name: string
+      runID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "name" },
+            { in: "path", key: "runID" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      ExperimentalPositronicScheduleCancelRunResponses,
+      ExperimentalPositronicScheduleCancelRunErrors,
+      ThrowOnError
+    >({
+      url: "/experimental/positronic/schedule/{name}/runs/{runID}/cancel",
       ...options,
       ...params,
     })
@@ -8397,13 +8618,14 @@ export class Session3 extends HeyApiClient {
   /**
    * Abort session
    *
-   * Abort an active session and stop any ongoing AI processing or command execution.
+   * Abort an active session. An operation ID restricts cancellation to the matching execution.
    */
   public abort<ThrowOnError extends boolean = false>(
     parameters: {
       sessionID: string
       directory?: string
       workspace?: string
+      operationID?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -8415,6 +8637,7 @@ export class Session3 extends HeyApiClient {
             { in: "path", key: "sessionID" },
             { in: "query", key: "directory" },
             { in: "query", key: "workspace" },
+            { in: "query", key: "operationID" },
           ],
         },
       ],
@@ -10268,15 +10491,26 @@ export class Session4 extends HeyApiClient {
   /**
    * Interrupt session execution
    *
-   * Interrupt active execution owned by this OpenCode process. Idle interruption is a no-op.
+   * Interrupt active execution owned by this OpenCode process. An operation ID restricts interruption to the corresponding drain.
    */
   public interrupt<ThrowOnError extends boolean = false>(
     parameters: {
       sessionID: string
+      operationID?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams([parameters], [{ args: [{ in: "path", key: "sessionID" }] }])
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "operationID" },
+          ],
+        },
+      ],
+    )
     return (options?.client ?? this.client).post<V2SessionInterruptResponses, V2SessionInterruptErrors, ThrowOnError>({
       url: "/api/session/{sessionID}/interrupt",
       ...options,

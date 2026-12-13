@@ -14,3 +14,15 @@ The checkout contains typed protocol groups and a separate Positronic instance A
 | Positronic instance API | Project and session placement, Journal, Memory, goals, schedule, heartbeat, MCP and agent operations. | See the corresponding [capability namespaces](capabilities/README.md). Each route has its own schema, actor, permission and feature conditions. Not every service method has a public route. |
 
 The typed protocol API uses `/api/...` paths. Positronic instance endpoints use their own registered paths and can be consumed through the client matching that server. The authoritative route and schema definitions ship with the source and generated client; they should not be inferred from a service capability name. Background shell and delegation server controls remain open work and must not be assumed from their tool contracts.
+
+## Targeted session interruption
+
+Read `GET /api/session/active` for V2 drains and `GET /session/status` at the
+session Location for legacy execution. A process-owned operation includes an
+opaque `operationID`. Pass it as a query parameter to
+`POST /api/session/:sessionID/interrupt` for V2 or
+`POST /session/:sessionID/abort` for legacy execution. The token is valid for
+that operation in the current server process. Legacy abort returns `false`
+when the supplied ID no longer matches. V2 interruption returns HTTP 204 for
+a handled request, including an expired token. Read the active state again
+before reporting that the session is idle or staging a revert.

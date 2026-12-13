@@ -1,3 +1,4 @@
+import { ToolProgress } from "../../tool/progress"
 export * as SessionRunnerLLM from "./llm"
 
 import {
@@ -364,7 +365,19 @@ const layer = Layer.effect(
                   agent: agent.id,
                   assistantMessageID,
                   call: event,
-                }).pipe(Effect.provideService(SessionExecutionOrigin.Current, executionOrigin)),
+                }).pipe(
+                  Effect.provideService(SessionExecutionOrigin.Current, executionOrigin),
+                  Effect.provideService(ToolProgress, (checkpoint) => withPublication(Effect.gen(function* () {
+                    yield* events.publish(SessionEvent.Tool.Progress, {
+                      ...checkpoint,
+                      sessionID: session.id,
+                      timestamp: yield* DateTime.now,
+                      assistantMessageID,
+                      callID: event.id,
+                      ...(executionOrigin?.origin ? { origin: executionOrigin.origin } : {}),
+                    })
+                  }))),
+                ),
               ).pipe(
                 Effect.flatMap((settlement) =>
                   publish(

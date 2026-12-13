@@ -6,7 +6,6 @@ import {
   useContext,
   type Accessor,
   type ParentProps,
-  type Setter,
 } from "solid-js"
 import { useSync } from "../../context/sync"
 import { useTuiPaths } from "../../context/runtime"
@@ -30,12 +29,13 @@ export type HomeSessionDestination =
 type Context = {
   destination: Accessor<HomeSessionDestination | undefined>
   explicitDestination: Accessor<HomeSessionDestination | undefined>
-  setDestination: Setter<HomeSessionDestination | undefined>
+  setDestination: (value: HomeSessionDestination | undefined) => void
   workspaceID: Accessor<string | undefined>
-  setWorkspaceID: Setter<string | undefined>
+  setWorkspaceID: (value: string | undefined) => void
   sessionID: Accessor<string | undefined>
-  setSessionID: Setter<string | undefined>
+  setSessionID: (value: string | undefined) => void
   forgetSession: () => void
+  advanceMessage: () => void
   intent: Accessor<string>
   capture: () => { token: string; sessionID: string; messageID: string; destination: HomeSessionDestination }
   begin: () => void
@@ -73,17 +73,31 @@ export function HomeSessionDestinationProvider(props: ParentProps) {
     setSessionID(undefined)
     setState("ready")
   }
+  const chooseDestination = (value: HomeSessionDestination | undefined) => {
+    const previous = selected()
+    if (previous?.type === value?.type &&
+      (previous?.type !== "directory" || (value?.type === "directory" &&
+        previous.directory === value.directory && previous.projectKey === value.projectKey &&
+        previous.subdirectory === value.subdirectory))) return
+    begin()
+    setDestination(value)
+  }
   const capture = () => ({ token: intent(), sessionID: creationID(), messageID: messageID(), destination: destination() })
   return (
     <HomeSessionDestinationContext.Provider
       value={{
         destination,
         explicitDestination: selected,
-        setDestination,
+        setDestination: chooseDestination,
         workspaceID,
-        setWorkspaceID,
+        setWorkspaceID: (value) => {
+          if (workspaceID() === value) return
+          begin()
+          setWorkspaceID(value)
+        },
         sessionID,
         setSessionID,
+        advanceMessage: () => setMessageID(createMessageID()),
         forgetSession: () => setSessionID(undefined),
         intent,
         capture,

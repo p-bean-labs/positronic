@@ -1,278 +1,5 @@
-diff --git c/AGENTS.md i/AGENTS.md
-index cd2327e888119bb084895b615f5abc8f81afcc3f..78cab4fefbd881ba5be2ff71536cc26417b67da0 100644
---- c/AGENTS.md
-+++ i/AGENTS.md
-@@ -1,8 +1,254 @@
-+# Positronic monorepo
-+
-+Positronic and the related PBLabs projects belong to Positronic Bean Labs
-+(PBLabs). Bill Kopp (`bill.kopp.dev@gmail.com`) is the sole owner of the
-+applications and IaC, the sole human contributor, and the only person who
-+decides, approves, and signs. Agents provide technical assistance, not
-+additional approval authority. The company site,
-+`labs.positronicbean.com`, is under development and is not an operational
-+service or endpoint.
-+
-+## Lean Single-Owner Workflow
-+
-+- Bill's explicit instruction is the approval for its stated scope. Record it
-+  once and reuse it across affected repositories; do not require another owner,
-+  reviewer, PR, signature, handoff, or repeated acceptance for the same decision.
-+  A recorded decision is sufficient for project approval; cryptographic signing
-+  applies only when an actual distribution or provenance contract requires it.
-+- Implement, test, and document authorized work autonomously. Ask again only
-+  for a material change of scope, unaccepted risk, missing essential input, or
-+  an operation outside the authorization. For required manual intervention,
-+  stop and inform Bill with the exact action needed.
-+- Run checks proportional to the changed behavior. Reuse existing results for
-+  unchanged artifacts and equivalent environments; rerun affected checks when
-+  code, inputs, dependencies, or environment invalidate them. Do not repeat
-+  full audits, builds, scans, or cross-repository proofs merely for acceptance.
-+- Keep one technical record in the active plan and link it from summaries.
-+  Update ADRs and capability documentation when their contracts change, not
-+  to create duplicate reports or approval ceremonies for routine changes.
-+- Configuration should use supported defaults, one authoritative value per
-+  setting, and explicit overrides only when needed. Do not add confirmation
-+  layers for ordinary settings; preserve runtime permissions and safeguards
-+  for credentials, destructive actions, and privilege expansion.
-+- Tests establish technical results, not separate human approval gates.
-+  Preserve artifact identity, secrets, backups, ownership checks, and applicable
-+  build/runtime contracts. Approval of documentation does not authorize an
-+  unrequested publication, deployment, HOME migration, or production mutation.
-+- Commit and push to `main` when Bill requests them, without a mandatory PR
-+  or second approval. Keep existing hooks and never force-push implicitly.
-+
-+Read `positronic/AGENTS.md` and the active plan before changes. Product main
-+is `main`. Application, upstream support and Positronic capabilities live in
-+`packages/`. No submodule or second workspace root is required.
-+Follow [ADR 0001](positronic/docs/decisions/0001-fork-strategy.md) for selective
-+OpenCode backports. Evaluate release changes individually and use
-+`positronic/scripts/positronic-fork.py` for audited patches and isolated
-+single-commit rehearsals. A full upstream baseline change is a separate
-+migration. Changes to incorporated sources require catalog regeneration and
-+an ADR in the appropriate family. Preserve one Effect identity and lock domain.
-+`opencode serve` remains the authority; never migrate operator HOME implicitly.
-+Run package tests from package directories.
-+
-+Keep public documentation in English under [docs/](docs/README.md), with
-+[reference navigation](docs/reference/inventory.md) and
-+[release notes](docs/reference/realease/README.md). Keep development evidence
-+under `positronic/docs/`. Run `bun run docs:capabilities:check` when changing
-+generated capability references.
-+
- - To regenerate the legacy JavaScript SDK, run `./packages/sdk/js/script/build.ts`.
- - After changing the public Protocol or Server `HttpApi`, run `bun run generate` from `packages/client`. Do not edit `src/generated` or `src/generated-effect` directly.
- - Keep runtime dependencies directed from Schema to Core and Protocol, then from Core and Protocol to Server. Client runtime code may depend on Schema and Protocol but never Core or Server; `sdk-next` composes Client, Core, and Server.
--- The default branch in this repo is `dev`.
--- Local `main` ref may not exist; use `dev` or `origin/dev` for diffs.
-+- The product branch in this repo is `main`.
-+- Upstream sources are pinned by SHA in `positronic/upstream/patches.json`.
-+
-+## Runtime Direction and Active Plans
-+
-+[ADR 0057](positronic/docs/decisions/0057-native-agent-runtime.md) sets native
-+execution as the target for the Positronic agent on local machines and VPSs.
-+Use the existing native build, installer and systemd service as the starting
-+point on Linux. Keep `opencode serve` as the authority and run the TUI on the
-+host against the configured server. Support a native installation without
-+Docker when the deployment has no Docker MCP dependencies or pending Docker
-+ownership records.
-+
-+Managed MCP servers and Percival continue to use Docker. Preserve authorized
-+host Engine access under ADR 0055 and the typed VCS, policy and maintenance
-+contracts while the native integration is qualified. Keep OCI deployment
-+and recovery procedures available for existing installations. Verify the
-+running deployment before work on it and review agent-specific IaC after the
-+runtime refactor.
-+
-+Use the [plan index](positronic/docs/plans/README.md) to select active work
-+and identify the scope and limitations of archived plans. Plans 1–4 and 8
-+were administratively closed; their records preserve incomplete qualification
-+and do not direct new work by themselves. Plan 5 covers the MCP catalog and
-+management; Plan 6 covers the workflow skill. Independent work follows its
-+own active plan.
-+
-+Verify the changed behavior with focused checks and reuse results for
-+equivalent artifacts and environments. Extend memory observation when the
-+measured trend, failure frequency or residual risk calls for it. Record
-+results and limits once in the active plan and identify whether they apply to
-+the checkout, a fixture or the installed release. Bill's authorization
-+covers the stated work without separate acceptance at each step.
-+
-+For an authorized OCI-to-native cutover, use the applicable recovery and
-+qualification evidence in the archived Plan 3 and an active authorized plan.
-+Reconcile running sessions, pending inputs and jobs before stopping the OCI authority. Preserve
-+one writer per Positronic HOME, a consistent backup and a tested path back
-+to the prior release. Check the native service, a newly opened TUI and
-+configured MCP readiness after activation.
-+
-+## Native Release Build and Installation
-+
-+Use this procedure only for a deployment confirmed to run the native release.
-+For an existing OCI deployment, follow the OCI procedure below. Native TUI changes require a new native
-+release to be built and installed, then its server and TUI processes restarted.
-+Never assume the checkout is the version currently running.
-+
-+1. Bun 1.4.2 is the only version for checkout work, CI, the OCI image, the update controller, and the native release. The pin is `packageManager` in the root `package.json` and `BUN_VERSION` in `positronic/scripts/positronic-native-build.py`. Do not use another Bun, including 1.4.4 from `PATH`. Check the executable with `"$BUN" --version`, then choose a unique output directory outside the checkout:
-+
-+   ```sh
-+   BUN=/path/to/pinned/bun
-+   BUILD_DIR="/tmp/positronic-native-$(date -u +%Y%m%dT%H%M%SZ)"
-+   python3 positronic/scripts/positronic-native-build.py --bun "$BUN" --output "$BUILD_DIR"
-+   ```
-+
-+   Review `$BUILD_DIR/release/build.json`, the build record, and the reported version before installation. Do not build with an unpinned system Bun or reuse a prior output directory.
-+
-+2. Before replacing a release, inspect the active deployment and `positronic-broker-native.service`; confirm the current version, health, MCP connections, and that no session is actively working. Read the deployment settings from `~/.config/positronic/native.json` and the user service configuration. Preserve the configured HOME, projects directory, OpenCode config, and any already-authorized Journal opt-in. Do not print or copy credentials into logs or documentation.
-+
-+3. Stop the service so its current owner releases the HOME, then install the explicit build using those existing settings:
-+
-+   ```sh
-+   systemctl --user stop positronic-broker-native.service
-+   python3 positronic/scripts/positronic-native-install.py \
-+     --release "$BUILD_DIR/release" \
-+     --home "$POSITRONIC_HOME" \
-+     --projects "$POSITRONIC_PROJECTS" \
-+     --opencode-config "$OPENCODE_CONFIG"
-+   systemctl --user start positronic-broker-native.service
-+   ```
-+
-+   Set the three path variables from the existing deployment; append `--journal-okf` to the install command only when that opt-in is already configured. `--enable` and `--linger` change service startup policy and are not routine release-install flags. The installer keeps the prior release and creates a backup; do not bypass its HOME ownership check.
-+
-+4. Confirm `positronic --version` reports the built release, the user service is active, and health and MCP connectivity match the pre-install baseline. Exit any already-open TUI and launch `positronic` again; a running TUI process keeps the old code loaded. Check the changed screen in the newly launched TUI before considering the release deployed. If checks fail, use the installer backup and previous installed release to restore the prior deployment.
-+
-+## Existing OCI Deployments and Docker MCP Operations
-+
-+Follow [ADR 0055](positronic/docs/decisions/0055-trusted-host-docker-access.md)
-+for trusted host Engine access. The
-+[Docker first plan](positronic/docs/plans/closed/POSITRONIC_DOCKER_FIRST_HOST_ADMIN_PLAN.md)
-+records the implementation and local qualification; use its final Q1–Q6
-+conclusions rather than superseded intermediate statuses. Its local closure
-+does not qualify general distribution, controller/rollback, or the cause of OOM.
-+
-+### Identify the running deployment
-+
-+Use the procedure that matches the active deployment. For native releases,
-+correlate the launcher, effective systemd unit, running executable, served
-+version, release record and HOME.
-+
-+- Establish whether the installed launcher targets Docker or native before
-+  selecting a release procedure. Correlate launcher, service/unit and drop-ins,
-+  effective Compose, running image ID, served version and build record. HEAD,
-+  a tag, a Compose label or `deployment.json` alone is not runtime identity.
-+- Resolve endpoint and builder from the deployment. Keep inspection, build,
-+  scan, Compose, server, reconciler and recovery on the intended Engine and
-+  verify its ID. Reject conflicts without changing the operator's global
-+  Docker context or silently falling back to another daemon/backend.
-+- Docker CLI presence does not prove connectivity. Check socket bind, its
-+  supplementary GID, endpoint and backend for server/reconciler. Preserve
-+  operator UID/GID, HOME, projects, TLS, secrets and overrides. Use shared
-+  absolute paths visible to the host daemon for bind sources; the agent's
-+  private `/tmp` is not such a source. Keep TUI temporary storage compatible
-+  with its UID, read-only rootfs and native library loading.
-+
-+### Build, install and verify an existing OCI deployment
-+
-+- Separate implementation/checks in the checkout from image build,
-+  installation and operational qualification. Missing host/provider access
-+  blocks only dependent work; continue independent implementation and prepare
-+  a concrete procedure before requesting indispensable host intervention.
-+- Build OCI acceptance candidates with
-+  `python3 positronic/scripts/positronic-docker-build.py --output <unique-directory>`
-+  from committed, clean sources into an empty directory outside the checkout.
-+  Follow the OCI script and Dockerfile, which pin the same Bun 1.4.2. Review
-+  `release.json`, `build-record.json`, commit/source tree, image ID and version;
-+  `--allow-dirty` produces a development build, not an acceptance candidate.
-+- A checkout correction does not update the image or installed host helpers.
-+  Identify affected launcher, renderer, CLI dispatcher, executor and controller
-+  components; update and validate them through their supported procedures when
-+  the delta requires it. Use the CLI belonging to the selected Docker release,
-+  not a stale native wrapper. Validate the effective Compose service inventory
-+  with its profiles, including the interactive TUI.
-+- Before an authorized cutover/restart, check legacy and V2 sessions/drains,
-+  pending inbox inputs, jobs, leases, controller requests and barriers. Closing
-+  a TUI or seeing an empty status from only one runner does not prove drain.
-+  Reconcile uncertainty before proceeding. Use the existing host-owned update
-+  path and [P6 recovery runbook](docs/legacy/docker-p6-recovery.md)
-+  when applicable; do not create a competing controller or bypass its checks.
-+- Preserve a viable release, its configuration and affected host artifacts.
-+  A Compose backup or retained defective image is not tested rollback. Reuse
-+  an explicit owner decision about recovery limits within its stated scope;
-+  do not generalize the historical rollback waiver to future deployments.
-+- After installation/restart, confirm the intended image and Engine, service
-+  result, health, MCP readiness and ownership against the baseline. Reopen the
-+  TUI and exercise the changed flow. Observe logs, events and resources for a
-+  bounded interval; healthy samples do not establish the cause of an OOM.
-+
-+### Manage images, requests and MCP lifecycle on either runtime
-+
-+- Use Docker CLI/Buildx/Compose through the shell for ordinary authorized
-+  Engine work; it does not require a project recipe. Keep the host bridge for
-+  VCS, policy and typed maintenance consumers. MCP containers do not inherit
-+  the Engine socket. Technical access does not authorize unrelated publication
-+  or deletion.
-+- Use `/mcp` or `positronic mcp server` for managed MCP changes; follow the
-+  [MCP workflow](positronic/share/templates/global-skills/mcp-docker-workflow/SKILL.md).
-+  Identify the full image ID/pinned digest, reread authorization and
-+  server/configuration revisions, and use supported authorization, image
-+  update/CAS, configuration, discovery and activation operations. Preserve
-+  applicable prior image/configuration and mounted data; never repair private
-+  registry/configuration files or operate independent Percival stacks.
-+- Keep direct build, exact-image scan, managed build, derived-image
-+  authorization and server promotion distinct. Direct shell work does not
-+  create managed receipts; scan-only cannot authorize a derived image; image
-+  authorization does not activate a server or rewrite legacy acquire policy.
-+  Bind scan/SBOM and provenance evidence to the exact image and effective gate.
-+- Diagnose `policy-denied` against the original payload and effective state
-+  before changing grants. For managed builds, make `--directory`/cwd match the
-+  authorized project's `agentRoot` and check project/recipe association.
-+  Persisted policy is not proof of loaded policy; compare revisions through
-+  supported interfaces. Distinguish support, offered interface, permission,
-+  authority/configuration and observed health.
-+- Persist intended session/message/request IDs before submission, capture
-+  returned call/job IDs and use the identifier expected by each interface.
-+  Session request history is not a global job inventory; `request-not-found`
-+  through another interface does not prove no effect occurred. After a lost
-+  reply, inspect the original operation
-+  before resubmission. Exact retries preserve identity/payload; changed payloads
-+  use a new linked intention. Do not replay terminal requests or admitted
-+  prompts merely to diagnose them.
-+- Scope ownership and cleanup by Engine, CID, owner/instance and Location.
-+  Global and project Locations may legitimately have separate MCP containers.
-+  Preserve live or ambiguous owners; never infer host process death from the
-+  agent container's `/proc`. Status reads/events must not trigger acquisition;
-+  preserve bounded reconnect behavior and test persistent failure in isolated
-+  fixtures rather than disrupting operational MCPs.
-+- Use uniquely named/labeled fixture resources and verify ownership and Engine
-+  before cleanup. Remove only resources created for that run; no global prune.
-+  An image unused by current containers may still be a retained recovery asset.
-+- Treat a skill's versioned source, packaged asset and installed HOME copy as
-+  separate artifacts. Image replacement preserves existing seeded files. Use
-+  supported preview/diff, expected hash and backup to upgrade installed skills
-+  while preserving customizations.
-+- Match evidence to the claim: test the actual runner/provider request and
-+  effective tool filters, then exercise the installed release when required.
-+  Diagnose provider/model errors before attributing a failed turn to MCP.
-+  Configuration eligibility is not runtime readiness; verify MCP handshake and
-+  a safe tool call, reusing valid conformance for the unchanged image. Reuse
-+  unaffected tests/scans and avoid paid calls solely to repeat acceptance.
- 
- ## Branch Names
- 
-@@ -150,6 +396,11 @@ const table = sqliteTable("session", {
- 
- ## V2 Session Core
- 
-+- Keep model inventory separate from eligibility: deprecated or disabled models
-+  must not be selected automatically or returned as usable defaults. Explicit
-+  unavailable selections fail locally before provider calls, without silently
-+  switching model/provider; preserve supported-API filtering and ordering among
-+  eligible candidates.
- - Keep durable prompt admission separate from model execution. `SessionV2.prompt(...)` admits one durable `session_input` row before scheduling advisory `SessionExecution.wake(sessionID)` unless `resume: false` requests admit-only behavior. The serialized runner promotes admitted inputs into visible user messages at safe boundaries.
- - Reusing a Session ID adopts the existing Session. Reusing a prompt message ID reconciles an exact retry only when Session, prompt, and delivery mode match; conflicting reuse fails. Historical projected prompts lazily synthesize promoted inbox records during exact retry.
- - Keep `SessionExecution` process-global and Session-ID based. Its local implementation owns the process-local Session coordinator and discovers placement through `SessionStore` plus `LocationServiceMap.get(session.location)` only when a drain starts; no layer should take a Session ID. V2 interruption targets the active process-local ownership chain for that Session; idle or missing interruption is a no-op.
 diff --git c/CONTEXT.md i/CONTEXT.md
-index 5e5955d344a151afcaa43361e45cf76fd370fc52..f285173c1f5303534332bd472cb220b8e7324ae4 100644
+index 5e5955d344a151afcaa43361e45cf76fd370fc52..dfc1efc1fb053622193bd300fc0e4d5104d3cc3b 100644
 --- c/CONTEXT.md
 +++ i/CONTEXT.md
 @@ -1,6 +1,18 @@
@@ -290,22 +17,22 @@ index 5e5955d344a151afcaa43361e45cf76fd370fc52..f285173c1f5303534332bd472cb220b8
 +| Package names | Names such as `opencode` and `@opencode-ai/*` identify workspaces and compatibility contracts; package versions do not identify the installed product release. |
 +| Binary and server | `opencode serve` names the server authority; the installed `positronic` launcher selects the deployment and TUI. Preserve existing CLI and state contracts. |
 +
-+The public release target and its OpenCode provenance are documented in the [0.1.1 release notes](docs/reference/realease/0.1.1.md). See the [interface inventory](docs/reference/inventory.md) for the distinction between runtime contracts and operator entry points.
++The public release target and its OpenCode provenance are documented in the [0.1.1 release notes](docs/reference/release/0.1.1.md). See the [interface inventory](docs/reference/inventory.md) for the distinction between runtime contracts and operator entry points.
 +
 +Sessions preserve durable conversational history while assembling the runtime context an agent needs to act correctly in its current environment.
  
  ## Language
  
 diff --git c/CONTRIBUTING.md i/CONTRIBUTING.md
-index a9c545efb896596b6fe2d586b7407942246aeda7..d7a558fc92ec8ed2cc2edf6db8b0fc948802bb88 100644
+index a9c545efb896596b6fe2d586b7407942246aeda7..6005ea272ca413210888a3a733cd9330706a130f 100644
 --- c/CONTRIBUTING.md
 +++ i/CONTRIBUTING.md
-@@ -1,272 +1,45 @@
+@@ -1,272 +1,49 @@
 -# Contributing to OpenCode
 +# Desenvolvimento do Positronic
  
 -We want to make it easy for you to contribute to OpenCode. Here are the most common type of changes that get merged:
-+Este documento trata de `alternative-positronic`. Bill Kopp é o único owner e decisor do projeto; uma instrução explícita autoriza o trabalho em seu escopo. Convenções, limites e procedimentos de commit estão em [AGENTS.md](AGENTS.md) e [positronic/AGENTS.md](positronic/AGENTS.md).
++Este documento trata de `alternative-positronic`. Bill Kopp é o único owner e decisor do projeto; uma instrução explícita autoriza o trabalho em seu escopo. Convenções, limites e procedimentos de commit estão em [positronic/AGENTS.md](positronic/AGENTS.md).
  
 -- Bug fixes
 -- Additional LSPs / Formatters
@@ -385,18 +112,20 @@ index a9c545efb896596b6fe2d586b7407942246aeda7..d7a558fc92ec8ed2cc2edf6db8b0fc94
 +bun run check:arch
 +bun run docs:capabilities:check
 +bun run typecheck
++python3 positronic/scripts/positronic-docs-release-sync.py
  ```
  
 -Then run it with:
-+Mantenha a documentação pública em inglês em [docs/](docs/README.md) e os registros técnicos em [positronic/docs/](positronic/docs/README.md). A referência pública reúne [interfaces e capabilities por domínio](docs/reference/inventory.md) e [notas de release](docs/reference/realease/README.md).
++O último comando confere se versão, commit e digests dos três READMEs públicos continuam
++iguais aos do guia de instalação; o CI executa o mesmo check.
  
 -```bash
 -./packages/opencode/dist/opencode-<platform>/bin/opencode
 -```
-+Para documentação de capabilities altere a fonte e execute `bun run docs:capabilities`, seguido de `bun run docs:capabilities:check`. Alterações em fontes incorporadas exigem a ADR da família aplicável, regeneração do catálogo e verificação conforme [ADR 0044](positronic/docs/decisions/0044-build-support.md) e [ADR 0045](positronic/docs/decisions/0045-documentation-assets.md). Para movimentos, exclusões ou mudanças que afetem a reconstrução, ensaie replay em diretório vazio. Veja os comandos e regras específicos em [positronic/AGENTS.md](positronic/AGENTS.md#incorporação-seletiva-do-opencode).
++Mantenha a documentação pública em inglês em [docs/](docs/README.md) e os registros técnicos em [positronic/docs/](positronic/docs/README.md). A referência pública reúne [interfaces e capabilities por domínio](docs/reference/inventory.md) e [notas de release](docs/reference/release/README.md).
  
 -Replace `<platform>` with your platform (e.g., `darwin-arm64`, `linux-x64`).
-+## OpenCode e histórico
++Para documentação de capabilities altere a fonte e execute `bun run docs:capabilities`, seguido de `bun run docs:capabilities:check`. Alterações em fontes incorporadas exigem a ADR da família aplicável, regeneração do catálogo e verificação conforme [ADR 0044](positronic/docs/decisions/0044-build-support.md) e [ADR 0045](positronic/docs/decisions/0045-documentation-assets.md). Para movimentos, exclusões ou mudanças que afetem a reconstrução, ensaie replay em diretório vazio. Veja os comandos e regras específicos em [positronic/AGENTS.md](positronic/AGENTS.md#incorporação-seletiva-do-opencode).
  
 -- Core pieces:
 -  - `packages/opencode`: OpenCode core business logic & server.
@@ -404,10 +133,11 @@ index a9c545efb896596b6fe2d586b7407942246aeda7..d7a558fc92ec8ed2cc2edf6db8b0fc94
 -  - `packages/app`: The shared web UI components, written in SolidJS
 -  - `packages/desktop`: The native desktop app, built with Electron (wraps `packages/app`)
 -  - `packages/plugin`: Source for `@opencode-ai/plugin`
-+A [ADR 0001](positronic/docs/decisions/0001-fork-strategy.md) rege a avaliação de mudanças upstream por SHA. Use `positronic/scripts/positronic-fork.py` para patches auditados e ensaios isolados; valide os consumidores afetados e registre a origem e as adaptações. Uma troca integral da base é uma migração de escopo próprio.
++## OpenCode e histórico
  
 -### Understanding bun dev vs opencode
--
++A [ADR 0001](positronic/docs/decisions/0001-fork-strategy.md) rege a avaliação de mudanças upstream por SHA. Use `positronic/scripts/positronic-fork.py` para patches auditados e ensaios isolados; valide os consumidores afetados e registre a origem e as adaptações. Uma troca integral da base é uma migração de escopo próprio.
+ 
 -During development, `bun dev` is the local equivalent of the built `opencode` command. Both run the same CLI interface:
 -
 -```bash
@@ -600,7 +330,7 @@ index a9c545efb896596b6fe2d586b7407942246aeda7..d7a558fc92ec8ed2cc2edf6db8b0fc94
 -- Missing meaningful content
 -
 -If you believe your issue was incorrectly flagged, let a maintainer know.
-+Use nomes curtos de branch e commits no formato convencional `type(scope): resumo`, conforme [AGENTS.md](AGENTS.md#commits-and-pr-titles). Commit e push seguem o escopo solicitado pelo owner; PR ou aprovação adicional não são exigidos para a mesma decisão.
++Use nomes curtos de branch e commits no formato convencional `type(scope): resumo`. Commit e push seguem o escopo solicitado pelo owner; PR ou aprovação adicional não são exigidos para a mesma decisão.
 diff --git c/README.ar.md i/README.ar.md
 deleted file mode 100644
 index 43618930fe8f881aa0eb053900baecba14d1779d..0000000000000000000000000000000000000000
@@ -872,11 +602,11 @@ index ce00a416eee55df62c69c7160ddc4639cece631e..00000000000000000000000000000000
 -
 -**আমাদের কমিউনিটিতে যুক্ত হোন** [Discord](https://discord.gg/opencode) | [X.com](https://x.com/opencode)
 diff --git c/README.br.md i/README.br.md
-index 976738cfaed22e61786ac81357cb2528ac27bca9..2959f19b0b97642684913f927cc53a45824b7b71 100644
+index 976738cfaed22e61786ac81357cb2528ac27bca9..edee9dcfa3ef04f38a50c1ac5ed0c7057598239f 100644
 --- c/README.br.md
 +++ i/README.br.md
-@@ -1,129 +1,12 @@
--<p align="center">
+@@ -1,129 +1,361 @@
+ <p align="center">
 -  <a href="https://opencode.ai">
 -    <picture>
 -      <source srcset="packages/console/app/src/asset/logo-ornate-dark.svg" media="(prefers-color-scheme: dark)">
@@ -884,16 +614,21 @@ index 976738cfaed22e61786ac81357cb2528ac27bca9..2959f19b0b97642684913f927cc53a45
 -      <img src="packages/console/app/src/asset/logo-ornate-light.svg" alt="Logo do OpenCode">
 -    </picture>
 -  </a>
--</p>
++  <img src="docs/assets/readme/banner.webp" width="880" alt="Marca Positronic. Scientific R&D operating system. More science. Less busywork. Connected scientific intelligence.">
+ </p>
 -<p align="center">O agente de programação com IA de código aberto.</p>
--<p align="center">
++
++<h1 align="center">Positronic</h1>
++
+ <p align="center">
 -  <a href="https://opencode.ai/discord"><img alt="Discord" src="https://img.shields.io/discord/1391832426048651334?style=flat-square&label=discord" /></a>
 -  <a href="https://www.npmjs.com/package/opencode-ai"><img alt="npm" src="https://img.shields.io/npm/v/opencode-ai?style=flat-square" /></a>
 -  <a href="https://github.com/anomalyco/opencode/actions/workflows/publish.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/publish.yml?style=flat-square&branch=dev" /></a>
--</p>
-+# Positronic
++  <strong>Um agente persistente para equipes de pesquisa e desenvolvimento.</strong><br>
++  Projetos, ferramentas autorizadas, procedimentos reutilizáveis e o registro do trabalho ficam no mesmo lugar, e a decisão científica continua com quem conduz a pesquisa.
+ </p>
  
--<p align="center">
+ <p align="center">
 -  <a href="README.md">English</a> |
 -  <a href="README.zh.md">简体中文</a> |
 -  <a href="README.zht.md">繁體中文</a> |
@@ -916,21 +651,37 @@ index 976738cfaed22e61786ac81357cb2528ac27bca9..2959f19b0b97642684913f927cc53a45
 -  <a href="README.bn.md">বাংলা</a> |
 -  <a href="README.gr.md">Ελληνικά</a> |
 -  <a href="README.vi.md">Tiếng Việt</a>
--</p>
-+Positronic é um agente persistente para Linux, baseado no OpenCode. Ele trabalha com vários projetos e oferece diário, memória global, skills, objetivos de sessão, agendamentos e heartbeat. A interface de terminal se conecta ao servidor configurado.
++  <a href="README.md">English</a>
++  &nbsp;·&nbsp;
++  <strong>Português</strong>
++  &nbsp;·&nbsp;
++  <a href="README.es.md">Español</a>
++  &nbsp;·&nbsp;
++  <a href="docs/README.md">Documentação</a>
++  &nbsp;·&nbsp;
++  <a href="LICENSE">MIT</a>
+ </p>
  
 -[![OpenCode Terminal UI](packages/web/src/assets/lander/screenshot.png)](https://opencode.ai)
-+A instalação nativa documentada atende Linux x86-64. Servidores MCP gerenciados usam Docker. A disponibilidade dos recursos depende da versão instalada, da configuração e das permissões.
++<p align="center">
++  <a href="https://github.com/p-bean-labs/positronic/actions/workflows/check.yml"><img src="https://github.com/p-bean-labs/positronic/actions/workflows/check.yml/badge.svg" alt="estado do workflow check"></a>
++  <a href="https://github.com/p-bean-labs/positronic/releases/latest"><img src="https://img.shields.io/github/v/release/p-bean-labs/positronic?label=release" alt="Release mais recente"></a>
++  <a href="LICENSE"><img src="https://img.shields.io/github/license/p-bean-labs/positronic" alt="licença MIT"></a>
++</p>
  
 ----
-+A versão **0.1.1** é o primeiro lançamento público previsto. A documentação de referência é mantida em inglês.
++<p align="center">
++  <strong>Release 0.1.2</strong> · Linux x86-64 · macOS Apple Silicon · Windows x64 · <a href="#instalar">Instalar</a> · <a href="docs/README.md">Documentação</a>
++</p>
  
 -### Instalação
--
++> **Escopo.** Esta página descreve o produto e a release publicada. O que uma instalação faz depende da versão instalada, da configuração e das permissões; o [guia de arquitetura](docs/concepts/architecture.md) e a [referência de capacidades](docs/reference/capabilities/README.md) são onde um contrato é declarado. A release **0.1.2** é a instalação publicada, e [Instalar](#instalar) registra o que já foi e o que ainda não foi exercitado nesses arquivos.
+ 
 -```bash
 -# YOLO
 -curl -fsSL https://opencode.ai/install | bash
--
++A interface de terminal se conecta à instância configurada do `opencode serve`, o servidor que é a autoridade das sessões e dos serviços Positronic. A tela abaixo é uma captura de desenvolvimento desse terminal, pronta para receber um pedido.
+ 
 -# Gerenciadores de pacotes
 -npm i -g opencode-ai@latest        # ou bun/pnpm/yarn
 -scoop install opencode             # Windows
@@ -941,11 +692,121 @@ index 976738cfaed22e61786ac81357cb2528ac27bca9..2959f19b0b97642684913f927cc53a45
 -paru -S opencode-bin               # Arch Linux (Latest from AUR)
 -mise use -g opencode               # qualquer sistema
 -nix run nixpkgs#opencode           # ou github:anomalyco/opencode para a branch dev mais recente
--```
--
++<p align="center">
++  <img src="docs/assets/readme/launcher.webp" width="880" alt="Terminal do Positronic com o campo de pedido vazio.">
++</p>
++
++## O que o Positronic faz
++
++Documentos, dados, scripts, protocolos e decisões de um laboratório costumam viver separados. O Positronic é a camada operacional que os coloca no contexto de um projeto, com uma pessoa nos dois extremos: a equipe define os limites e a equipe revisa o resultado.
++
++<table>
++  <tr>
++    <td width="33%" align="center" valign="top">
++      <img src="docs/assets/readme/icon-connections.png" width="84" alt="Três nós conectados."><br><br>
++      <strong>Capacidade</strong><br>
++      <sub>Projetos, arquivos e as ferramentas que a equipe autoriza compartilham o mesmo contexto de trabalho.</sub>
++    </td>
++    <td width="33%" align="center" valign="top">
++      <img src="docs/assets/readme/icon-modularity.png" width="84" alt="Uma grade de módulos com um nó em foco."><br><br>
++      <strong>Método</strong><br>
++      <sub>Procedimentos reutilizáveis são skills. Uma skill proposta espera revisão humana.</sub>
++    </td>
++    <td width="33%" align="center" valign="top">
++      <img src="docs/assets/readme/icon-knowledge.png" width="84" alt="Um grafo de conhecimento pequeno."><br><br>
++      <strong>Continuidade</strong><br>
++      <sub>O journal registra o trabalho. A memória global guarda evidência autorizada, com escopo e proveniência.</sub>
++    </td>
++  </tr>
++</table>
++
++<p align="center">
++  <img src="docs/assets/readme/fragmentado.webp" width="880" alt="Desenho conceitual: recursos de P&D dispersos ao lado dos mesmos recursos ligados pelo contexto do projeto, com revisão humana.">
++</p>
++
++> Desenho conceitual. É uma proposta de coordenação do trabalho; não é uma captura da aplicação.
++
++- **Projetos e identidade.** Um registro e um navegador escolhem o projeto da sessão. Instruções globais e a cápsula do projeto carregam contexto e política.
++- **Journal, memória e Dream.** O journal registra notas. A memória global guarda e recupera evidência. Dream é a consolidação opcional de fontes autorizadas.
++- **Objetivos e rotinas.** Um objetivo pertence a uma sessão. Agendamentos persistem trabalho para mais tarde. O heartbeat, opcional, repete uma instrução na própria sessão global.
++- **Skills.** O Skill Workshop deixa mudanças em revisão até um operador publicá-las.
++- **Ferramentas conectadas.** Servidores MCP gerenciados expõem ferramentas por um catálogo e um ciclo de vida, com controles separados para operações no host e para política.
++
++<p align="center">
++  <img src="docs/assets/readme/journal.webp" width="880" alt="Journal Navigator com a lista de notas e o conteúdo da nota selecionada.">
++</p>
++
++> Journal Navigator em uma versão de desenvolvimento. O que uma instalação retém depende da configuração; a tela não estabelece auditoria externa.
++
++A documentação de referência está em inglês. [Projetos](docs/reference/capabilities/projects/README.md) · [Journal, memória e Dream](docs/reference/capabilities/memory/README.md) · [Objetivos, agendamentos e heartbeat](docs/reference/capabilities/automation/README.md) · [Skills](docs/reference/capabilities/skills/README.md) · [Runtime e MCP](docs/reference/capabilities/runtime/README.md)
++
++## Uma sessão, de ponta a ponta
++
++1. Execute `positronic` para abrir o terminal conectado ao servidor configurado.
++2. Digite `/connect` e siga o fluxo de autenticação do provedor. Mantenha as credenciais privadas e revise os termos e os custos do provedor.
++3. Digite `/models` e escolha um modelo disponível.
++4. Comece com um pedido pequeno, como pedir ao agente que explique o que ele pode acessar. Revise as ações propostas ou concluídas e as permissões efetivas.
++5. Use `/projects-navigator` para escolher um projeto registrado, ou `/project-create` para criar um com o agente.
++
++Digite `/` para descobrir os comandos disponíveis no contexto atual. [Primeira sessão](docs/getting-started/first-session.md) traz os mesmos passos com as observações que importam em uma máquina real.
++
++## A forma do trabalho
++
++A equipe define o contexto. Os módulos ajudam a organizar a execução. Cientistas validam. O desenho é a arquitetura conceitual do produto. O [guia de arquitetura](docs/concepts/architecture.md) descreve o sistema em execução, em inglês.
++
++<p align="center">
++  <img src="docs/assets/readme/arquitetura.webp" width="880" alt="Arquitetura conceitual: a equipe define limites, apps, skills e memória contribuem para uma saída documentada, e a equipe revisa a decisão.">
++</p>
++
++> Representação conceitual. Os componentes ilustram uma visão de arquitetura; não provam funcionalidades já publicadas.
++
++Uma skill segue um caminho explícito: proposta, revisão humana, verificação prevista, aprovação humana e uso condicionado. Os gates do desenho descrevem a governança pretendida.
++
++<p align="center">
++  <img src="docs/assets/readme/skills.webp" width="880" alt="Caminho conceitual de uma skill, da proposta à revisão humana, ao teste previsto, à aprovação humana e ao uso condicionado.">
++</p>
++
++> Desenho conceitual da governança pretendida de uma skill. Não é uma captura da aplicação.
++
++Um resultado que vale guardar pode ser seguido da fonte, passando pela ferramenta e pelo método, até os parâmetros, a saída documentada e a leitura humana. O registro efetivo depende do fluxo e da implantação.
++
++<p align="center">
++  <img src="docs/assets/readme/rigor.webp" width="880" alt="Fluxo conceitual de rastreabilidade, da fonte e do método aos parâmetros, à saída documentada e à revisão humana.">
++</p>
++
++> Desenho conceitual de rastreabilidade. O registro efetivo depende do fluxo e da implantação.
++
++## Instalar
++
++A release **0.1.2** instala em Linux x86-64 com glibc e AVX2, em macOS Apple Silicon e em Windows x64. A tag [v0.1.2](https://github.com/p-bean-labs/positronic/releases/tag/v0.1.2) é imutável e aponta para o commit `9aea7d8666a644b69797371e83bc3849ba156c61`. Commits posteriores ficam fora desta release.
++
++O instalador guiado mostra o diretório efetivo de projetos, exibe o progresso e termina com o estado do serviço e o comando para abrir `positronic`.
++
++Faça isto em dois passos. Primeiro instale as ferramentas do sistema abaixo. Depois baixe o instalador, confira o SHA-256 e execute. O instalador não instala Git, ripgrep nem Python. Ele para quando um deles falta. A mesma lista está nos [requisitos](docs/getting-started/requirements.md).
++
++### 1. Instalar as ferramentas do sistema
++
++| Sistema | Coloque isto na máquina | O instalador também exige |
++| --- | --- | --- |
++| Linux x86-64 | `/usr/bin/python3` 3.11.4 ou mais novo, `git`, `rg`, `openssl` e `libcrypto.so.3` | glibc, uma CPU com AVX2 e uma sessão de usuário do systemd. Execute com o seu próprio usuário. |
++| macOS Apple Silicon | `python3` 3.11 ou mais novo, `git` e `rg` | macOS 15 ou mais novo, a partir de um login gráfico. `pkgutil` e `launchctl` já estão presentes. |
++| Windows x64 | `py -3` com Python 3.11 ou mais novo, `git` e `rg` | Windows com build 22000 ou mais novo. PowerShell e o serviço do Agendador de Tarefas em execução já estão presentes. |
++
++#### Linux
++
++Estes comandos instalam as ferramentas do sistema. Eles não instalam o Positronic. `curl` serve só para o download do passo seguinte. `systemctl` e `loginctl` vêm com o systemd.
++
++Ubuntu 24.04, e outros sistemas da família Debian cujo `/usr/bin/python3` já seja 3.11.4 ou mais novo:
++
++```sh
++sudo apt-get update
++sudo apt-get install python3 git ripgrep openssl curl
+ ```
+ 
 -> [!TIP]
 -> Remova versões anteriores a 0.1.x antes de instalar.
--
++Fedora, quando o `python3` já é 3.11.4 ou mais novo:
+ 
 -### App desktop (BETA)
 -
 -O OpenCode também está disponível como aplicativo desktop. Baixe diretamente pela [página de releases](https://github.com/anomalyco/opencode/releases) ou em [opencode.ai/download](https://opencode.ai/download).
@@ -962,10 +823,13 @@ index 976738cfaed22e61786ac81357cb2528ac27bca9..2959f19b0b97642684913f927cc53a45
 -brew install --cask opencode-desktop
 -# Windows (Scoop)
 -scoop bucket add extras; scoop install extras/opencode-desktop
--```
--
++```sh
++sudo dnf install python3 git ripgrep openssl curl
+ ```
+ 
 -#### Diretório de instalação
--
++Arch Linux. O pacote `openssl` hoje fornece o comando `openssl` como OpenSSL 4, e o `openssl-3` fornece `libcrypto.so.3`. Instale os dois.
+ 
 -O script de instalação respeita a seguinte ordem de prioridade para o caminho de instalação:
 -
 -1. `$OPENCODE_INSTALL_DIR` - Diretório de instalação personalizado
@@ -977,42 +841,229 @@ index 976738cfaed22e61786ac81357cb2528ac27bca9..2959f19b0b97642684913f927cc53a45
 -# Exemplos
 -OPENCODE_INSTALL_DIR=/usr/local/bin curl -fsSL https://opencode.ai/install | bash
 -XDG_BIN_DIR=$HOME/.local/bin curl -fsSL https://opencode.ai/install | bash
--```
--
++```sh
++sudo pacman -S --needed python git ripgrep openssl openssl-3 curl
+ ```
+ 
 -### Agents
--
++O Ubuntu 22.04 traz o Python 3.10. O Debian 12 traz o Python 3.11.2. Nesses sistemas o pacote `python3` da distribuição é antigo demais para extrair o arquivo da release. Use um sistema cujo `/usr/bin/python3` seja 3.11.4 ou mais novo.
+ 
 -O OpenCode inclui dois agents integrados, que você pode alternar com a tecla `Tab`.
--
++Abra uma sessão de login normal e confira:
+ 
 -- **build** - Padrão, agent com acesso total para trabalho de desenvolvimento
 -- **plan** - Agent somente leitura para análise e exploração de código
 -  - Nega edições de arquivos por padrão
 -  - Pede permissão antes de executar comandos bash
 -  - Ideal para explorar codebases desconhecidas ou planejar mudanças
--
++```sh
++/usr/bin/python3 --version
++command -v git rg systemctl loginctl openssl
++/usr/bin/python3 -I -c 'import ctypes; ctypes.CDLL("libcrypto.so.3"); print("libcrypto.so.3 ok")'
++loginctl show-user "$UID" -p Linger --value
++systemctl --user --version
++```
+ 
 -Também há um subagent **general** para buscas complexas e tarefas em várias etapas.
 -Ele é usado internamente e pode ser invocado com `@general` nas mensagens.
--
++`/usr/bin/python3 --version` precisa mostrar 3.11.4 ou mais novo. A checagem do libcrypto precisa imprimir `libcrypto.so.3 ok`. `loginctl` e `systemctl --user` precisam executar. O instalador recusa rodar como root, numa CPU sem AVX2 ou num sistema cuja biblioteca C não seja a glibc.
+ 
 -Saiba mais sobre [agents](https://opencode.ai/docs/agents).
--
++#### macOS Apple Silicon
+ 
 -### Documentação
--
++`pkgutil` e `launchctl` fazem parte do macOS. Instale Git, ripgrep e Python:
+ 
 -Para mais informações sobre como configurar o OpenCode, [**veja nossa documentação**](https://opencode.ai/docs).
--
++```sh
++brew install git ripgrep python
++```
+ 
 -### Contribuir
--
++Quando `brew` não existir, instale o Homebrew em [brew.sh](https://brew.sh) e rode o comando de novo. Abra um terminal novo quando as checagens abaixo não enxergarem as ferramentas novas.
+ 
 -Se você tem interesse em contribuir com o OpenCode, leia os [contributing docs](./CONTRIBUTING.md) antes de enviar um pull request.
--
++```sh
++python3 --version
++command -v git rg pkgutil launchctl
++sw_vers
++```
+ 
 -### Construindo com OpenCode
--
++`python3 --version` precisa mostrar 3.11 ou mais novo, e `sw_vers` precisa mostrar macOS 15 ou mais novo. Execute o instalador num terminal de uma sessão gráfica de login. O instalador aceita Apple Silicon e recusa outra arquitetura de Mac. O pacote segue sem assinatura de Developer ID e sem notarização.
+ 
 -Se você estiver trabalhando em um projeto relacionado ao OpenCode e estiver usando "opencode" como parte do nome (por exemplo, "opencode-dashboard" ou "opencode-mobile"), adicione uma nota no README para deixar claro que não foi construído pela equipe do OpenCode e não é afiliado a nós de nenhuma forma.
--
++#### Windows x64
+ 
 ----
--
++O PowerShell e o Agendador de Tarefas fazem parte do Windows. Instale Git, ripgrep e Python 3.13, que inclui o lançador `py`:
+ 
 -**Junte-se à nossa comunidade** [Discord](https://discord.gg/opencode) | [X.com](https://x.com/opencode)
-+- [README principal](README.md)
++```powershell
++winget install --id Git.Git -e --accept-package-agreements --accept-source-agreements
++winget install --id BurntSushi.ripgrep.MSVC -e --accept-package-agreements --accept-source-agreements
++winget install --id Python.Python.3.13 -e --accept-package-agreements --accept-source-agreements
++```
++
++Feche o terminal e abra outro para que os comandos novos entrem no `PATH`. Mantenha o lançador do Python habilitado. Depois confira:
++
++```powershell
++py -3 --version
++git --version
++rg --version
++(Get-Service Schedule).Status
++```
++
++`py -3 --version` precisa mostrar 3.11 ou mais novo. O serviço Schedule precisa estar `Running`. O instalador recusa o Windows 10. O executável segue sem assinatura Authenticode, e a política local do PowerShell pode bloquear o script.
++
++### 2. Instalar o Positronic
++
++Baixe o instalador dessa tag, confira o SHA-256 e só então execute. O script mostra o alvo, a versão, o commit e o hash do arquivo, confere o arquivo e inicia o instalador empacotado. `sh ./positronic-install --describe` no Linux ou no macOS, e `.\install.ps1 -Describe` no Windows, mostra essa identidade e para antes do download.
++
++Uma instalação nova usa o perfil `standalone`, a porta de loopback 4096 e a pasta da conta como pai de `Projects/`. Enter aceita cada padrão. Servidores MCP gerenciados rodam em Docker. O perfil `standalone` não sobe o Docker e não pode ser usado com servidores MCP em Docker configurados. Usar um modelo exige conta e credenciais de um provedor suportado.
++
++**Opções do serviço no Linux.** As perguntas são independentes, exceto que habilitar o início automático também inicia o serviço agora:
++
++| Pergunta | Padrão | Efeito |
++| --- | --- | --- |
++| `Enable automatic startup` | `no` | Habilita o serviço para iniciar com o gerenciador de usuário e também o inicia agora. Sem lingering, após um reboot o gerenciador pode iniciar somente quando você entrar na conta. |
++| `Enable lingering` | `no` | Mantém o gerenciador de usuário disponível fora das sessões de login e permite sua partida no boot. O lingering sozinho não habilita o serviço Positronic. |
++| `Start the service now` | `yes` | Inicia o serviço sem habilitar o início automático. É perguntado quando o início automático não foi habilitado; responda `no` para adiar a partida. |
++
++Para iniciar no boot e manter o serviço disponível após desconectar o SSH, responda `yes` ao início automático e ao lingering. Aceitando todos os padrões, o serviço inicia agora, mas pode parar ao encerrar o último login e precisará ser iniciado manualmente após o reboot. Iniciar o serviço não configura um provedor nem inicia uma tarefa do agente; abra `positronic` e use `/connect` para configurar o provedor.
++
++Em uma instalação Linux existente, é possível habilitar essa política sem reinstalar (o serviço também inicia agora):
++
++```sh
++sudo loginctl enable-linger "$USER"
++systemctl --user enable --now positronic-broker-native.service
++```
++
++Confira com `loginctl show-user "$USER" -p Linger`, `systemctl --user is-enabled positronic-broker-native.service` e `systemctl --user status positronic-broker-native.service`. Para iniciar o serviço sem habilitar o início automático, use `systemctl --user start positronic-broker-native.service`.
++
++#### Linux x86-64
++
++```sh
++curl -fsSL --output positronic-install \
++  https://github.com/p-bean-labs/positronic/releases/download/v0.1.2/install &&
++printf '%s  %s\n' d526510887fe73ce32cf7c94b0dd1cca3a3ba2d1678e51cce04465e826aeaca9 positronic-install | sha256sum -c - &&
++sh ./positronic-install
++```
++
++O arquivo desta release é `positronic-0.1.2-linux-x86_64.tar.gz`, SHA-256 `0c00073ea6b1a257047ff946c7fc3eea386eb2c6520dc48d657138997359ebc8`.
++
++#### macOS Apple Silicon
++
++```sh
++curl -fsSL --output positronic-install \
++  https://github.com/p-bean-labs/positronic/releases/download/v0.1.2/install &&
++printf '%s  %s\n' d526510887fe73ce32cf7c94b0dd1cca3a3ba2d1678e51cce04465e826aeaca9 positronic-install | shasum -a 256 -c - &&
++sh ./positronic-install
++```
++
++O arquivo é `positronic-0.1.2-macos-arm64.pkg`, SHA-256 `ed93a0b73da086aca7c571af9fe843a0982cc229b69951ad8332911e15265d0f`.
++
++#### Windows x64
++
++```powershell
++Invoke-WebRequest -Uri https://github.com/p-bean-labs/positronic/releases/download/v0.1.2/install.ps1 -OutFile install.ps1
++$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath .\install.ps1).Hash
++if ($hash -ne '5D6F46108D4C2AB7C75BE7C4AC8C8DED3D3409056C395B05C74194EDD1D3D52D') {
++  throw 'SHA-256 mismatch'
++} else {
++  powershell -NoProfile -File .\install.ps1
++}
++```
++
++O arquivo é `positronic-0.1.2-windows-x64.zip`, SHA-256 `444438a64e6d7f2af5df2ba35f17f1e6bc4df6efeab8d1d472791414746eec0e`.
++
++### O que já foi exercitado na 0.1.2
++
++A instalação guiada no Linux foi exercitada via SSH numa VM Ubuntu 24.04.5. Os ciclos guiados de macOS e Windows rodaram em runners do GitHub. Veja [Evidência da 0.1.2](docs/getting-started/installation.md#evidence-for-012).
++
++| Sistema | Exercitado no commit `9aea7d86` | Em aberto |
++| --- | --- | --- |
++| Linux x86-64, glibc e AVX2 | O runner Ubuntu 24.04 conferiu a identidade do pacote, a atestação e os dois scripts com `--verify-only`. Via SSH no Ubuntu 24.04.5, a instalação guiada foi exercitada com o bootstrap público, pacote de SHA-256 correspondente, orientação de PATH e serviço de usuário saudável. O download na VM foi interrompido pelo prazo do harness enquanto estava em andamento; não foi demonstrado que o limite de inatividade do instalador tenha sido atingido. O primeiro turno da TUI não concluiu sob QEMU TCG. O ensaio de remoção do pacote passou num host Linux. | Primeiro turno da TUI num ambiente Linux nativo, lingering após reinicialização, download direto do pacote na VM e upgrade guiado a partir da 0.1.1. |
++| macOS Apple Silicon | A mesma matriz, num runner macOS 15 arm64, percorreu o instalador guiado, a prontidão, a sessão instalada, a parada, a reinstalação, a remoção e o purge. | Gatekeeper, um download pelo navegador e o LaunchAgent depois de sair da conta e entrar de novo. |
++| Windows x64 | A mesma matriz, num runner Windows Server 2025, percorreu esse ciclo guiado e registrou a recusa com `ExecutionPolicy Restricted`. | Uma sessão interativa no Windows 11: SmartScreen, a marca de navegador `Zone.Identifier` e a tarefa de logon depois de entrar de novo. |
++
++### Verificar, remover e atualizar
++
++**Verificar.** Os digests acima cobrem o instalador e o arquivo. Os arquivos publicados também carregam uma atestação de build do GitHub, que você pode conferir depois de baixar um arquivo:
++
++```sh
++gh attestation verify positronic-0.1.2-linux-x86_64.tar.gz --repo p-bean-labs/positronic
++gh attestation verify positronic-0.1.2-macos-arm64.pkg --repo p-bean-labs/positronic
++gh attestation verify positronic-0.1.2-windows-x64.zip --repo p-bean-labs/positronic
++```
++
++O [procedimento de verificação](docs/getting-started/installation.md#verify-versioned-release-assets) confere o manifesto, a atestação e o arquivo antes de executar qualquer coisa.
++
++**Remover.** A remoção conserva a pasta do agente, o banco, o histórico, a configuração, os backups e os projetos. Para uma instalação cujo registro inclui `installationInventory`, execute o desinstalador empacotado a partir de uma cópia verificada da release instalada:
++
++```sh
++"$RELEASE/uninstall"
++```
++
++```powershell
++& "$Release\uninstall.ps1"
++```
++
++Para apagar também o estado conservado, acrescente `--purge` ou `-Purge` e digite `PURGE` no prompt. O [procedimento de remoção](docs/getting-started/installation.md#remove-an-existing-linux-installation) descreve o que é conservado, o que é apagado e quando o desinstalador deixa a instalação intacta.
++
++**Atualizar.** O upgrade guiado de um pacote publicado para outro mais novo ainda aguarda uma qualificação registrada. Até lá, siga o [procedimento de upgrade do Linux](docs/getting-started/installation.md#upgrade-an-existing-linux-installation) ou o [procedimento de macOS e Windows](docs/getting-started/installation.md#macos-and-windows): verifique o pacote mais novo, guarde o anterior para recuperação, reconcilie sessões, entradas pendentes e jobs, e pare o serviço antes de trocar.
++
++## Custo, dados e confiança
++
++A distribuição pública é gratuita, sob a [licença MIT](LICENSE). Provedores de modelo, infraestrutura e serviços opcionais podem ter custo próprio. O lugar em que os arquivos ficam e o lugar em que o modelo os processa são escolhas separadas: um modelo local ou privado, quando configurado, mantém o conteúdo científico fora de um provedor externo, e um provedor remoto recebe o que precisa para executar.
++
++O Positronic não inclui analytics de uso nem crash reporting. O runtime faz uma única requisição periódica por conta própria: cerca de uma vez por hora ele atualiza seu catálogo de modelos em `models.opencode.ai`, sem enviar conteúdo além de um User-Agent que identifica a versão e o cliente. Defina `OPENCODE_DISABLE_MODELS_FETCH=1` no ambiente do servidor para desligar. Provedores de modelo e servidores MCP são contatados quando você os configura ou usa, e um exportador OpenTelemetry permanece desligado até que você defina `OTEL_EXPORTER_OTLP_ENDPOINT`.
++
++Leia o [modelo de operação e confiança](docs/concepts/security-and-trust.md) antes de expor o servidor ou conceder acesso.
++
++## Relação com o OpenCode
++
++O Positronic é construído sobre um fork do [OpenCode](https://github.com/anomalyco/opencode) mantido seletivamente. O fork mantém um commit fixo do upstream e aplica backports auditados; `opencode serve` é o servidor ao qual o terminal se conecta.
++
++| Referência | Papel |
++| --- | --- |
++| Positronic **0.1.2** | Versão pública do próprio Positronic, no commit `9aea7d8666a644b69797371e83bc3849ba156c61`. |
++| Commit do OpenCode `3dd1b3053979971d8eb03ef37b29de07b892d95c` | Base de código fixada no [catálogo de patches](positronic/upstream/patches.json). |
++| OpenCode **v2.4.1** | Release de referência da avaliação de refatoração de 25 de novembro. |
++
++As duas linhas de versão são independentes e não implicam paridade de recursos. As [notas da versão](docs/reference/release/0.1.2.md#relationship-to-opencode) trazem a tabela completa e os limites da avaliação.
++
++## Documentação
++
 +- [Documentação pública](docs/README.md)
-+- [Instalação](docs/getting-started/installation.md)
-+- [Notas da versão 0.1.1](docs/reference/realease/0.1.1.md)
++- [Requisitos](docs/getting-started/requirements.md) e [guia de instalação](docs/getting-started/installation.md)
++- [Primeira sessão](docs/getting-started/first-session.md) e [configuração](docs/guides/configuration.md)
++- [Arquitetura](docs/concepts/architecture.md) e [modelo de operação e confiança](docs/concepts/security-and-trust.md)
++- [Inventário de interfaces](docs/reference/inventory.md) e [capacidades por domínio](docs/reference/capabilities/README.md)
++- [Comandos da TUI](docs/reference/slash-commands.md), [CLI](docs/reference/cli.md) e [APIs HTTP](docs/reference/api.md)
++- [Notas de versão](docs/reference/release/README.md), incluindo a [0.1.2](docs/reference/release/0.1.2.md)
++- [Recuperação OCI legada](docs/legacy/docker-p6-recovery.md)
++
++## Desenvolvimento
++
++O monorepo guarda a aplicação e os workspaces em `packages/`. O suporte de build e runtime fica em `positronic/`, os registros de desenvolvimento em `positronic/docs/` e a proveniência do upstream em `positronic/upstream/`. Use Bun **1.4.2** no trabalho sobre este checkout.
++
++[Contribuição](CONTRIBUTING.md) · [Instruções para agentes](positronic/AGENTS.md) · [Guia de testes](TEST-GUIDE.md)
++
++`CONTRIBUTING.md` e `TEST-GUIDE.md` estão em português; a documentação pública sob `docs/` está em inglês.
++
++Mantido por Bill Kopp para a Positronic Bean Labs.
++
++<details>
++<summary>Como ler as figuras e as afirmações</summary>
++
++<br>
++
++O banner, os ícones e os cartões largos são arte de marca e desenhos conceituais do sistema visual do Positronic. O terminal e o Journal Navigator são capturas da interface em desenvolvimento. Os cartões conceituais se identificam como conceituais, descrevem uma forma pretendida para o trabalho e estão em português, o primeiro idioma editorial do produto.
++
++O comportamento de uma instalação é o comportamento daquela versão, daquela configuração e daquelas permissões. O [guia de arquitetura](docs/concepts/architecture.md), a [referência de capacidades](docs/reference/capabilities/README.md) e as [notas da versão](docs/reference/release/0.1.2.md) são onde um contrato ou um limite é declarado.
++
++</details>
 diff --git c/README.bs.md i/README.bs.md
 deleted file mode 100644
 index 0adf8ebfa0d4a04cd71e72f334a74224c2bcb281..0000000000000000000000000000000000000000
@@ -1419,11 +1470,11 @@ index 958386ccf367dd4015228c407c5acfce3f425611..00000000000000000000000000000000
 -
 -**Tritt unserer Community bei** [Discord](https://discord.gg/opencode) | [X.com](https://x.com/opencode)
 diff --git c/README.es.md i/README.es.md
-index 39540bc5a5bb70fab7b1aab0b0c1b65e8fef250e..9da70dcf3b487d58bac326f5c3e051418df4505b 100644
+index 39540bc5a5bb70fab7b1aab0b0c1b65e8fef250e..c5cf7d68f99e63245adbf3001918e4298b87f6c6 100644
 --- c/README.es.md
 +++ i/README.es.md
-@@ -1,129 +1,12 @@
--<p align="center">
+@@ -1,129 +1,361 @@
+ <p align="center">
 -  <a href="https://opencode.ai">
 -    <picture>
 -      <source srcset="packages/console/app/src/asset/logo-ornate-dark.svg" media="(prefers-color-scheme: dark)">
@@ -1431,16 +1482,21 @@ index 39540bc5a5bb70fab7b1aab0b0c1b65e8fef250e..9da70dcf3b487d58bac326f5c3e05141
 -      <img src="packages/console/app/src/asset/logo-ornate-light.svg" alt="OpenCode logo">
 -    </picture>
 -  </a>
--</p>
++  <img src="docs/assets/readme/banner.webp" width="880" alt="Marca Positronic. Scientific R&D operating system. More science. Less busywork. Connected scientific intelligence.">
+ </p>
 -<p align="center">El agente de programación con IA de código abierto.</p>
--<p align="center">
++
++<h1 align="center">Positronic</h1>
++
+ <p align="center">
 -  <a href="https://opencode.ai/discord"><img alt="Discord" src="https://img.shields.io/discord/1391832426048651334?style=flat-square&label=discord" /></a>
 -  <a href="https://www.npmjs.com/package/opencode-ai"><img alt="npm" src="https://img.shields.io/npm/v/opencode-ai?style=flat-square" /></a>
 -  <a href="https://github.com/anomalyco/opencode/actions/workflows/publish.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/publish.yml?style=flat-square&branch=dev" /></a>
--</p>
-+# Positronic
++  <strong>Un agente persistente para equipos de investigación y desarrollo.</strong><br>
++  Los proyectos, las herramientas autorizadas, los procedimientos reutilizables y el registro del trabajo quedan en un mismo lugar, y la decisión científica sigue en manos de quien conduce la investigación.
+ </p>
  
--<p align="center">
+ <p align="center">
 -  <a href="README.md">English</a> |
 -  <a href="README.zh.md">简体中文</a> |
 -  <a href="README.zht.md">繁體中文</a> |
@@ -1463,21 +1519,37 @@ index 39540bc5a5bb70fab7b1aab0b0c1b65e8fef250e..9da70dcf3b487d58bac326f5c3e05141
 -  <a href="README.bn.md">বাংলা</a> |
 -  <a href="README.gr.md">Ελληνικά</a> |
 -  <a href="README.vi.md">Tiếng Việt</a>
--</p>
-+Positronic es un agente persistente para Linux basado en OpenCode. Trabaja con varios proyectos y ofrece diario, memoria global, skills, objetivos de sesión, tareas programadas y heartbeat. La interfaz de terminal se conecta al servidor configurado.
++  <a href="README.md">English</a>
++  &nbsp;·&nbsp;
++  <a href="README.br.md">Português</a>
++  &nbsp;·&nbsp;
++  <strong>Español</strong>
++  &nbsp;·&nbsp;
++  <a href="docs/README.md">Documentación</a>
++  &nbsp;·&nbsp;
++  <a href="LICENSE">MIT</a>
+ </p>
  
 -[![OpenCode Terminal UI](packages/web/src/assets/lander/screenshot.png)](https://opencode.ai)
-+La instalación nativa documentada está dirigida a Linux x86-64. Los servidores MCP gestionados usan Docker. La disponibilidad de las funciones depende de la versión instalada, la configuración y los permisos.
++<p align="center">
++  <a href="https://github.com/p-bean-labs/positronic/actions/workflows/check.yml"><img src="https://github.com/p-bean-labs/positronic/actions/workflows/check.yml/badge.svg" alt="estado del workflow check"></a>
++  <a href="https://github.com/p-bean-labs/positronic/releases/latest"><img src="https://img.shields.io/github/v/release/p-bean-labs/positronic?label=release" alt="Última versión"></a>
++  <a href="LICENSE"><img src="https://img.shields.io/github/license/p-bean-labs/positronic" alt="licencia MIT"></a>
++</p>
  
 ----
-+La versión **0.1.1** es el primer lanzamiento público previsto. La documentación de referencia se mantiene en inglés.
++<p align="center">
++  <strong>Versión 0.1.2</strong> · Linux x86-64 · macOS Apple Silicon · Windows x64 · <a href="#instalar">Instalar</a> · <a href="docs/README.md">Documentación</a>
++</p>
  
 -### Instalación
--
++> **Alcance.** Esta página describe el producto y la versión publicada. Lo que hace una instalación depende de la versión instalada, de la configuración y de los permisos; la [guía de arquitectura](docs/concepts/architecture.md) y la [referencia de capacidades](docs/reference/capabilities/README.md) son donde se declara un contrato. La versión **0.1.2** es la instalación publicada, e [Instalar](#instalar) registra lo que ya se ha ejercitado y lo que sigue abierto en esos archivos.
+ 
 -```bash
 -# YOLO
 -curl -fsSL https://opencode.ai/install | bash
--
++La interfaz de terminal se conecta a la instancia configurada de `opencode serve`, el servidor que es la autoridad de las sesiones y de los servicios Positronic. La pantalla de abajo es una captura de desarrollo de ese terminal, lista para recibir una solicitud.
+ 
 -# Gestores de paquetes
 -npm i -g opencode-ai@latest        # o bun/pnpm/yarn
 -scoop install opencode             # Windows
@@ -1488,11 +1560,121 @@ index 39540bc5a5bb70fab7b1aab0b0c1b65e8fef250e..9da70dcf3b487d58bac326f5c3e05141
 -paru -S opencode-bin               # Arch Linux (Latest from AUR)
 -mise use -g opencode               # cualquier sistema
 -nix run nixpkgs#opencode           # o github:anomalyco/opencode para la rama dev más reciente
--```
--
++<p align="center">
++  <img src="docs/assets/readme/launcher.webp" width="880" alt="Terminal de Positronic con el campo de solicitud vacío.">
++</p>
++
++## Qué hace Positronic
++
++Documentos, datos, scripts, protocolos y decisiones de un laboratorio suelen vivir separados. Positronic es la capa operativa que los coloca en el contexto de un proyecto, con una persona en los dos extremos: el equipo define los límites y el equipo revisa el resultado.
++
++<table>
++  <tr>
++    <td width="33%" align="center" valign="top">
++      <img src="docs/assets/readme/icon-connections.png" width="84" alt="Tres nodos conectados."><br><br>
++      <strong>Capacidad</strong><br>
++      <sub>Proyectos, archivos y las herramientas que el equipo autoriza comparten el mismo contexto de trabajo.</sub>
++    </td>
++    <td width="33%" align="center" valign="top">
++      <img src="docs/assets/readme/icon-modularity.png" width="84" alt="Una cuadrícula de módulos con un nodo en foco."><br><br>
++      <strong>Método</strong><br>
++      <sub>Los procedimientos reutilizables son skills. Una skill propuesta espera revisión humana.</sub>
++    </td>
++    <td width="33%" align="center" valign="top">
++      <img src="docs/assets/readme/icon-knowledge.png" width="84" alt="Un grafo de conocimiento pequeño."><br><br>
++      <strong>Continuidad</strong><br>
++      <sub>El journal registra el trabajo. La memoria global guarda evidencia autorizada, con alcance y procedencia.</sub>
++    </td>
++  </tr>
++</table>
++
++<p align="center">
++  <img src="docs/assets/readme/fragmentado.webp" width="880" alt="Dibujo conceptual: recursos de I+D dispersos junto a los mismos recursos unidos por el contexto del proyecto, con revisión humana.">
++</p>
++
++> Dibujo conceptual. Propone una forma de coordinar el trabajo; no es una captura de la aplicación.
++
++- **Proyectos e identidad.** Un registro y un navegador eligen el proyecto de la sesión. Las instrucciones globales y la cápsula del proyecto llevan el contexto y la política.
++- **Journal, memoria y Dream.** El journal registra notas. La memoria global guarda y recupera evidencia. Dream es la consolidación opcional de fuentes autorizadas.
++- **Objetivos y rutinas.** Un objetivo pertenece a una sesión. Las tareas programadas persisten trabajo para más tarde. El heartbeat, opcional, repite una instrucción en su propia sesión global.
++- **Skills.** Skill Workshop deja los cambios en revisión hasta que un operador los publica.
++- **Herramientas conectadas.** Los servidores MCP gestionados exponen herramientas mediante un catálogo y un ciclo de vida, con controles separados para operaciones en el host y para la política.
++
++<p align="center">
++  <img src="docs/assets/readme/journal.webp" width="880" alt="Journal Navigator con la lista de notas y el contenido de la nota seleccionada.">
++</p>
++
++> Journal Navigator en una versión de desarrollo. Lo que una instalación conserva depende de la configuración; la pantalla no establece una auditoría externa.
++
++La documentación de referencia está en inglés. [Proyectos](docs/reference/capabilities/projects/README.md) · [Journal, memoria y Dream](docs/reference/capabilities/memory/README.md) · [Objetivos, agendas y heartbeat](docs/reference/capabilities/automation/README.md) · [Skills](docs/reference/capabilities/skills/README.md) · [Runtime y MCP](docs/reference/capabilities/runtime/README.md)
++
++## Una sesión, de principio a fin
++
++1. Ejecuta `positronic` para abrir el terminal conectado al servidor configurado.
++2. Escribe `/connect` y sigue el flujo de autenticación del proveedor. Mantén las credenciales privadas y revisa los términos y los costos del proveedor.
++3. Escribe `/models` y elige un modelo disponible.
++4. Empieza con una solicitud pequeña, como pedir al agente que explique a qué puede acceder. Revisa las acciones propuestas o completadas y los permisos efectivos.
++5. Usa `/projects-navigator` para elegir un proyecto registrado, o `/project-create` para crear uno con el agente.
++
++Escribe `/` para descubrir los comandos disponibles en el contexto actual. [Primera sesión](docs/getting-started/first-session.md) tiene los mismos pasos con las observaciones que importan en una máquina real.
++
++## La forma del trabajo
++
++El equipo define el contexto. Los módulos ayudan a organizar la ejecución. Las científicas y los científicos validan. El dibujo es la arquitectura conceptual del producto, en portugués, el primer idioma editorial. La [guía de arquitectura](docs/concepts/architecture.md) describe el sistema en ejecución, en inglés.
++
++<p align="center">
++  <img src="docs/assets/readme/arquitetura.webp" width="880" alt="Arquitectura conceptual: el equipo define límites, apps, skills y memoria contribuyen a una salida documentada, y el equipo revisa la decisión.">
++</p>
++
++> Representación conceptual. Los componentes ilustran una visión de arquitectura; no prueban funcionalidades ya publicadas.
++
++Una skill sigue un camino explícito: propuesta, revisión humana, verificación prevista, aprobación humana y uso condicionado. Las compuertas del dibujo describen la gobernanza prevista.
++
++<p align="center">
++  <img src="docs/assets/readme/skills.webp" width="880" alt="Camino conceptual de una skill, de la propuesta a la revisión humana, la prueba prevista, la aprobación humana y el uso condicionado.">
++</p>
++
++> Dibujo conceptual de la gobernanza prevista de una skill. No es una captura de la aplicación.
++
++Un resultado que vale la pena guardar puede seguirse desde la fuente, pasando por la herramienta y el método, hasta los parámetros, la salida documentada y la lectura humana. El registro efectivo depende del flujo y del despliegue.
++
++<p align="center">
++  <img src="docs/assets/readme/rigor.webp" width="880" alt="Flujo conceptual de trazabilidad, desde la fuente y el método hasta los parámetros, la salida documentada y la revisión humana.">
++</p>
++
++> Dibujo conceptual de trazabilidad. El registro efectivo depende del flujo y del despliegue.
++
++## Instalar
++
++La versión **0.1.2** se instala en Linux x86-64 con glibc y AVX2, en macOS Apple Silicon y en Windows x64. La etiqueta [v0.1.2](https://github.com/p-bean-labs/positronic/releases/tag/v0.1.2) es inmutable y apunta al commit `9aea7d8666a644b69797371e83bc3849ba156c61`. Los commits posteriores quedan fuera de esta versión.
++
++El instalador guiado muestra el directorio efectivo de proyectos, indica el avance y termina con el estado del servicio y el comando para abrir `positronic`.
++
++Hazlo en dos pasos. Primero instala las herramientas del sistema de abajo. Después descarga el instalador, comprueba el SHA-256 y ejecútalo. El instalador no instala Git, ripgrep ni Python. Se detiene cuando falta uno de ellos. La misma lista está en los [requisitos](docs/getting-started/requirements.md).
++
++### 1. Instalar las herramientas del sistema
++
++| Sistema | Pon esto en la máquina | El instalador también exige |
++| --- | --- | --- |
++| Linux x86-64 | `/usr/bin/python3` 3.11.4 o posterior, `git`, `rg`, `openssl` y `libcrypto.so.3` | glibc, una CPU con AVX2 y una sesión de usuario de systemd. Ejecútalo con tu propio usuario. |
++| macOS Apple Silicon | `python3` 3.11 o posterior, `git` y `rg` | macOS 15 o posterior, desde un inicio de sesión gráfico. `pkgutil` y `launchctl` ya están. |
++| Windows x64 | `py -3` con Python 3.11 o posterior, `git` y `rg` | Windows con build 22000 o posterior. PowerShell y el servicio del Programador de tareas en ejecución ya están. |
++
++#### Linux
++
++Estos comandos instalan las herramientas del sistema. No instalan Positronic. `curl` solo sirve para la descarga del paso siguiente. `systemctl` y `loginctl` vienen con systemd.
++
++Ubuntu 24.04, y otros sistemas de la familia Debian cuyo `/usr/bin/python3` ya sea 3.11.4 o posterior:
++
++```sh
++sudo apt-get update
++sudo apt-get install python3 git ripgrep openssl curl
+ ```
+ 
 -> [!TIP]
 -> Elimina versiones anteriores a 0.1.x antes de instalar.
--
++Fedora, cuando `python3` ya es 3.11.4 o posterior:
+ 
 -### App de escritorio (BETA)
 -
 -OpenCode también está disponible como aplicación de escritorio. Descárgala directamente desde la [página de releases](https://github.com/anomalyco/opencode/releases) o desde [opencode.ai/download](https://opencode.ai/download).
@@ -1509,10 +1691,13 @@ index 39540bc5a5bb70fab7b1aab0b0c1b65e8fef250e..9da70dcf3b487d58bac326f5c3e05141
 -brew install --cask opencode-desktop
 -# Windows (Scoop)
 -scoop bucket add extras; scoop install extras/opencode-desktop
--```
--
++```sh
++sudo dnf install python3 git ripgrep openssl curl
+ ```
+ 
 -#### Directorio de instalación
--
++Arch Linux. El paquete `openssl` proporciona hoy el comando `openssl` como OpenSSL 4, y `openssl-3` proporciona `libcrypto.so.3`. Instala los dos.
+ 
 -El script de instalación respeta el siguiente orden de prioridad para la ruta de instalación:
 -
 -1. `$OPENCODE_INSTALL_DIR` - Directorio de instalación personalizado
@@ -1524,42 +1709,229 @@ index 39540bc5a5bb70fab7b1aab0b0c1b65e8fef250e..9da70dcf3b487d58bac326f5c3e05141
 -# Ejemplos
 -OPENCODE_INSTALL_DIR=/usr/local/bin curl -fsSL https://opencode.ai/install | bash
 -XDG_BIN_DIR=$HOME/.local/bin curl -fsSL https://opencode.ai/install | bash
--```
--
++```sh
++sudo pacman -S --needed python git ripgrep openssl openssl-3 curl
+ ```
+ 
 -### Agentes
--
++Ubuntu 22.04 trae Python 3.10. Debian 12 trae Python 3.11.2. En esos sistemas el paquete `python3` de la distribución es demasiado antiguo para extraer el archivo de la versión. Usa un sistema cuyo `/usr/bin/python3` sea 3.11.4 o posterior.
+ 
 -OpenCode incluye dos agentes integrados que puedes alternar con la tecla `Tab`.
--
++Abre una sesión de inicio normal y comprueba:
+ 
 -- **build** - Por defecto, agente con acceso completo para tareas de desarrollo
 -- **plan** - Agente de solo lectura para análisis y exploración de código
 -  - Deniega ediciones de archivos por defecto
 -  - Pide permiso antes de ejecutar comandos bash
 -  - Ideal para explorar codebases desconocidas o planificar cambios
--
++```sh
++/usr/bin/python3 --version
++command -v git rg systemctl loginctl openssl
++/usr/bin/python3 -I -c 'import ctypes; ctypes.CDLL("libcrypto.so.3"); print("libcrypto.so.3 ok")'
++loginctl show-user "$UID" -p Linger --value
++systemctl --user --version
++```
+ 
 -Además, incluye un subagente **general** para búsquedas complejas y tareas de varios pasos.
 -Se usa internamente y se puede invocar con `@general` en los mensajes.
--
++`/usr/bin/python3 --version` debe mostrar 3.11.4 o posterior. La comprobación de libcrypto debe imprimir `libcrypto.so.3 ok`. `loginctl` y `systemctl --user` deben ejecutarse. El instalador rechaza ejecutarse como root, en una CPU sin AVX2 o en un sistema cuya biblioteca C no sea glibc.
+ 
 -Más información sobre [agentes](https://opencode.ai/docs/agents).
--
++#### macOS Apple Silicon
+ 
 -### Documentación
--
++`pkgutil` y `launchctl` forman parte de macOS. Instala Git, ripgrep y Python:
+ 
 -Para más información sobre cómo configurar OpenCode, [**ve a nuestra documentación**](https://opencode.ai/docs).
--
++```sh
++brew install git ripgrep python
++```
+ 
 -### Contribuir
--
++Cuando falte `brew`, instala Homebrew desde [brew.sh](https://brew.sh) y vuelve a ejecutar el comando. Abre un terminal nuevo cuando las comprobaciones de abajo no vean las herramientas nuevas.
+ 
 -Si te interesa contribuir a OpenCode, lee nuestras [docs de contribución](./CONTRIBUTING.md) antes de enviar un pull request.
--
++```sh
++python3 --version
++command -v git rg pkgutil launchctl
++sw_vers
++```
+ 
 -### Proyectos basados en OpenCode
--
++`python3 --version` debe mostrar 3.11 o posterior, y `sw_vers` debe mostrar macOS 15 o posterior. Ejecuta el instalador desde un terminal de una sesión gráfica. El instalador acepta Apple Silicon y rechaza otra arquitectura de Mac. El paquete sigue sin firma de Developer ID y sin notarización.
+ 
 -Si estás trabajando en un proyecto basado en OpenCode y usas "opencode" como parte del nombre, por ejemplo, "opencode-dashboard" u "opencode-mobile", agrega una nota en tu README para aclarar que no está hecho por el equipo de OpenCode y que no está afiliado con nosotros de ninguna manera.
--
++#### Windows x64
+ 
 ----
--
++PowerShell y el Programador de tareas forman parte de Windows. Instala Git, ripgrep y Python 3.13, que incluye el lanzador `py`:
+ 
 -**Únete a nuestra comunidad** [Discord](https://discord.gg/opencode) | [X.com](https://x.com/opencode)
-+- [README principal](README.md)
++```powershell
++winget install --id Git.Git -e --accept-package-agreements --accept-source-agreements
++winget install --id BurntSushi.ripgrep.MSVC -e --accept-package-agreements --accept-source-agreements
++winget install --id Python.Python.3.13 -e --accept-package-agreements --accept-source-agreements
++```
++
++Cierra el terminal y abre otro para que los comandos nuevos entren en `PATH`. Mantén habilitado el lanzador de Python. Después comprueba:
++
++```powershell
++py -3 --version
++git --version
++rg --version
++(Get-Service Schedule).Status
++```
++
++`py -3 --version` debe mostrar 3.11 o posterior. El servicio Schedule debe estar `Running`. El instalador rechaza Windows 10. El ejecutable sigue sin firma Authenticode, y la política local de PowerShell puede bloquear el script.
++
++### 2. Instalar Positronic
++
++Descarga el instalador de esa etiqueta, comprueba el SHA-256 y solo entonces ejecútalo. El script muestra el objetivo, la versión, el commit y el hash del archivo, comprueba el archivo y arranca el instalador empaquetado. `sh ./positronic-install --describe` en Linux o macOS, y `.\install.ps1 -Describe` en Windows, muestra esa identidad y se detiene antes de la descarga.
++
++Una instalación nueva usa el perfil `standalone`, el puerto de loopback 4096 y la carpeta de la cuenta como padre de `Projects/`. Enter acepta cada valor predeterminado. Los servidores MCP gestionados corren en Docker. El perfil `standalone` no arranca Docker y no puede usarse con servidores MCP en Docker configurados. Usar un modelo exige una cuenta y credenciales de un proveedor compatible.
++
++**Opciones del servicio en Linux.** Las preguntas son independientes, salvo que habilitar el inicio automático también inicia el servicio ahora:
++
++| Pregunta | Predeterminado | Efecto |
++| --- | --- | --- |
++| `Enable automatic startup` | `no` | Habilita el servicio para arrancar con el gestor de usuario y lo inicia ahora. Sin lingering, después de reiniciar el gestor puede arrancar solo cuando entres en la cuenta. |
++| `Enable lingering` | `no` | Mantiene disponible el gestor de usuario fuera de las sesiones y permite que arranque al iniciar el sistema. Lingering por sí solo no habilita el servicio de Positronic. |
++| `Start the service now` | `yes` | Inicia el servicio sin habilitar el inicio automático. Se pregunta cuando no se habilita el inicio automático; responde `no` para aplazar el arranque. |
++
++Para iniciar el servicio al arrancar el sistema y mantenerlo disponible después de desconectar SSH, responde `yes` tanto al inicio automático como a lingering. Al aceptar todos los valores predeterminados, el servicio arranca ahora, pero puede detenerse al cerrar la última sesión y habrá que iniciarlo manualmente tras reiniciar. Iniciar el servicio no configura un proveedor ni inicia una tarea del agente; abre `positronic` y usa `/connect` para configurar el proveedor.
++
++En una instalación Linux existente, puedes habilitar esta política sin reinstalar (el servicio también arranca ahora):
++
++```sh
++sudo loginctl enable-linger "$USER"
++systemctl --user enable --now positronic-broker-native.service
++```
++
++Comprueba con `loginctl show-user "$USER" -p Linger`, `systemctl --user is-enabled positronic-broker-native.service` y `systemctl --user status positronic-broker-native.service`. Para iniciar el servicio sin habilitar el inicio automático, usa `systemctl --user start positronic-broker-native.service`.
++
++#### Linux x86-64
++
++```sh
++curl -fsSL --output positronic-install \
++  https://github.com/p-bean-labs/positronic/releases/download/v0.1.2/install &&
++printf '%s  %s\n' d526510887fe73ce32cf7c94b0dd1cca3a3ba2d1678e51cce04465e826aeaca9 positronic-install | sha256sum -c - &&
++sh ./positronic-install
++```
++
++El archivo de esta versión es `positronic-0.1.2-linux-x86_64.tar.gz`, SHA-256 `0c00073ea6b1a257047ff946c7fc3eea386eb2c6520dc48d657138997359ebc8`.
++
++#### macOS Apple Silicon
++
++```sh
++curl -fsSL --output positronic-install \
++  https://github.com/p-bean-labs/positronic/releases/download/v0.1.2/install &&
++printf '%s  %s\n' d526510887fe73ce32cf7c94b0dd1cca3a3ba2d1678e51cce04465e826aeaca9 positronic-install | shasum -a 256 -c - &&
++sh ./positronic-install
++```
++
++El archivo es `positronic-0.1.2-macos-arm64.pkg`, SHA-256 `ed93a0b73da086aca7c571af9fe843a0982cc229b69951ad8332911e15265d0f`.
++
++#### Windows x64
++
++```powershell
++Invoke-WebRequest -Uri https://github.com/p-bean-labs/positronic/releases/download/v0.1.2/install.ps1 -OutFile install.ps1
++$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath .\install.ps1).Hash
++if ($hash -ne '5D6F46108D4C2AB7C75BE7C4AC8C8DED3D3409056C395B05C74194EDD1D3D52D') {
++  throw 'SHA-256 mismatch'
++} else {
++  powershell -NoProfile -File .\install.ps1
++}
++```
++
++El archivo es `positronic-0.1.2-windows-x64.zip`, SHA-256 `444438a64e6d7f2af5df2ba35f17f1e6bc4df6efeab8d1d472791414746eec0e`.
++
++### Lo que ya se ha ejercitado en la 0.1.2
++
++La instalación guiada en Linux se probó por SSH en una máquina virtual Ubuntu 24.04.5. Los ciclos guiados de macOS y Windows se ejecutaron en runners de GitHub. Consulta [Evidencia de la 0.1.2](docs/getting-started/installation.md#evidence-for-012).
++
++| Sistema | Ejercitado en el commit `9aea7d86` | Abierto |
++| --- | --- | --- |
++| Linux x86-64, glibc y AVX2 | El runner Ubuntu 24.04 comprobó la identidad del paquete, la atestación y los dos scripts con `--verify-only`. Por SSH en Ubuntu 24.04.5, la instalación guiada se probó con el bootstrap público, un paquete cuyo SHA-256 coincide, indicaciones de PATH y un servicio de usuario saludable. La descarga en la máquina virtual fue interrumpida por el plazo del harness mientras seguía en curso; no se demostró que se alcanzara el límite de inactividad del instalador. El primer turno de TUI no terminó bajo QEMU TCG. La prueba de eliminación del paquete pasó en un host Linux. | Primer turno de TUI en un entorno Linux nativo, lingering después de reiniciar, descarga directa del paquete desde la máquina virtual y actualización guiada desde la 0.1.1. |
++| macOS Apple Silicon | La misma matriz, en un runner macOS 15 arm64, recorrió el instalador guiado, la comprobación de disponibilidad, la sesión instalada, la parada, la reinstalación, la eliminación y el purge. | Gatekeeper, una descarga desde el navegador y el LaunchAgent después de cerrar la sesión y volver a entrar. |
++| Windows x64 | La misma matriz, en un runner Windows Server 2025, recorrió ese ciclo guiado y registró el rechazo con `ExecutionPolicy Restricted`. | Una sesión interactiva en Windows 11: SmartScreen, la marca del navegador `Zone.Identifier` y la tarea de inicio de sesión después de volver a entrar. |
++
++### Verificar, eliminar y actualizar
++
++**Verificar.** Los digests de arriba cubren el instalador y el archivo. Los archivos publicados también llevan una atestación de build de GitHub, que puedes comprobar tú mismo después de descargar un archivo:
++
++```sh
++gh attestation verify positronic-0.1.2-linux-x86_64.tar.gz --repo p-bean-labs/positronic
++gh attestation verify positronic-0.1.2-macos-arm64.pkg --repo p-bean-labs/positronic
++gh attestation verify positronic-0.1.2-windows-x64.zip --repo p-bean-labs/positronic
++```
++
++El [procedimiento de verificación](docs/getting-started/installation.md#verify-versioned-release-assets) comprueba el manifiesto, la atestación y el archivo antes de ejecutar nada.
++
++**Eliminar.** La eliminación conserva la carpeta del agente, la base de datos, el historial, la configuración, las copias de seguridad y los proyectos. Para una instalación cuyo registro incluye `installationInventory`, ejecuta el desinstalador empaquetado desde una copia verificada de la versión instalada:
++
++```sh
++"$RELEASE/uninstall"
++```
++
++```powershell
++& "$Release\uninstall.ps1"
++```
++
++Para borrar también el estado conservado, añade `--purge` o `-Purge` y escribe `PURGE` en el prompt. El [procedimiento de eliminación](docs/getting-started/installation.md#remove-an-existing-linux-installation) describe qué se conserva, qué se borra y cuándo el desinstalador deja la instalación sin cambios.
++
++**Actualizar.** La actualización guiada de un paquete publicado a otro más nuevo aún espera una cualificación registrada. Hasta entonces, sigue el [procedimiento de actualización de Linux](docs/getting-started/installation.md#upgrade-an-existing-linux-installation) o el [procedimiento de macOS y Windows](docs/getting-started/installation.md#macos-and-windows): verifica el paquete más nuevo, conserva el anterior para recuperación, reconcilia sesiones, entradas pendientes y jobs, y detén el servicio antes de cambiar.
++
++## Costo, datos y confianza
++
++La distribución pública es gratuita, bajo la [licencia MIT](LICENSE). Los proveedores de modelos, la infraestructura y los servicios opcionales pueden tener un costo propio. El lugar donde viven los archivos y el lugar donde el modelo los procesa son decisiones separadas: un modelo local o privado, cuando está configurado, mantiene el contenido científico fuera de un proveedor externo, y un proveedor remoto recibe lo que necesita para ejecutarse.
++
++Positronic no incluye analítica de uso ni informes de fallos. El runtime hace una única solicitud periódica por su cuenta: aproximadamente una vez por hora actualiza su catálogo de modelos desde `models.opencode.ai`, sin enviar contenido más allá de un User-Agent que identifica la versión y el cliente. Define `OPENCODE_DISABLE_MODELS_FETCH=1` en el entorno del servidor para desactivarla. Los proveedores de modelos y los servidores MCP se contactan cuando los configuras o los usas, y un exportador de OpenTelemetry permanece apagado hasta que definas `OTEL_EXPORTER_OTLP_ENDPOINT`.
++
++Lee el [modelo de operación y confianza](docs/concepts/security-and-trust.md) antes de exponer el servidor o de conceder acceso.
++
++## Relación con OpenCode
++
++Positronic está construido sobre un fork de [OpenCode](https://github.com/anomalyco/opencode) mantenido de forma selectiva. El fork conserva un commit fijo del upstream y aplica backports auditados; `opencode serve` es el servidor al que se conecta el terminal.
++
++| Referencia | Papel |
++| --- | --- |
++| Positronic **0.1.2** | Versión pública del propio Positronic, en el commit `9aea7d8666a644b69797371e83bc3849ba156c61`. |
++| Commit de OpenCode `3dd1b3053979971d8eb03ef37b29de07b892d95c` | Base de código fijada en el [catálogo de parches](positronic/upstream/patches.json). |
++| OpenCode **v2.4.1** | Versión de referencia de la evaluación de refactorización del 25 de noviembre. |
++
++Las dos líneas de versión son independientes y no implican paridad de funcionalidades. Las [notas de la versión](docs/reference/release/0.1.2.md#relationship-to-opencode) tienen la tabla completa y los límites de la evaluación.
++
++## Documentación
++
 +- [Documentación pública](docs/README.md)
-+- [Instalación](docs/getting-started/installation.md)
-+- [Notas de la versión 0.1.1](docs/reference/realease/0.1.1.md)
++- [Requisitos](docs/getting-started/requirements.md) y [guía de instalación](docs/getting-started/installation.md)
++- [Primera sesión](docs/getting-started/first-session.md) y [configuración](docs/guides/configuration.md)
++- [Arquitectura](docs/concepts/architecture.md) y [modelo de operación y confianza](docs/concepts/security-and-trust.md)
++- [Inventario de interfaces](docs/reference/inventory.md) y [capacidades por dominio](docs/reference/capabilities/README.md)
++- [Comandos de la TUI](docs/reference/slash-commands.md), [CLI](docs/reference/cli.md) y [APIs HTTP](docs/reference/api.md)
++- [Notas de la versión](docs/reference/release/README.md), incluida la [0.1.2](docs/reference/release/0.1.2.md)
++- [Recuperación OCI heredada](docs/legacy/docker-p6-recovery.md)
++
++## Desarrollo
++
++El monorepo guarda la aplicación y los workspaces en `packages/`. El soporte de build y runtime vive en `positronic/`, los registros de desarrollo en `positronic/docs/` y la procedencia del upstream en `positronic/upstream/`. Usa Bun **1.4.2** para trabajar en este checkout.
++
++[Contribución](CONTRIBUTING.md) · [Instrucciones para agentes](positronic/AGENTS.md) · [Guía de pruebas](TEST-GUIDE.md)
++
++`CONTRIBUTING.md` y `TEST-GUIDE.md` están en portugués; la documentación pública bajo `docs/` está en inglés.
++
++Mantenido por Bill Kopp para Positronic Bean Labs.
++
++<details>
++<summary>Cómo leer las figuras y las afirmaciones</summary>
++
++<br>
++
++El banner, los iconos y las tarjetas anchas son arte de marca y dibujos conceptuales del sistema visual de Positronic. El terminal y el Journal Navigator son capturas de la interfaz en desarrollo. Las tarjetas conceptuales se identifican como conceptuales, describen una forma prevista para el trabajo y están en portugués, el primer idioma editorial del producto.
++
++El comportamiento de una instalación es el de esa versión, esa configuración y esos permisos. La [guía de arquitectura](docs/concepts/architecture.md), la [referencia de capacidades](docs/reference/capabilities/README.md) y las [notas de la versión](docs/reference/release/0.1.2.md) son donde se declara un contrato o un límite.
++
++</details>
 diff --git c/README.fr.md i/README.fr.md
 deleted file mode 100644
 index d19c89d3f823c26c47577a1aff698e4c74395bb1..0000000000000000000000000000000000000000
