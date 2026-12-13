@@ -74,8 +74,8 @@ describe("tui sync (#26560)", () => {
     try {
       await sync.session.sync(sessionID)
       await expect(sync.session.previous(sessionID)).resolves.toBe(true)
-      expect(sync.data.message[sessionID]?.map((message) => message.id)).toEqual(["msg_old"])
-      expect(sync.data.part.msg_old?.[0]).toMatchObject({ text: "old" })
+      expect(sync.session.history(sessionID)?.map((row) => row.info.id)).toEqual(["msg_old"])
+      expect(sync.session.history(sessionID)?.[0].parts[0]).toMatchObject({ text: "old" })
       await expect(sync.session.previous(sessionID)).resolves.toBe(false)
     } finally {
       app.renderer.destroy()
@@ -190,18 +190,22 @@ describe("tui sync (#26560)", () => {
     try {
       await sync.session.sync(sessionID)
       await expect(sync.session.previous(sessionID)).resolves.toBe(true)
-      expect(sync.data.message[sessionID]?.map((message) => message.id)).toEqual([
-        "msg_legacy_old",
-        "msg_shared",
-        "msg_v2_old",
-      ])
-      expect(sync.data.part.msg_shared?.map((part) => part.id)).toEqual(["prt_shared_legacy"])
-      expect(sync.data.part.msg_v2_old?.[0]).toMatchObject({ type: "text", text: "v2 old" })
-      expect(Object.keys(sync.data.part)).toEqual(["msg_legacy_old", "msg_shared", "msg_v2_old"])
+      expect(sync.session.history(sessionID)?.map((row) => row.info.id)).toEqual(["msg_shared", "msg_v2_old"])
+      expect(sync.session.history(sessionID)?.[0].parts.map((part) => part.id)).toEqual(["prt_shared_legacy"])
+      expect(sync.session.history(sessionID)?.[1].parts[0]).toMatchObject({ type: "text", text: "v2 old" })
+      expect(Object.keys(sync.data.part)).toEqual(["msg_latest"])
       expect(previousLimits).toEqual([15, 15])
       await expect(sync.session.previous(sessionID)).resolves.toBe(true)
-      expect(sync.data.message[sessionID]?.map((message) => message.id)).toEqual(["msg_v2_older", "msg_legacy_older"])
+      expect(sync.session.history(sessionID)?.map((row) => row.info.id)).toEqual(["msg_legacy_old"])
+      await expect(sync.session.previous(sessionID)).resolves.toBe(true)
+      expect(sync.session.history(sessionID)?.map((row) => row.info.id)).toEqual(["msg_v2_older", "msg_legacy_older"])
       await expect(sync.session.previous(sessionID)).resolves.toBe(false)
+      await expect(sync.session.newer(sessionID)).resolves.toBe(true)
+      expect(sync.session.history(sessionID)?.map((row) => row.info.id)).toEqual(["msg_legacy_old"])
+      const transcript = await sync.session.transcript(sessionID)
+      expect(transcript.map((row) => row.info.id)).toEqual([
+        "msg_v2_older", "msg_legacy_older", "msg_legacy_old", "msg_shared", "msg_v2_old", "msg_latest",
+      ])
     } finally {
       app.renderer.destroy()
     }
@@ -283,7 +287,7 @@ describe("tui sync (#26560)", () => {
       await expect(sync.session.previous(sessionID)).resolves.toBe(true)
       expect(legacyAttempts).toBe(2)
       expect(v2Attempts).toBe(2)
-      expect(sync.data.message[sessionID]?.map((message) => message.id)).toEqual(["msg_older"])
+      expect(sync.session.history(sessionID)?.map((row) => row.info.id)).toEqual(["msg_older"])
     } finally {
       app.renderer.destroy()
     }

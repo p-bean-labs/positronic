@@ -39,7 +39,6 @@ import { parseProjectClose, parseProjectOpen, parseSlashCommandInput } from "./c
 import { usePlacement } from "../../context/placement"
 import { usePromptStash } from "../../prompt/stash"
 import { usePromptDraft } from "../../prompt/draft"
-import { useSessionTabs } from "../../context/session-tabs"
 import { DialogStash } from "../dialog-stash"
 import { type AutocompleteRef, Autocomplete } from "./autocomplete"
 import { useRenderer, useTerminalDimensions, type JSX } from "@opentui/solid"
@@ -191,7 +190,6 @@ export function Prompt(props: PromptProps) {
   const promptAdmission = createPromptAdmission<ReturnType<typeof preparePromptPayload>, PromptInfo>()
   const stash = usePromptStash()
   const drafts = usePromptDraft()
-  const tabs = useSessionTabs()
   const keymap = useOpencodeKeymap()
   const agentShortcut = useCommandShortcut("agent.cycle")
   const paletteShortcut = useCommandShortcut("command.palette.show")
@@ -332,9 +330,10 @@ export function Prompt(props: PromptProps) {
   })
 
   onMount(() => {
-    if (!props.sessionID || !tabs.enabled()) return
-    const draft = drafts.get(props.sessionID)
-    if (!draft || !input || input.isDestroyed) return
+    if (!props.sessionID || sync.session.unavailable(props.sessionID)) return
+    const saved = drafts.get(props.sessionID)
+    if (!saved || !input || input.isDestroyed) return
+    const draft = structuredClone(unwrap(saved))
     setStore("prompt", draft.prompt)
     setStore("mode", draft.mode)
     input.setText(draft.prompt.input)
@@ -344,8 +343,8 @@ export function Prompt(props: PromptProps) {
 
   onCleanup(() => {
     if (!props.sessionID) return
-    if (!tabs.enabled()) {
-      drafts.clear(props.sessionID)
+    if (sync.session.unavailable(props.sessionID)) {
+      drafts.invalidate(props.sessionID)
       return
     }
     drafts.save(props.sessionID, {
@@ -1305,7 +1304,7 @@ export function Prompt(props: PromptProps) {
       setStore("mode", "normal")
       input.clear()
     }
-    if (capturedSession && route.data.type === "session" && route.data.sessionID !== capturedSession) {
+    if (capturedSession && (route.data.type !== "session" || route.data.sessionID !== capturedSession)) {
       const saved = drafts.get(capturedSession)
       if (saved?.cursor === capturedCursor &&
         JSON.stringify({ input: saved.prompt.input, parts: saved.prompt.parts, mode: saved.mode }) === capturedFingerprint)
@@ -1436,6 +1435,7 @@ export function Prompt(props: PromptProps) {
   }
 
   function clearPrompt() {
+    if (props.sessionID) drafts.clear(props.sessionID)
     historyNavigation.reset()
     removedParts.clear()
     if (store.prompt.input.trim().length >= DRAFT_RETENTION_MIN_CHARS || store.prompt.parts.length > 0) {

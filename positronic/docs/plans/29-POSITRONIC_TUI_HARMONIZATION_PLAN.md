@@ -1,6 +1,6 @@
 # Plano 29 — Harmonização da TUI do Positronic com o OpenCode
 
-**Fases 0 a 2 concluídas em 2026-12-13.** Corrigir divergências da TUI principal que afetam a execução de sessões, a atualidade da interface e a preservação do trabalho digitado. Usar o comportamento do OpenCode como referência para cada correção que se aplique aos contratos do Positronic. O diagnóstico de origem é a [comparação de 13 de dezembro](../reports/POSITRONIC_OPENCODE_TUI_COMPARISON_2026-12-13.md#achados).
+**Fases 0 a 3 concluídas em 2026-12-13.** Corrigir divergências da TUI principal que afetam a execução de sessões, a atualidade da interface e a preservação do trabalho digitado. Usar o comportamento do OpenCode como referência para cada correção que se aplique aos contratos do Positronic. O diagnóstico de origem é a [comparação de 13 de dezembro](../reports/POSITRONIC_OPENCODE_TUI_COMPARISON_2026-12-13.md#achados).
 
 ## Escopo e dependências
 
@@ -75,16 +75,16 @@ Executar as fases em ordem. Na Fase 0, registrar cada sintoma como observado, re
 
 ### 3.1 Página antiga, posição de leitura e fim real — achado 4
 
-- [ ] Usar uma fixture com três ou mais páginas de cada tipo V1, V2 e misto. Medir duplicatas, lacunas, ordem, cursores, âncora por ID e posição da tela antes e depois de paginação, streaming e resize. Repetir com agrupamento ligado e desligado. Registrar o custo de mensagens e partes, linhas montadas, latência de resize e pedidos.
-- [ ] Separar a página de leitura da fronteira mais recente e do orçamento do renderer. O primeiro lote pode manter a janela de dados limitada do Plano 22, com retorno explícito confirmado ao fim e âncora estável em movimentos de página. Se a fixture comprovar que é necessário acumular páginas para preservar a navegação, definir a política de retenção e medir o limite antes de aumentar o número de mensagens montadas.
-- [ ] Fazer “Last message” obter a cauda real quando o cache atual só tiver página antiga. Preservar a ordem dos cursores legado e V2 e manter o histórico confirmado quando uma leitura falhar. A chegada de eventos recentes durante a leitura de páginas antigas deve oferecer retorno ao fim sem colar mensagens distantes como se fossem contíguas. Manter alcance de busca e exportação coerente com o que cada comando oferece e com as fontes de dados efetivamente lidas.
-- [ ] Testar ida e volta entre páginas, reabertura da rota, scroll enquanto chegam partes novas, carregamento repetido, resize longe do fim, seleção, cópia e exportação. Registrar o custo da solução na mesma carga do Plano 22. [Fixture de paginação](../../../packages/tui/test/cli/cmd/tui/sync-undefined-messages.test.tsx) · [Âncora no envio](../../../packages/tui/test/routes/session-submit-scroll.test.tsx) · [OpenCode #66014](https://github.com/anomalyco/opencode/pull/66014) · [OpenCode #68416](https://github.com/anomalyco/opencode/pull/68416)
+- [x] Usar uma fixture com três ou mais páginas de cada tipo V1, V2 e misto. Medir duplicatas, lacunas, ordem, cursores, âncora por ID e posição da tela antes e depois de paginação, streaming e resize. Repetir com agrupamento ligado e desligado. Registrar o custo de mensagens e partes, linhas montadas, latência de resize e pedidos.
+- [x] Separar a página de leitura da fronteira mais recente e do orçamento do renderer. O primeiro lote pode manter a janela de dados limitada do Plano 22, com retorno explícito confirmado ao fim e âncora estável em movimentos de página. Se a fixture comprovar que é necessário acumular páginas para preservar a navegação, definir a política de retenção e medir o limite antes de aumentar o número de mensagens montadas.
+- [x] Fazer “Last message” obter a cauda real quando o cache atual só tiver página antiga. Preservar a ordem dos cursores legado e V2 e manter o histórico confirmado quando uma leitura falhar. A chegada de eventos recentes durante a leitura de páginas antigas deve oferecer retorno ao fim sem colar mensagens distantes como se fossem contíguas. Manter alcance de busca e exportação coerente com o que cada comando oferece e com as fontes de dados efetivamente lidas.
+- [x] Testar ida e volta entre páginas, reabertura da rota, scroll enquanto chegam partes novas, carregamento repetido, resize longe do fim, seleção, cópia e exportação. Registrar o custo da solução na mesma carga do Plano 22. [Fixture de paginação](../../../packages/tui/test/cli/cmd/tui/sync-undefined-messages.test.tsx) · [Âncora no envio](../../../packages/tui/test/routes/session-submit-scroll.test.tsx) · [OpenCode #66014](https://github.com/anomalyco/opencode/pull/66014) · [OpenCode #68416](https://github.com/anomalyco/opencode/pull/68416)
 
 ### 3.2 Rascunho, abas e cache de sessões — achado 8
 
-- [ ] Separar referências da barra, rascunho não enviado e cache de transcrição. Voltar pelo seletor ou pela barra depois de expulsão por recência ou de desligar a preferência deve restaurar o rascunho, com modo, cursor e partes, enquanto a sessão continuar acessível. Definir a vida útil de cada estado. Usar o descarte explícito do rascunho e as mudanças autoritativas de sessão para controlar a remoção e o acesso. A persistência de rascunhos entre processos ou reinícios tem escopo próprio.
-- [ ] Medir o cache com mais sessões do que o limite atual de cinco abas e também com a barra desligada. Definir retenção a partir da fixture, considerando sessão em foco, execução ativa e solicitações pendentes. Ao liberar uma transcrição elegível, invalidar marcador de sync, partes e cursores correspondentes, preservando os sinais necessários para reidratar na rota certa. Limitar também o trabalho disparado ao reconectar.
-- [ ] Abrir seis ou mais sessões, escrever rascunhos, alternar projetos, provocar expulsão, fechar abas e reabrir pelo seletor. Cobrir movimentação de Location, arquivamento, exclusão, resposta atrasada e permissão em outra aba. Verificar memória retida após repetição e equivalência entre a transcrição reidratada e a leitura confirmada do servidor. [Store de abas](../../../packages/tui/src/context/session-tabs.tsx) · [Regressões de abas](../../../packages/tui/test/context/session-tabs.test.tsx) · [Plano 24](24-POSITRONIC_TUI_SESSION_TABS_PLAN.md)
+- [x] Separar referências da barra, rascunho não enviado e cache de transcrição. Voltar pelo seletor ou pela barra depois de expulsão por recência ou de desligar a preferência deve restaurar o rascunho, com modo, cursor e partes, enquanto a sessão continuar acessível. Definir a vida útil de cada estado. Usar o descarte explícito do rascunho e as mudanças autoritativas de sessão para controlar a remoção e o acesso. A persistência de rascunhos entre processos ou reinícios tem escopo próprio.
+- [x] Medir o cache com mais sessões do que o limite atual de cinco abas e também com a barra desligada. Definir retenção a partir da fixture, considerando sessão em foco, execução ativa e solicitações pendentes. Ao liberar uma transcrição elegível, invalidar marcador de sync, partes e cursores correspondentes, preservando os sinais necessários para reidratar na rota certa. Limitar também o trabalho disparado ao reconectar.
+- [x] Abrir seis ou mais sessões, escrever rascunhos, alternar projetos, provocar expulsão, fechar abas e reabrir pelo seletor. Cobrir movimentação de Location, arquivamento, exclusão, resposta atrasada e permissão em outra aba. Verificar memória retida após repetição e equivalência entre a transcrição reidratada e a leitura confirmada do servidor. [Store de abas](../../../packages/tui/src/context/session-tabs.tsx) · [Regressões de abas](../../../packages/tui/test/context/session-tabs.test.tsx) · [Plano 24](24-POSITRONIC_TUI_SESSION_TABS_PLAN.md)
 
 **Conclusão da fase.** O usuário consegue voltar ao fim real de cada histórico testado sem perder o ponto de leitura ao paginar. Expulsão de aba e mudança de preferência preservam rascunhos válidos. O ensaio quantifica a retenção antes e depois e confirma reidratação sob carga equivalente.
 
@@ -376,3 +376,69 @@ reconstruiu as fontes gerenciadas a partir de
 
 A evidência desta fase se aplica ao checkout e às autoridades
 descartáveis. A qualificação da release nativa empacotada pertence à Fase 6.
+
+### Fase 3 — Execução em 2026-12-13
+
+Bill autorizou executar e commitar a fase a partir de `5bdf8c973e`.
+O contrato está na [ADR 0060](../decisions/0060-tui-execution-and-projection.md#histórico-navegação-e-retenção).
+O lote usa os cursores e projeções do checkout, a âncora nativa do OpenTUI
+0.9.9 e Bun 1.4.2. A exportação e a cópia completas usam os dois históricos
+da autoridade e a seleção de texto e as ações sobre mensagens usam a página
+montada. O seletor de sessões conserva seu escopo.
+
+Execute na raiz
+`python3 positronic/tests/tui-harmonization-baseline.py --phase3 --bun /caminho/para/bun-1.4.2`.
+O [ensaio em PTY](../../tests/tui_harmonization_phase3.py) usa `opencode serve`,
+um provider controlado, attach autenticado, duas Locations de projeto e
+estado descartável. A rodada em `/tmp/positronic-plan29-t4lezfn4` produziu
+`result.json` (`0c7a780c0decbe709919f6830dfd6d0cb8c550b7a00f7db7e6d3d9b6a990c3ac`)
+e `traffic.json` (`d0890e274027e48af9a569ece48c6cea76f8989ac1d6f3329ad9ec443006fb79`).
+
+- **Navegação.** A fixture usa 128 mensagens em cada histórico, legado, V2
+  e misto. Três saltos para trás e o retorno ao fim foram exercitados com
+  as duas preferências de agrupamento. As duas leituras da cauda feitas
+  pelo comando de última mensagem começaram sem cursor. No misto, avançar
+  restaurou a mesma linha e o mesmo ID da página anterior. Redimensionar
+  de 120 para 90 colunas, receber um HTTP 503 ao retornar e receber partes
+  novas durante a leitura antiga preservaram a âncora. A retomada seguinte
+  mostrou a resposta ao vivo confirmada. O resize com a âncora
+  `baseline-v2-069` na linha 3 apareceu no PTY após 153,5 ms. Cada salto
+  para trás fez uma leitura no histórico de fonte única. No misto, os
+  três saltos fizeram 3, 2 e 2 leituras.
+- **Leitura completa e renderer.** O transcript exportado e o texto no
+  clipboard continham os 128 marcadores na ordem prevista, sem duplicatas
+  ou lacunas. A cópia pelo menu de mensagem trouxe apenas o texto
+  selecionado da página antiga. A exportação mista fez 19 leituras. O ensaio de 64 mensagens do Plano 22 percorreu a cauda e todas
+  as páginas sem duplicar mensagens ou perder partes. A cauda mista
+  alternada tinha 29 mensagens e o renderer permaneceu limitado a 30
+  mensagens montadas. A comparação de partes do Plano 22 registrou 15
+  linhas no modo detalhado e 11 no agrupado com a mesma projeção.
+- **Retenção.** A mesma carga de oito sessões com a barra desligada
+  reteve 8 → 5 janelas, 240 → 145 mensagens, 416 → 250 partes e
+  144.958 → 86.977 bytes serializados da projeção de mensagens e partes.
+  O primeiro número veio do código da Fase 2 com a mesma fixture. A
+  sessão em foco, uma execução ativa e uma permissão em outra sessão
+  preservaram suas projeções. Reabrir uma sessão expulsa fez quatro
+  leituras e reproduziu a transcrição confirmada. Repetir o percurso
+  preservou o limite observado. Os bytes medem a projeção serializada.
+  O resultado do PTY registra o RSS do cliente separadamente.
+- **Rascunhos e descarte.** O attach alternou entre seis sessões em duas
+  Locations e restaurou texto, modo shell e posição do cursor após
+  expulsão da aba por recência e depois de desligar a barra. As regressões cobrem fechamento, expulsão, barra
+  desativada, falha temporária, movimentação, arquivamento, exclusão e
+  retorno HTTP atrasado. A sessão que muda de Location conserva o rascunho
+  por ID e relê a transcrição. Arquivar ou excluir descarta o rascunho e
+  impede que um callback antigo o salve de novo.
+
+A suíte da TUI teve **974 aprovados, 1 pulado e 0 falhas**. O caso pulado
+de ordenação de arquivos já estava desabilitado. O typecheck de
+`packages/tui` e `packages/opencode` e os três testes de worker e attach
+passaram. A checagem de arquitetura validou 28 patches
+e o replay do catálogo
+`4ce6e1921bcb8011374ed65c7861b2e3af682044d0b5e846f7d61fe8372b9a13`
+reconstruiu as fontes gerenciadas a partir de
+`3dd1b3053979971d8eb03ef37b29de07b892d95c` sem conflitos ou ajustes
+manuais. A checagem das referências geradas também passou.
+
+A evidência vale para o checkout e as autoridades descartáveis.
+A qualificação da release nativa empacotada pertence à Fase 6.

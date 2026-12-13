@@ -274,17 +274,17 @@ describe("plan 22 phase 2 — grouping and expansion identity", () => {
 
       await expect(sync.session.previous(SESSION)).resolves.toBe(true)
 
-      const page = sync.data.message[SESSION] ?? []
-      expect(page.some((message) => message.id === target.id)).toBe(false)
+      const page = sync.session.history(SESSION) ?? []
+      expect(page.some((row) => row.info.id === target.id)).toBe(false)
       // The state is kept by the identity of the group, so the message returns
       // expanded when the window holds it again.
       expect(groups.isExpanded(group.group.id)).toBe(true)
 
-      const pageGroups = page.flatMap((message) =>
+      const pageGroups = page.flatMap((row) =>
         groupParts({
           sessionID: SESSION,
-          messageID: message.id,
-          parts: sync.data.part[message.id] ?? [],
+          messageID: row.info.id,
+          parts: row.parts,
           visibility: VISIBLE,
         }).flatMap((item) => (item.kind === "group" ? [item.group.id] : [])),
       )

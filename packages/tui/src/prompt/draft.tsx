@@ -12,6 +12,7 @@ export const { use: usePromptDraft, provider: PromptDraftProvider } = createSimp
   name: "PromptDraft",
   init: () => {
     const [store, setStore] = createStore<Record<string, PromptDraft>>({})
+    const unavailable = new Set<string>()
     return {
       get(sessionID: string) {
         return store[sessionID]
@@ -19,7 +20,15 @@ export const { use: usePromptDraft, provider: PromptDraftProvider } = createSimp
       clear(sessionID: string) {
         setStore(sessionID, undefined!)
       },
+      invalidate(sessionID: string) {
+        unavailable.add(sessionID)
+        setStore(sessionID, undefined!)
+      },
+      allow(sessionID: string) {
+        unavailable.delete(sessionID)
+      },
       save(sessionID: string, draft: PromptDraft) {
+        if (unavailable.has(sessionID)) return
         if (!draft.prompt.input && draft.prompt.parts.length === 0) {
           setStore(sessionID, undefined!)
           return

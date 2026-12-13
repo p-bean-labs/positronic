@@ -48,3 +48,27 @@ páginas anteriores exigem que conexão, escopo, sessão e cursores ainda
 correspondam à solicitação. Identidades de evento recentes evitam
 aplicar o mesmo delta duas vezes. Permissões e perguntas são lidas pela
 autoridade que as possui. [Plano 29, Fase 2](../plans/29-POSITRONIC_TUI_HARMONIZATION_PLAN.md#fase-2--transporte-e-reconciliação)
+
+## Histórico, navegação e retenção
+
+A janela ao vivo recebe eventos e continua disponível ao visitar uma
+página anterior. A página antiga tem seu próprio checkpoint e o renderer
+monta até 30 mensagens por vez. O cliente avança os cursores legado e V2
+de acordo com a fronteira cronológica dos dois lotes e guarda o restante
+da leitura inicial quando ele depende de um cursor que ainda aponta para
+a cauda. Paginar de volta restaura a posição por ID da mensagem e linha
+relativa. O comando de última mensagem confirma uma nova leitura da
+cauda quando a página visível é histórica. A cópia e a exportação da
+sessão percorrem os dois históricos sob demanda. A seleção e os saltos
+entre mensagens operam na página montada.
+
+O cache reutiliza até cinco transcrições por recência. O foco, uma
+execução conhecida como ativa e solicitações pendentes protegem a
+projeção enquanto forem necessários. O descarte invalida mensagens,
+partes, cursores e leituras em voo; solicitações e estado de execução
+permanecem disponíveis para reidratação. Visitar uma sessão descartada
+ou movida relê a autoridade. Os rascunhos ficam em memória por sessão
+enquanto o processo está aberto. Exclusão, arquivamento, envio confirmado
+e limpeza explícita controlam sua remoção. Fechar ou expulsar uma aba,
+ocultar a barra ou limpar o cache preserva os rascunhos acessíveis.
+[Plano 29, Fase 3](../plans/29-POSITRONIC_TUI_HARMONIZATION_PLAN.md#fase-3--histórico-navegação-e-retenção)

@@ -128,11 +128,11 @@ index 0000000000000000000000000000000000000000..1bf4dae6f611da2eb072ed41afe465ac
 +})
 diff --git c/packages/tui/src/context/session-tabs.tsx i/packages/tui/src/context/session-tabs.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..f7be730b0ec88bb69c4b455af737e7f3cbdefb53
+index 0000000000000000000000000000000000000000..cd6e63bb0a6e522db6834e250253240c7201b9e0
 --- /dev/null
 +++ i/packages/tui/src/context/session-tabs.tsx
-@@ -0,0 +1,137 @@
-+import { batch, createEffect, createMemo, createSignal, onCleanup } from "solid-js"
+@@ -0,0 +1,136 @@
++import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 +import { createStore } from "solid-js/store"
 +import { createSimpleContext } from "./helper"
 +import { useEvent } from "./event"
@@ -141,7 +141,7 @@ index 0000000000000000000000000000000000000000..f7be730b0ec88bb69c4b455af737e7f3
 +import { useSDK } from "./sdk"
 +import { useSync } from "./sync"
 +import { usePromptDraft } from "../prompt/draft"
-+import { loadOpenSession } from "../util/session-reference"
++import { exactSessionID } from "../util/session-reference"
 +
 +export const SESSION_TAB_LIMIT = 5
 +
@@ -174,7 +174,6 @@ index 0000000000000000000000000000000000000000..f7be730b0ec88bb69c4b455af737e7f3
 +
 +    createEffect(() => {
 +      if (enabled() || store.ids.length === 0) return
-+      store.ids.forEach((id) => drafts.clear(id))
 +      setStore("ids", [])
 +    })
 +
@@ -184,7 +183,6 @@ index 0000000000000000000000000000000000000000..f7be730b0ec88bb69c4b455af737e7f3
 +      if (inaccessible().has(sessionID)) return
 +      const next = touchSessionTab(store.ids, sessionID)
 +      if (next.every((id, index) => id === store.ids[index]) && next.length === store.ids.length) return
-+      store.ids.filter((id) => !next.includes(id)).forEach((id) => drafts.clear(id))
 +      setStore("ids", next)
 +    })
 +
@@ -192,78 +190,79 @@ index 0000000000000000000000000000000000000000..f7be730b0ec88bb69c4b455af737e7f3
 +      store.ids.map((id) => ({ id, title: sync.session.get(id)?.title ?? id })),
 +    )
 +
-+    const remove = (sessionID: string) => {
-+      if (!store.ids.includes(sessionID)) return
-+      batch(() => {
-+        drafts.clear(sessionID)
-+        setStore("ids", (ids) => removeSessionTab(ids, sessionID))
-+      })
-+    }
-+
++    let opening = 0
++    const revisions = new Map<string, number>()
 +    const invalidate = (sessionID: string) => {
++      drafts.invalidate(sessionID)
 +      setInaccessible((ids) => new Set(ids).add(sessionID))
-+      remove(sessionID)
++      setStore("ids", (ids) => removeSessionTab(ids, sessionID))
 +    }
++    const changed = (sessionID: string) => revisions.set(sessionID, (revisions.get(sessionID) ?? 0) + 1)
 +
-+    onCleanup(event.on("session.deleted", (event) => invalidate(event.properties.info.id)))
++    onCleanup(() => { opening++ })
++    onCleanup(event.on("session.deleted", (event) => {
++      changed(event.properties.info.id)
++      invalidate(event.properties.info.id)
++    }))
++    onCleanup(event.on("session.next.moved", (event) => { changed(event.properties.sessionID) }))
 +    onCleanup(
 +      event.on("session.updated", (event) => {
-+        if (event.properties.info.time.archived !== undefined) {
-+          invalidate(event.properties.info.id)
++        const { id, time } = event.properties.info
++        changed(id)
++        if (time.archived !== undefined) {
++          invalidate(id)
 +          return
 +        }
-+        if (inaccessible().has(event.properties.info.id)) {
++        drafts.allow(id)
++        if (inaccessible().has(id)) {
 +          setInaccessible((ids) => {
 +            const next = new Set(ids)
-+            next.delete(event.properties.info.id)
++            next.delete(id)
 +            return next
 +          })
 +        }
 +      }),
 +    )
++    createEffect(() => {
++      for (const id of store.ids) if (sync.session.unavailable(id)) invalidate(id)
++    })
 +
 +    return {
 +      enabled,
 +      setEnabled,
 +      tabs,
 +      async open(sessionID: string) {
-+        const session = await loadOpenSession({
-+          sessionID,
-+          get: async (sessionID) => {
-+            const result = await sdk.client.session.get({ sessionID }, { throwOnError: true })
-+            return { data: result.data }
-+          },
-+        })
-+        if (!session) {
++        if (!exactSessionID(sessionID)) return false
++        const request = ++opening
++        const revision = revisions.get(sessionID)
++        const origin = route.revision()
++        const response = await sdk.client.session.get({ sessionID }).catch(() => undefined)
++        sdk.flushEvents()
++        if (request !== opening || revision !== revisions.get(sessionID) || origin !== route.revision()) return false
++        if (response?.response.status === 404 || response?.data?.time.archived !== undefined) {
 +          invalidate(sessionID)
 +          return false
 +        }
-+        if (inaccessible().has(sessionID)) {
-+          setInaccessible((ids) => {
-+            const next = new Set(ids)
-+            next.delete(sessionID)
-+            return next
-+          })
-+        }
++        if (response?.data?.id !== sessionID || sync.session.deleted(sessionID)) return false
++        drafts.allow(sessionID)
++        setInaccessible((ids) => {
++          if (!ids.has(sessionID)) return ids
++          const next = new Set(ids)
++          next.delete(sessionID)
++          return next
++        })
 +        if (!route.navigate({ type: "session", sessionID })) return false
-+        if (enabled())
-+          setStore("ids", (ids) => {
-+            const next = touchSessionTab(ids, sessionID)
-+            ids.filter((id) => !next.includes(id)).forEach((id) => drafts.clear(id))
-+            return next
-+          })
++        if (enabled()) setStore("ids", (ids) => touchSessionTab(ids, sessionID))
 +        return true
 +      },
 +      close(sessionID: string) {
++        opening++
 +        const next = nextSessionTab(store.ids, sessionID)
 +        if (route.data.type === "session" && route.data.sessionID === sessionID) {
 +          const destination = next ? { type: "session" as const, sessionID: next } : { type: "home" as const }
 +          if (!route.navigate(destination)) return false
 +        }
-+        batch(() => {
-+          drafts.clear(sessionID)
-+          setStore("ids", (ids) => removeSessionTab(ids, sessionID))
-+        })
++        setStore("ids", (ids) => removeSessionTab(ids, sessionID))
 +        return true
 +      },
 +    }
@@ -20430,10 +20429,10 @@ index 0000000000000000000000000000000000000000..483dc57725d291e499326ed974dfdddc
 +}
 diff --git c/packages/tui/src/prompt/draft.tsx i/packages/tui/src/prompt/draft.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..5f329743b736551293209f753185fbe393293049
+index 0000000000000000000000000000000000000000..ad17a2023409c369273d285039ab5892d5e3bb1e
 --- /dev/null
 +++ i/packages/tui/src/prompt/draft.tsx
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,40 @@
 +import { createStore, unwrap } from "solid-js/store"
 +import { createSimpleContext } from "../context/helper"
 +import type { PromptInfo } from "./history"
@@ -20448,6 +20447,7 @@ index 0000000000000000000000000000000000000000..5f329743b736551293209f753185fbe3
 +  name: "PromptDraft",
 +  init: () => {
 +    const [store, setStore] = createStore<Record<string, PromptDraft>>({})
++    const unavailable = new Set<string>()
 +    return {
 +      get(sessionID: string) {
 +        return store[sessionID]
@@ -20455,7 +20455,15 @@ index 0000000000000000000000000000000000000000..5f329743b736551293209f753185fbe3
 +      clear(sessionID: string) {
 +        setStore(sessionID, undefined!)
 +      },
++      invalidate(sessionID: string) {
++        unavailable.add(sessionID)
++        setStore(sessionID, undefined!)
++      },
++      allow(sessionID: string) {
++        unavailable.delete(sessionID)
++      },
 +      save(sessionID: string, draft: PromptDraft) {
++        if (unavailable.has(sessionID)) return
 +        if (!draft.prompt.input && draft.prompt.parts.length === 0) {
 +          setStore(sessionID, undefined!)
 +          return
@@ -23675,10 +23683,10 @@ index 0000000000000000000000000000000000000000..3e3d4762c7dd9cfa6f36473840de4150
 +})
 diff --git c/packages/tui/test/context/session-tabs.test.tsx i/packages/tui/test/context/session-tabs.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..89971c2e6878d2ab20e404d9e74db59093818078
+index 0000000000000000000000000000000000000000..bb2084bdc27bb8c1db205f48cd66402d4e76aebc
 --- /dev/null
 +++ i/packages/tui/test/context/session-tabs.test.tsx
-@@ -0,0 +1,297 @@
+@@ -0,0 +1,370 @@
 +import { expect, test } from "bun:test"
 +import { testRender } from "@opentui/solid"
 +import { onMount } from "solid-js"
@@ -23704,7 +23712,7 @@ index 0000000000000000000000000000000000000000..89971c2e6878d2ab20e404d9e74db590
 +import { loadOpenSession } from "../../src/util/session-reference"
 +import { TestTuiContexts } from "../fixture/tui-environment"
 +
-+async function mountTabs(state: string) {
++async function mountTabs(state: string, intercept?: (url: URL) => Response | Promise<Response> | undefined) {
 +  const calls: URL[] = []
 +  const events = createEventSource()
 +  const fetch = createFetch((url) => {
@@ -23712,7 +23720,7 @@ index 0000000000000000000000000000000000000000..89971c2e6878d2ab20e404d9e74db590
 +    const sessionID = url.pathname.split("/")[2]
 +    if (url.pathname === `/session/${sessionID}`) {
 +      calls.push(url)
-+      return Response.json({
++      return intercept?.(url) ?? Response.json({
 +        id: sessionID,
 +        slug: sessionID,
 +        projectID: "proj_test",
@@ -23725,6 +23733,7 @@ index 0000000000000000000000000000000000000000..89971c2e6878d2ab20e404d9e74db590
 +  })
 +  let route!: ReturnType<typeof useRoute>
 +  let tabs!: ReturnType<typeof useSessionTabs>
++  let drafts!: ReturnType<typeof usePromptDraft>
 +  let ready!: () => void
 +  const mounted = new Promise<void>((resolve) => {
 +    ready = resolve
@@ -23744,6 +23753,7 @@ index 0000000000000000000000000000000000000000..89971c2e6878d2ab20e404d9e74db590
 +                          {(() => {
 +                            route = useRoute()
 +                            tabs = useSessionTabs()
++                            drafts = usePromptDraft()
 +                            onMount(ready)
 +                            return <box />
 +                          })()}
@@ -23760,7 +23770,7 @@ index 0000000000000000000000000000000000000000..89971c2e6878d2ab20e404d9e74db590
 +    </TestTuiContexts>
 +  ))
 +  await mounted
-+  return { app, calls, emit: events.emit, route, tabs }
++  return { app, calls, emit: events.emit, route, tabs, drafts }
 +}
 +
 +test("selects the following tab when the active tab closes", () => {
@@ -23869,6 +23879,9 @@ index 0000000000000000000000000000000000000000..89971c2e6878d2ab20e404d9e74db590
 +    expect(first.calls).toHaveLength(1)
 +    expect(first.tabs.tabs().map((tab) => tab.id)).toEqual(["ses_first"])
 +    expect(second.tabs.tabs().map((tab) => tab.id)).toEqual(["ses_second"])
++    const draft = { prompt: { input: "draft before placement changes", parts: [] }, mode: "shell" as const, cursor: 5 }
++    first.drafts.save("ses_first", draft)
++    second.drafts.save("ses_second", draft)
 +
 +    first.emit({
 +      directory,
@@ -23881,6 +23894,7 @@ index 0000000000000000000000000000000000000000..89971c2e6878d2ab20e404d9e74db590
 +    })
 +    await wait(() => first.tabs.tabs().length === 1)
 +    expect(first.tabs.tabs().map((tab) => tab.id)).toEqual(["ses_first"])
++    expect(first.drafts.get("ses_first")).toEqual(draft)
 +
 +    first.emit({
 +      directory,
@@ -23903,6 +23917,7 @@ index 0000000000000000000000000000000000000000..89971c2e6878d2ab20e404d9e74db590
 +      },
 +    })
 +    await wait(() => first.tabs.tabs().length === 0)
++    expect(first.drafts.get("ses_first")).toBeUndefined()
 +    expect(second.tabs.tabs().map((tab) => tab.id)).toEqual(["ses_second"])
 +
 +    second.emit({
@@ -23926,6 +23941,7 @@ index 0000000000000000000000000000000000000000..89971c2e6878d2ab20e404d9e74db590
 +      },
 +    })
 +    await wait(() => second.tabs.tabs().length === 0)
++    expect(second.drafts.get("ses_second")).toBeUndefined()
 +    expect(second.route.data.type).toBe("session")
 +
 +    second.tabs.setEnabled((value) => !value)
@@ -23974,6 +23990,71 @@ index 0000000000000000000000000000000000000000..89971c2e6878d2ab20e404d9e74db590
 +    expect(mounted.tabs.tabs()).toEqual([])
 +  } finally {
 +    mounted.app.renderer.destroy()
++  }
++})
++
++test("keeps drafts through tab eviction, close, preference changes, and transient reads", async () => {
++  await using state = await tmpdir()
++  await Bun.write(`${state.path}/kv.json`, "{}")
++  let failed = false
++  const app = await mountTabs(state.path, () => failed ? new Response(null, { status: 503 }) : undefined)
++  const draft = {
++    prompt: { input: "echo whole line", parts: [{ type: "text" as const, text: "inline", synthetic: true }] },
++    mode: "shell" as const,
++    cursor: 4,
++  }
++  try {
++    app.tabs.setEnabled(() => true)
++    for (let index = 0; index < 6; index++) {
++      const id = `ses_draft_${index}`
++      expect(await app.tabs.open(id)).toBe(true)
++      app.drafts.save(id, draft)
++    }
++    expect(app.tabs.tabs().map((tab) => tab.id)).not.toContain("ses_draft_0")
++    expect(app.drafts.get("ses_draft_0")).toEqual(draft)
++    app.tabs.close("ses_draft_5")
++    expect(app.drafts.get("ses_draft_5")).toEqual(draft)
++    app.tabs.setEnabled(() => false)
++    expect(app.tabs.tabs()).toEqual([])
++    failed = true
++    expect(await app.tabs.open("ses_draft_0")).toBe(false)
++    expect(app.drafts.get("ses_draft_0")).toEqual(draft)
++    failed = false
++    expect(await app.tabs.open("ses_draft_0")).toBe(true)
++    expect(app.drafts.get("ses_draft_0")).toEqual(draft)
++    app.drafts.clear("ses_draft_0")
++    expect(app.drafts.get("ses_draft_0")).toBeUndefined()
++  } finally {
++    app.app.renderer.destroy()
++  }
++})
++
++test("does not reopen a deleted tab or resave its draft after a delayed response", async () => {
++  await using state = await tmpdir()
++  await Bun.write(`${state.path}/kv.json`, "{}")
++  let release: ((response: Response) => void) | undefined
++  const sessionID = "ses_delayed_tab"
++  const info = { id: sessionID, slug: sessionID, title: sessionID, directory, projectID: "proj_test",
++    time: { created: 1, updated: 1 }, version: "1" }
++  const app = await mountTabs(state.path, () => new Promise<Response>((resolve) => { release = resolve }))
++  const draft = { prompt: { input: "removed", parts: [] }, mode: "normal" as const, cursor: 1 }
++  try {
++    app.drafts.save(sessionID, draft)
++    const attempt = app.tabs.open(sessionID)
++    await wait(() => !!release)
++    app.emit({ directory, payload: {
++      id: "evt_deleted_during_tab_open",
++      type: "session.deleted",
++      properties: { sessionID, info },
++    } })
++    await wait(() => app.drafts.get(sessionID) === undefined)
++    app.drafts.save(sessionID, draft)
++    expect(app.drafts.get(sessionID)).toBeUndefined()
++    release!(Response.json(info))
++    expect(await attempt).toBe(false)
++    expect(app.route.data.type).toBe("home")
++  } finally {
++    app.app.renderer.destroy()
 +  }
 +})
 diff --git c/packages/tui/test/feature-plugins/positronic/__fixtures__.ts i/packages/tui/test/feature-plugins/positronic/__fixtures__.ts
@@ -42915,7 +42996,7 @@ index 0000000000000000000000000000000000000000..afc3470d1243ed972dfefc97aab87c69
 +}
 diff --git c/packages/tui/test/fixture/plan22-group-identity.test.tsx i/packages/tui/test/fixture/plan22-group-identity.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..db360333623783ea8fff685df7112a07eeed20e3
+index 0000000000000000000000000000000000000000..0a8bbd9613b135807391bbc3b8b07b4c69b76c6e
 --- /dev/null
 +++ i/packages/tui/test/fixture/plan22-group-identity.test.tsx
 @@ -0,0 +1,542 @@
@@ -43195,17 +43276,17 @@ index 0000000000000000000000000000000000000000..db360333623783ea8fff685df7112a07
 +
 +      await expect(sync.session.previous(SESSION)).resolves.toBe(true)
 +
-+      const page = sync.data.message[SESSION] ?? []
-+      expect(page.some((message) => message.id === target.id)).toBe(false)
++      const page = sync.session.history(SESSION) ?? []
++      expect(page.some((row) => row.info.id === target.id)).toBe(false)
 +      // The state is kept by the identity of the group, so the message returns
 +      // expanded when the window holds it again.
 +      expect(groups.isExpanded(group.group.id)).toBe(true)
 +
-+      const pageGroups = page.flatMap((message) =>
++      const pageGroups = page.flatMap((row) =>
 +        groupParts({
 +          sessionID: SESSION,
-+          messageID: message.id,
-+          parts: sync.data.part[message.id] ?? [],
++          messageID: row.info.id,
++          parts: row.parts,
 +          visibility: VISIBLE,
 +        }).flatMap((item) => (item.kind === "group" ? [item.group.id] : [])),
 +      )
@@ -44033,7 +44114,7 @@ index 0000000000000000000000000000000000000000..8e8a75110c748786f93d03016a0c7984
 +}
 diff --git c/packages/tui/test/fixture/plan22-verification.test.tsx i/packages/tui/test/fixture/plan22-verification.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..ee8f0045dd6ac5b4ef92433f82a3a369f0fece6f
+index 0000000000000000000000000000000000000000..91359b9bb82d41163cfcaf15a1cfa0fd598cb613
 --- /dev/null
 +++ i/packages/tui/test/fixture/plan22-verification.test.tsx
 @@ -0,0 +1,465 @@
@@ -44189,7 +44270,7 @@ index 0000000000000000000000000000000000000000..ee8f0045dd6ac5b4ef92433f82a3a369
 +    expect(groups.isExpanded(id)).toBe(false)
 +  })
 +
-+  test("the previous page replaces the window and the parts follow it", async () => {
++  test("the previous page mounts independently of the live window", async () => {
 +    await using tmp = await tmpdir()
 +    await Bun.write(`${tmp.path}/kv.json`, "{}")
 +    const requests: URL[] = []
@@ -44203,11 +44284,10 @@ index 0000000000000000000000000000000000000000..ee8f0045dd6ac5b4ef92433f82a3a369
 +
 +      expect(await sync.session.previous(SESSION)).toBe(true)
 +
-+      const older = sync.data.message[SESSION] ?? []
-+      expect(older.map((message) => message.id)).toEqual(["msg_old_0", "msg_old_1"])
-+      // The parts of the window that left are released with it.
-+      expect(Object.keys(sync.data.part)).toHaveLength(2)
-+      expect(sync.data.part["msg_old_0"]).toHaveLength(1)
++      const older = sync.session.history(SESSION) ?? []
++      expect(older.map((row) => row.info.id)).toEqual(["msg_old_0", "msg_old_1"])
++      expect(Object.keys(sync.data.part)).toHaveLength(4)
++      expect(older[0].parts).toHaveLength(1)
 +    } finally {
 +      app.renderer.destroy()
 +    }
@@ -44311,6 +44391,7 @@ index 0000000000000000000000000000000000000000..ee8f0045dd6ac5b4ef92433f82a3a369
 +    try {
 +      await wait(() => mounted)
 +      await app.renderOnce()
++      await group.app.renderOnce()
 +
 +      const closed = group.normalized()
 +      expect(closed).toContain("1 still running")
@@ -44504,29 +44585,19 @@ index 0000000000000000000000000000000000000000..ee8f0045dd6ac5b4ef92433f82a3a369
 +}
 diff --git c/packages/tui/test/fixture/plan22-window-baseline.test.tsx i/packages/tui/test/fixture/plan22-window-baseline.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..bd1dee18a518410fd322b6269d01ff1c26a257e4
+index 0000000000000000000000000000000000000000..9e39fc425665292b0fc472502d9221991c2a9dc3
 --- /dev/null
 +++ i/packages/tui/test/fixture/plan22-window-baseline.test.tsx
-@@ -0,0 +1,374 @@
+@@ -0,0 +1,402 @@
 +/** @jsxImportSource @opentui/solid */
-+/**
-+ * Plan 22, phase 1 — baseline of the reconciled session window.
-+ *
-+ * The sync context hydrates a bounded window of at most 30 messages out of two
-+ * independent sources (legacy `/session/:id/message` and V2
-+ * `/api/session/:id/message`), keeps one cursor per source, and replaces the
-+ * visible window with the older page when the session asks for the previous
-+ * page. This fixture pins that behaviour over a long mixed history and
-+ * records the request volume, the window bound and the retention of the
-+ * displayed projection, so the later phases can compare the grouped history
-+ * against the same script.
-+ */
++// The Plan 22 load measures the live projection and the bounded historical reader.
 +import { describe, expect, test } from "bun:test"
 +import type { useSync } from "../../src/context/sync"
 +import { json, mount, wait } from "../cli/cmd/tui/sync-fixture"
 +import { tmpdir } from "./fixture"
 +
 +const WINDOW = 30
++const TAIL = 29
 +const SOURCE_PAGE = 15
 +const HISTORY = 64
 +const FIRST_CREATED = 1000
@@ -44611,10 +44682,7 @@ index 0000000000000000000000000000000000000000..bd1dee18a518410fd322b6269d01ff1c
 +  return Array.from({ length: (to - from) / 2 + 1 }, (_, index) => v2Message(sessionID, from + index * 2))
 +}
 +
-+// The latest page of each source holds the newest half of that source, so the
-+// merged window reaches the 30 message bound without gaps. The older page
-+// holds the previous half of each source and replaces the window when the
-+// session asks for the previous page.
++// Alternating timestamps make the oldest legacy row fall just below the V2 frontier.
 +function handler(sessionIDs: string[], requests: URL[]) {
 +  return (url: URL) => {
 +    const sessionID = sessionIDs.find((candidate) => url.pathname.includes(`/session/${candidate}`))
@@ -44664,7 +44732,7 @@ index 0000000000000000000000000000000000000000..bd1dee18a518410fd322b6269d01ff1c
 +}
 +
 +describe("plan 22 phase 1 — reconciled window baseline", () => {
-+  test("a long mixed history hydrates into a bounded 30 message window", async () => {
++  test("a long mixed history hydrates into a bounded chronological tail", async () => {
 +    await using tmp = await tmpdir()
 +    await Bun.write(`${tmp.path}/kv.json`, "{}")
 +    const requests: URL[] = []
@@ -44682,17 +44750,17 @@ index 0000000000000000000000000000000000000000..bd1dee18a518410fd322b6269d01ff1c
 +      expect(requests).toHaveLength(4)
 +
 +      const window = sync.data.message[SESSION_A] ?? []
-+      expect(window).toHaveLength(WINDOW)
++      expect(window).toHaveLength(TAIL)
 +      expect(window.map((message) => message.time.created)).toEqual(
-+        Array.from({ length: WINDOW }, (_, index) => created(34 + index)),
++        Array.from({ length: TAIL }, (_, index) => created(35 + index)),
 +      )
-+      expect(window.filter((message) => message.id.startsWith("msg_legacy_"))).toHaveLength(15)
++      expect(window.filter((message) => message.id.startsWith("msg_legacy_"))).toHaveLength(14)
 +      expect(window.filter((message) => message.id.startsWith("msg_v2_"))).toHaveLength(15)
-+      expect(Object.keys(sync.data.part)).toHaveLength(WINDOW)
++      expect(Object.keys(sync.data.part)).toHaveLength(TAIL)
 +      expect(window.every((message) => (sync.data.part[message.id] ?? []).length > 0)).toBe(true)
 +
 +      const displayed = projection(sync, SESSION_A)
-+      expect(displayed).toHaveLength(WINDOW)
++      expect(displayed).toHaveLength(TAIL)
 +      expect(displayed.map((row) => row.info.id)).toEqual(window.map((message) => message.id))
 +      expect(displayed.flatMap((row) => row.parts.map((part) => part.type))).toContain("reasoning")
 +      expect(displayed.flatMap((row) => row.parts.map((part) => part.type))).toContain("tool")
@@ -44703,7 +44771,7 @@ index 0000000000000000000000000000000000000000..bd1dee18a518410fd322b6269d01ff1c
 +          requests: requests.length,
 +          window: window.length,
 +          parts: Object.keys(sync.data.part).length,
-+          oldest: created(34),
++          oldest: created(35),
 +          newest: created(63),
 +          elapsedMs: elapsed,
 +        }),
@@ -44713,52 +44781,30 @@ index 0000000000000000000000000000000000000000..bd1dee18a518410fd322b6269d01ff1c
 +    }
 +  })
 +
-+  test("the previous page replaces the visible window", async () => {
++  test("reaches every older row without mounting multiple pages", async () => {
 +    await using tmp = await tmpdir()
-+    await Bun.write(`${tmp.path}/kv.json`, "{}")
 +    const requests: URL[] = []
 +    const { app, sync } = await mount(handler([SESSION_A], requests), tmp.path)
-+
 +    try {
 +      await sync.session.sync(SESSION_A)
++      const tail = sync.data.message[SESSION_A].map((message) => message.time.created)
++      const pages: number[][] = []
 +      const before = requests.length
-+      const started = Date.now()
-+      await expect(sync.session.previous(SESSION_A)).resolves.toBe(true)
-+      const elapsed = Date.now() - started
-+
-+      const page = requests.slice(before)
-+      expect(page).toHaveLength(2)
-+      expect(page.find((url) => url.pathname === `/session/${SESSION_A}/message`)?.searchParams.get("before")).toBe(
-+        "legacy-older",
-+      )
-+      expect(
-+        page.find((url) => url.pathname === `/api/session/${SESSION_A}/message`)?.searchParams.get("cursor"),
-+      ).toBe("v2-older")
-+      expect(page.every((url) => url.searchParams.get("limit") === String(SOURCE_PAGE))).toBe(true)
-+
-+      const window = sync.data.message[SESSION_A] ?? []
-+      expect(window).toHaveLength(WINDOW)
-+      expect(window.map((message) => message.time.created)).toEqual(
-+        Array.from({ length: WINDOW }, (_, index) => created(4 + index)),
-+      )
-+      expect(Object.keys(sync.data.part)).toHaveLength(WINDOW)
-+      expect(Object.keys(sync.data.part).some((id) => id === `msg_legacy_${SESSION_A}_34`)).toBe(false)
-+
-+      console.log(
-+        "plan22 baseline paginate",
-+        JSON.stringify({
-+          requests: page.length,
-+          window: window.length,
-+          parts: Object.keys(sync.data.part).length,
-+          oldest: created(4),
-+          newest: created(33),
-+          elapsedMs: elapsed,
-+        }),
-+      )
-+
-+      await expect(sync.session.previous(SESSION_A)).resolves.toBe(true)
-+      expect(sync.data.message[SESSION_A] ?? []).toHaveLength(4)
-+      await expect(sync.session.previous(SESSION_A)).resolves.toBe(false)
++      while (await sync.session.previous(SESSION_A)) {
++        const rows = sync.session.history(SESSION_A)!
++        expect(rows.length).toBeLessThanOrEqual(WINDOW)
++        expect(rows.every((row) => row.parts.length > 0)).toBe(true)
++        pages.push(rows.map((row) => row.info.time.created))
++      }
++      expect([...pages.toReversed().flat(), ...tail]).toEqual(Array.from({ length: HISTORY }, (_, index) => created(index)))
++      expect(sync.data.message[SESSION_A]).toHaveLength(TAIL)
++      expect(Object.keys(sync.data.part)).toHaveLength(TAIL)
++      const transcript = await sync.session.transcript(SESSION_A)
++      expect(transcript.map((row) => row.info.time.created)).toEqual(Array.from({ length: HISTORY }, (_, index) => created(index)))
++      console.log("plan29 mixed navigation", JSON.stringify({
++        pages: pages.map((page) => page.length), tail: tail.length, requests: requests.slice(before)
++          .filter((url) => url.pathname.endsWith("/message")).length,
++      }))
 +    } finally {
 +      app.renderer.destroy()
 +    }
@@ -44862,9 +44908,9 @@ index 0000000000000000000000000000000000000000..bd1dee18a518410fd322b6269d01ff1c
 +      expect(afterFirst).toBe(4)
 +      expect(afterSecond - afterFirst).toBe(4)
 +      expect(afterReturn).toBe(afterSecond)
-+      expect(sync.data.message[SESSION_A]).toHaveLength(WINDOW)
-+      expect(sync.data.message[SESSION_B]).toHaveLength(WINDOW)
-+      expect(Object.keys(sync.data.part)).toHaveLength(WINDOW * 2)
++      expect(sync.data.message[SESSION_A]).toHaveLength(TAIL)
++      expect(sync.data.message[SESSION_B]).toHaveLength(TAIL)
++      expect(Object.keys(sync.data.part)).toHaveLength(TAIL * 2)
 +
 +      console.log(
 +        "plan22 baseline switch",
@@ -44881,6 +44927,69 @@ index 0000000000000000000000000000000000000000..bd1dee18a518410fd322b6269d01ff1c
 +      app.renderer.destroy()
 +    }
 +  })
++})
++
++test("bounds inactive transcripts independently of tabs and rehydrates under the same load", async () => {
++  await using tmp = await tmpdir()
++  await Bun.write(`${tmp.path}/kv.json`, "{}")
++  const ids = Array.from({ length: 8 }, (_, index) => `ses_retention_${index}`)
++  const requests: URL[] = []
++  const { app, emit, sync, kv } = await mount(handler(ids, requests), tmp.path)
++  const sessionID = ids[1]
++  const snapshot = () => ({
++    windows: Object.keys(sync.data.message).length,
++    messages: Object.values(sync.data.message).flat().length,
++    partOwners: Object.keys(sync.data.part).length,
++    parts: Object.values(sync.data.part).flat().length,
++    bytes: Buffer.byteLength(JSON.stringify({ message: sync.data.message, part: sync.data.part })),
++  })
++  try {
++    kv.set("session_tabs_enabled", false)
++    const deactivate = sync.session.activate(ids[0], () => [])
++    await sync.session.sync(ids[0])
++    await sync.session.sync(sessionID)
++    const before = JSON.stringify(projection(sync, sessionID))
++    emit({
++      directory: "/tmp/opencode",
++      payload: {
++        id: "evt_busy_protected",
++        type: "session.status",
++        properties: { sessionID: ids[2], status: { type: "busy" } },
++      },
++    })
++    emit({
++      directory: "/tmp/opencode",
++      payload: {
++        id: "evt_pending_protected",
++        type: "permission.asked",
++        properties: { id: "per_retention", sessionID: ids[3], permission: "read", patterns: [], always: [], metadata: {} },
++      },
++    })
++    await wait(() => !!sync.data.permission[ids[3]]?.length && sync.data.session_status[ids[2]]?.type === "busy")
++    for (const id of ids.slice(2)) await sync.session.sync(id)
++    console.log("plan29 retention", JSON.stringify(snapshot()))
++    expect(snapshot()).toMatchObject({ windows: 5, messages: TAIL * 5, partOwners: TAIL * 5 })
++    expect(sync.data.message[ids[0]]).toHaveLength(TAIL)
++    expect(sync.data.message[ids[2]]).toHaveLength(TAIL)
++    expect(sync.data.message[ids[3]]).toHaveLength(TAIL)
++    expect(sync.data.message[sessionID]).toBeUndefined()
++    expect(sync.data.part[`msg_v2_${sessionID}_63`]).toBeUndefined()
++    deactivate()
++    const after = sync.session.activate(sessionID, () => [])
++    const count = requests.length
++    await sync.session.sync(sessionID)
++    expect(requests.length - count).toBe(4)
++    expect(JSON.stringify(projection(sync, sessionID))).toBe(before)
++    for (const id of [...ids].reverse()) {
++      const stop = sync.session.activate(id, () => [])
++      await sync.session.sync(id)
++      expect(snapshot().windows).toBeLessThanOrEqual(5)
++      stop()
++    }
++    after()
++  } finally {
++    app.renderer.destroy()
++  }
 +})
 diff --git c/packages/tui/test/fixture/sync-mock.ts i/packages/tui/test/fixture/sync-mock.ts
 new file mode 100644

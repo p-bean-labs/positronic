@@ -1,4 +1,4 @@
-import { batch, createEffect, createMemo, createSignal, onCleanup } from "solid-js"
+import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { createStore } from "solid-js/store"
 import { createSimpleContext } from "./helper"
 import { useEvent } from "./event"
@@ -7,7 +7,7 @@ import { useRoute } from "./route"
 import { useSDK } from "./sdk"
 import { useSync } from "./sync"
 import { usePromptDraft } from "../prompt/draft"
-import { loadOpenSession } from "../util/session-reference"
+import { exactSessionID } from "../util/session-reference"
 
 export const SESSION_TAB_LIMIT = 5
 
@@ -40,7 +40,6 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
 
     createEffect(() => {
       if (enabled() || store.ids.length === 0) return
-      store.ids.forEach((id) => drafts.clear(id))
       setStore("ids", [])
     })
 
@@ -50,7 +49,6 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
       if (inaccessible().has(sessionID)) return
       const next = touchSessionTab(store.ids, sessionID)
       if (next.every((id, index) => id === store.ids[index]) && next.length === store.ids.length) return
-      store.ids.filter((id) => !next.includes(id)).forEach((id) => drafts.clear(id))
       setStore("ids", next)
     })
 
@@ -58,78 +56,79 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
       store.ids.map((id) => ({ id, title: sync.session.get(id)?.title ?? id })),
     )
 
-    const remove = (sessionID: string) => {
-      if (!store.ids.includes(sessionID)) return
-      batch(() => {
-        drafts.clear(sessionID)
-        setStore("ids", (ids) => removeSessionTab(ids, sessionID))
-      })
-    }
-
+    let opening = 0
+    const revisions = new Map<string, number>()
     const invalidate = (sessionID: string) => {
+      drafts.invalidate(sessionID)
       setInaccessible((ids) => new Set(ids).add(sessionID))
-      remove(sessionID)
+      setStore("ids", (ids) => removeSessionTab(ids, sessionID))
     }
+    const changed = (sessionID: string) => revisions.set(sessionID, (revisions.get(sessionID) ?? 0) + 1)
 
-    onCleanup(event.on("session.deleted", (event) => invalidate(event.properties.info.id)))
+    onCleanup(() => { opening++ })
+    onCleanup(event.on("session.deleted", (event) => {
+      changed(event.properties.info.id)
+      invalidate(event.properties.info.id)
+    }))
+    onCleanup(event.on("session.next.moved", (event) => { changed(event.properties.sessionID) }))
     onCleanup(
       event.on("session.updated", (event) => {
-        if (event.properties.info.time.archived !== undefined) {
-          invalidate(event.properties.info.id)
+        const { id, time } = event.properties.info
+        changed(id)
+        if (time.archived !== undefined) {
+          invalidate(id)
           return
         }
-        if (inaccessible().has(event.properties.info.id)) {
+        drafts.allow(id)
+        if (inaccessible().has(id)) {
           setInaccessible((ids) => {
             const next = new Set(ids)
-            next.delete(event.properties.info.id)
+            next.delete(id)
             return next
           })
         }
       }),
     )
+    createEffect(() => {
+      for (const id of store.ids) if (sync.session.unavailable(id)) invalidate(id)
+    })
 
     return {
       enabled,
       setEnabled,
       tabs,
       async open(sessionID: string) {
-        const session = await loadOpenSession({
-          sessionID,
-          get: async (sessionID) => {
-            const result = await sdk.client.session.get({ sessionID }, { throwOnError: true })
-            return { data: result.data }
-          },
-        })
-        if (!session) {
+        if (!exactSessionID(sessionID)) return false
+        const request = ++opening
+        const revision = revisions.get(sessionID)
+        const origin = route.revision()
+        const response = await sdk.client.session.get({ sessionID }).catch(() => undefined)
+        sdk.flushEvents()
+        if (request !== opening || revision !== revisions.get(sessionID) || origin !== route.revision()) return false
+        if (response?.response.status === 404 || response?.data?.time.archived !== undefined) {
           invalidate(sessionID)
           return false
         }
-        if (inaccessible().has(sessionID)) {
-          setInaccessible((ids) => {
-            const next = new Set(ids)
-            next.delete(sessionID)
-            return next
-          })
-        }
+        if (response?.data?.id !== sessionID || sync.session.deleted(sessionID)) return false
+        drafts.allow(sessionID)
+        setInaccessible((ids) => {
+          if (!ids.has(sessionID)) return ids
+          const next = new Set(ids)
+          next.delete(sessionID)
+          return next
+        })
         if (!route.navigate({ type: "session", sessionID })) return false
-        if (enabled())
-          setStore("ids", (ids) => {
-            const next = touchSessionTab(ids, sessionID)
-            ids.filter((id) => !next.includes(id)).forEach((id) => drafts.clear(id))
-            return next
-          })
+        if (enabled()) setStore("ids", (ids) => touchSessionTab(ids, sessionID))
         return true
       },
       close(sessionID: string) {
+        opening++
         const next = nextSessionTab(store.ids, sessionID)
         if (route.data.type === "session" && route.data.sessionID === sessionID) {
           const destination = next ? { type: "session" as const, sessionID: next } : { type: "home" as const }
           if (!route.navigate(destination)) return false
         }
-        batch(() => {
-          drafts.clear(sessionID)
-          setStore("ids", (ids) => removeSessionTab(ids, sessionID))
-        })
+        setStore("ids", (ids) => removeSessionTab(ids, sessionID))
         return true
       },
     }

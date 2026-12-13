@@ -23,7 +23,7 @@ import { tmpdir } from "../fixture/fixture"
 import { loadOpenSession } from "../../src/util/session-reference"
 import { TestTuiContexts } from "../fixture/tui-environment"
 
-async function mountTabs(state: string) {
+async function mountTabs(state: string, intercept?: (url: URL) => Response | Promise<Response> | undefined) {
   const calls: URL[] = []
   const events = createEventSource()
   const fetch = createFetch((url) => {
@@ -31,7 +31,7 @@ async function mountTabs(state: string) {
     const sessionID = url.pathname.split("/")[2]
     if (url.pathname === `/session/${sessionID}`) {
       calls.push(url)
-      return Response.json({
+      return intercept?.(url) ?? Response.json({
         id: sessionID,
         slug: sessionID,
         projectID: "proj_test",
@@ -44,6 +44,7 @@ async function mountTabs(state: string) {
   })
   let route!: ReturnType<typeof useRoute>
   let tabs!: ReturnType<typeof useSessionTabs>
+  let drafts!: ReturnType<typeof usePromptDraft>
   let ready!: () => void
   const mounted = new Promise<void>((resolve) => {
     ready = resolve
@@ -63,6 +64,7 @@ async function mountTabs(state: string) {
                           {(() => {
                             route = useRoute()
                             tabs = useSessionTabs()
+                            drafts = usePromptDraft()
                             onMount(ready)
                             return <box />
                           })()}
@@ -79,7 +81,7 @@ async function mountTabs(state: string) {
     </TestTuiContexts>
   ))
   await mounted
-  return { app, calls, emit: events.emit, route, tabs }
+  return { app, calls, emit: events.emit, route, tabs, drafts }
 }
 
 test("selects the following tab when the active tab closes", () => {
@@ -188,6 +190,9 @@ test("recovers independently from moved, deleted, archived, and disabled tabs", 
     expect(first.calls).toHaveLength(1)
     expect(first.tabs.tabs().map((tab) => tab.id)).toEqual(["ses_first"])
     expect(second.tabs.tabs().map((tab) => tab.id)).toEqual(["ses_second"])
+    const draft = { prompt: { input: "draft before placement changes", parts: [] }, mode: "shell" as const, cursor: 5 }
+    first.drafts.save("ses_first", draft)
+    second.drafts.save("ses_second", draft)
 
     first.emit({
       directory,
@@ -200,6 +205,7 @@ test("recovers independently from moved, deleted, archived, and disabled tabs", 
     })
     await wait(() => first.tabs.tabs().length === 1)
     expect(first.tabs.tabs().map((tab) => tab.id)).toEqual(["ses_first"])
+    expect(first.drafts.get("ses_first")).toEqual(draft)
 
     first.emit({
       directory,
@@ -222,6 +228,7 @@ test("recovers independently from moved, deleted, archived, and disabled tabs", 
       },
     })
     await wait(() => first.tabs.tabs().length === 0)
+    expect(first.drafts.get("ses_first")).toBeUndefined()
     expect(second.tabs.tabs().map((tab) => tab.id)).toEqual(["ses_second"])
 
     second.emit({
@@ -245,6 +252,7 @@ test("recovers independently from moved, deleted, archived, and disabled tabs", 
       },
     })
     await wait(() => second.tabs.tabs().length === 0)
+    expect(second.drafts.get("ses_second")).toBeUndefined()
     expect(second.route.data.type).toBe("session")
 
     second.tabs.setEnabled((value) => !value)
@@ -293,5 +301,70 @@ test("does not restore an invalid active tab when another session is invalidated
     expect(mounted.tabs.tabs()).toEqual([])
   } finally {
     mounted.app.renderer.destroy()
+  }
+})
+
+test("keeps drafts through tab eviction, close, preference changes, and transient reads", async () => {
+  await using state = await tmpdir()
+  await Bun.write(`${state.path}/kv.json`, "{}")
+  let failed = false
+  const app = await mountTabs(state.path, () => failed ? new Response(null, { status: 503 }) : undefined)
+  const draft = {
+    prompt: { input: "echo whole line", parts: [{ type: "text" as const, text: "inline", synthetic: true }] },
+    mode: "shell" as const,
+    cursor: 4,
+  }
+  try {
+    app.tabs.setEnabled(() => true)
+    for (let index = 0; index < 6; index++) {
+      const id = `ses_draft_${index}`
+      expect(await app.tabs.open(id)).toBe(true)
+      app.drafts.save(id, draft)
+    }
+    expect(app.tabs.tabs().map((tab) => tab.id)).not.toContain("ses_draft_0")
+    expect(app.drafts.get("ses_draft_0")).toEqual(draft)
+    app.tabs.close("ses_draft_5")
+    expect(app.drafts.get("ses_draft_5")).toEqual(draft)
+    app.tabs.setEnabled(() => false)
+    expect(app.tabs.tabs()).toEqual([])
+    failed = true
+    expect(await app.tabs.open("ses_draft_0")).toBe(false)
+    expect(app.drafts.get("ses_draft_0")).toEqual(draft)
+    failed = false
+    expect(await app.tabs.open("ses_draft_0")).toBe(true)
+    expect(app.drafts.get("ses_draft_0")).toEqual(draft)
+    app.drafts.clear("ses_draft_0")
+    expect(app.drafts.get("ses_draft_0")).toBeUndefined()
+  } finally {
+    app.app.renderer.destroy()
+  }
+})
+
+test("does not reopen a deleted tab or resave its draft after a delayed response", async () => {
+  await using state = await tmpdir()
+  await Bun.write(`${state.path}/kv.json`, "{}")
+  let release: ((response: Response) => void) | undefined
+  const sessionID = "ses_delayed_tab"
+  const info = { id: sessionID, slug: sessionID, title: sessionID, directory, projectID: "proj_test",
+    time: { created: 1, updated: 1 }, version: "1" }
+  const app = await mountTabs(state.path, () => new Promise<Response>((resolve) => { release = resolve }))
+  const draft = { prompt: { input: "removed", parts: [] }, mode: "normal" as const, cursor: 1 }
+  try {
+    app.drafts.save(sessionID, draft)
+    const attempt = app.tabs.open(sessionID)
+    await wait(() => !!release)
+    app.emit({ directory, payload: {
+      id: "evt_deleted_during_tab_open",
+      type: "session.deleted",
+      properties: { sessionID, info },
+    } })
+    await wait(() => app.drafts.get(sessionID) === undefined)
+    app.drafts.save(sessionID, draft)
+    expect(app.drafts.get(sessionID)).toBeUndefined()
+    release!(Response.json(info))
+    expect(await attempt).toBe(false)
+    expect(app.route.data.type).toBe("home")
+  } finally {
+    app.app.renderer.destroy()
   }
 })

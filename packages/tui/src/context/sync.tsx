@@ -31,7 +31,7 @@ import { useTuiStartup } from "./runtime"
 import { createSimpleContext } from "./helper"
 import { useExit } from "./exit"
 import { useArgs } from "./args"
-import { batch, createSignal, onCleanup, onMount, untrack } from "solid-js"
+import { batch, createEffect, createSignal, onCleanup, onMount, untrack } from "solid-js"
 import { sessionListFilter } from "../component/session-list-target"
 import path from "path"
 import { useKV } from "./kv"
@@ -109,7 +109,7 @@ function search<T>(items: T[], target: string, key: (item: T) => string) {
 }
 
 function compareMessage(a: Message, b: Message) {
-  return a.time.created - b.time.created || a.id.localeCompare(b.id)
+  return a.time.created - b.time.created || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 }
 
 export function adaptV2Message(sessionID: string, input: unknown): { info: Message; parts: Part[] } | undefined {
@@ -330,7 +330,12 @@ function legacyToolPart(sessionID: string, messageID: string, item: Record<strin
   return
 }
 
-const messageKey = (message: Message) => message.time.created + message.id
+type HistorySource<Row> = { cursor?: string; skip: number; root?: { rows: Row[]; next?: string } }
+type HistoryCursor = { legacy?: HistorySource<HistoryMessage>; v2?: HistorySource<unknown> }
+type HistoryMessage = { info: Message; parts: Part[] }
+
+const firstHistoryPage: HistoryCursor = { legacy: { skip: 0 }, v2: { skip: 0 } }
+const transcriptCacheLimit = 5
 
 const emptyTokens = () => ({ input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } })
 
@@ -444,7 +449,7 @@ export const {
 
     const fullSyncedSessions = new Set<string>()
     const deletedSessions = new Set<string>()
-    const transcriptRevisions = new Map<string, number>()
+    const [deletedRevision, bumpDeletedRevision] = createSignal(0)
     const todoRevisions = new Map<string, number>()
     const questionRevisions = new Map<string, number>()
     const seenEvents = new Set<string>()
@@ -456,9 +461,6 @@ export const {
     let reconnecting = false
     let reconcileAgain = false
     const [reconciliation, setReconciliation] = createSignal<"current" | "syncing" | "stale">("current")
-    const updateTranscript = (sessionID: string) => {
-      transcriptRevisions.set(sessionID, (transcriptRevisions.get(sessionID) ?? 0) + 1)
-    }
     const readGuard = (sessionID: string) => {
       const generation = sdk.generation()
       const connection = connectionRevision
@@ -467,21 +469,133 @@ export const {
       const directory = session?.directory
       const sessionWorkspace = session?.workspaceID
       const subdirectory = session?.path
+      const archived = session?.time.archived
       return () => {
         const current = result.session.get(sessionID)
         return !sdk.signal.aborted && !deletedSessions.has(sessionID) &&
           generation === sdk.generation() && connection === connectionRevision &&
           scope === project.workspace.revision() &&
           (!session || (current?.directory === directory && current?.workspaceID === sessionWorkspace &&
-            current?.path === subdirectory))
+            current?.path === subdirectory && current?.time.archived === archived))
       }
     }
     const sessionMessageWindow = 30
     const sessionSourcePageSize = Math.ceil(sessionMessageWindow / 2)
     const syncingSessions = new Map<string, { task: Promise<void>; valid: () => boolean }>()
     const syncingDiffs = new Map<string, Promise<void>>()
-    const previousV2Cursor = new Map<string, string>()
-    const previousLegacyCursor = new Map<string, string>()
+    const tailCursors = new Map<string, HistoryCursor>()
+    const tailNeedsRefresh = new Set<string>()
+    const cachedTranscripts = new Map<string, object>()
+    const [cacheRevision, bumpCacheRevision] = createSignal(0)
+    const [reading, setReading] = createSignal<{ sessionID: string; messages: HistoryMessage[] }>()
+    let historyPages: HistoryCursor[] = []
+    let olderCursor: HistoryCursor | undefined
+    let historyRead: Promise<boolean | undefined> | undefined
+    let historyChanges: { sessionID: string; messages: Set<string>; removed: boolean; abort: AbortController } | undefined
+
+    function cancelHistoryRead() {
+      historyChanges?.abort.abort()
+      historyRead = undefined
+      historyChanges = undefined
+    }
+
+    function clearReading(sessionID?: string) {
+      if (sessionID !== undefined && untrack(reading)?.sessionID !== sessionID) return
+      setReading(undefined)
+      historyPages = []
+      olderCursor = undefined
+      cancelHistoryRead()
+    }
+
+    function protectedTranscript(sessionID: string) {
+      const status = store.session_status[sessionID]?.type
+      return active?.sessionID === sessionID || (status && status !== "idle") ||
+        !!store.permission[sessionID]?.length || !!store.question[sessionID]?.length
+    }
+
+    function retainTranscript(sessionID: string) {
+      const token = cachedTranscripts.get(sessionID) ?? {}
+      cachedTranscripts.delete(sessionID)
+      cachedTranscripts.set(sessionID, token)
+      bumpCacheRevision((revision) => revision + 1)
+      return token
+    }
+
+    function trimTranscripts() {
+      const eligible = [...cachedTranscripts.keys()].filter((id) => !protectedTranscript(id))
+      const excess = cachedTranscripts.size - transcriptCacheLimit
+      for (const id of eligible.slice(0, Math.max(0, excess))) releaseTranscript(id)
+    }
+
+    // Runtime status and pending requests can make a previously protected entry eligible.
+    createEffect(() => {
+      cacheRevision()
+      trimTranscripts()
+    })
+
+    async function readHistoryPage(sessionID: string, cursor: HistoryCursor, signal: AbortSignal) {
+      const [legacy, v2] = await Promise.all([
+        cursor.legacy && !cursor.legacy.root && sdk.client.session.messages(
+          { sessionID, limit: sessionSourcePageSize, before: cursor.legacy.cursor },
+          { signal, throwOnError: true },
+        ),
+        cursor.v2 && !cursor.v2.root && sdk.client.v2.session.messages(
+          { sessionID, limit: sessionSourcePageSize, cursor: cursor.v2.cursor },
+          { signal, throwOnError: true },
+        ),
+      ])
+      if (legacy && !Array.isArray(legacy.data)) throw new Error("Invalid legacy session messages response")
+      if (v2 && !Array.isArray(v2.data?.data)) throw new Error("Invalid V2 session messages response")
+      const legacyRows = (cursor.legacy?.root?.rows ?? (legacy ? legacy.data : undefined) ?? [])
+        .toSorted((a, b) => compareMessage(b.info, a.info))
+      const rawV2 = cursor.v2?.root?.rows ?? (v2 ? v2.data?.data : undefined) ?? []
+      const v2Rows = rawV2.flatMap((row) => {
+        const message = adaptV2Message(sessionID, row)
+        return message ? [{ row, info: message.info }] : []
+      }).sort((a, b) => compareMessage(b.info, a.info))
+      const legacyNext = cursor.legacy?.root?.next ??
+        (legacy ? legacy.response.headers.get("x-next-cursor") ?? undefined : undefined)
+      const v2Next = cursor.v2?.root?.next ?? (v2 ? v2.data.cursor?.next : undefined)
+      const legacyRemaining = legacyRows.slice(cursor.legacy?.skip)
+      const v2Remaining = v2Rows.slice(cursor.v2?.skip)
+
+      // A source with more rows bounds what can be displayed in chronological order.
+      // Keep the unused portion addressable by its original cursor and offset.
+      const frontier = [
+        legacyNext ? legacyRemaining.at(-1)?.info : undefined,
+        v2Next ? v2Remaining.at(-1)?.info : undefined,
+      ].flatMap((message) => message ? [message] : []).sort(compareMessage).at(-1)
+      const eligible = ({ info }: { info: Message }) => !frontier || compareMessage(info, frontier) >= 0
+      const legacyPage = legacyRemaining.filter(eligible)
+      const v2Page = v2Remaining.filter(eligible)
+      const advance = <Row,>(
+        source: HistorySource<Row> | undefined,
+        next: string | undefined,
+        consumed: number,
+        remaining: number,
+        rows: Row[],
+      ): HistorySource<Row> | undefined => {
+        if (!source) return
+        if (consumed < remaining) {
+          // Cursor-less requests move with incoming messages. Keep their unused rows
+          // until consumed so a concurrent append cannot shift the older boundary.
+          if (!source.cursor && !source.root) {
+            return { root: { rows: rows.slice(source.skip + consumed), next }, skip: 0 }
+          }
+          return { ...source, skip: source.skip + consumed }
+        }
+        if (next && next !== source.cursor) return { cursor: next, skip: 0 }
+      }
+      const next = {
+        legacy: advance(cursor.legacy, legacyNext, legacyPage.length, legacyRemaining.length, legacyRows),
+        v2: advance(cursor.v2, v2Next, v2Page.length, v2Remaining.length, v2Rows.map((item) => item.row)),
+      }
+      return {
+        messages: mergeSessionMessages(sessionID, legacyPage, v2Page.map((item) => item.row))
+          .sort((a, b) => compareMessage(a.info, b.info)),
+        next: next.legacy || next.v2 ? next : undefined,
+      }
+    }
     const hydratingSessions = new Map<string, { messages: Set<string>; parts: Set<string>; missedUpdate: boolean }>()
     const sessionRevisions = new Map<string, number>()
     const permissionRevisions = new Map<string, number>()
@@ -512,16 +626,16 @@ export const {
       return permissionRevisions.get(sessionID)!
     }
     const touchMessage = (sessionID: string, messageID: string) => {
-      updateTranscript(sessionID)
+      if (historyChanges?.sessionID === sessionID) historyChanges.messages.add(messageID)
       hydratingSessions.get(sessionID)?.messages.add(messageID)
     }
-    const touchPart = (sessionID: string, partID: string) => {
-      updateTranscript(sessionID)
+    const touchPart = (sessionID: string, partID: string, messageID: string) => {
+      if (historyChanges?.sessionID === sessionID) historyChanges.messages.add(messageID)
       hydratingSessions.get(sessionID)?.parts.add(partID)
     }
 
     const missedUpdate = (sessionID: string) => {
-      updateTranscript(sessionID)
+      if (!cachedTranscripts.has(sessionID)) return
       const hydration = hydratingSessions.get(sessionID)
       if (hydration) hydration.missedUpdate = true
     }
@@ -530,27 +644,29 @@ export const {
     // stores below. V2 sessions never emit the legacy `message.*` events, so
     // the `session.next.*` cases further down upsert the same shapes live,
     // mirroring what `adaptV2Message` produces during hydration.
+    function acceptTranscriptEvent(sessionID: string) {
+      if (result.session.unavailable(sessionID)) return false
+      if (cachedTranscripts.has(sessionID)) return true
+      if (cachedTranscripts.size >= transcriptCacheLimit && !protectedTranscript(sessionID)) return false
+      retainTranscript(sessionID)
+      trimTranscripts()
+      return true
+    }
+
     const upsertMessage = (info: Message) => {
+      if (!acceptTranscriptEvent(info.sessionID)) return
       touchMessage(info.sessionID, info.id)
-      const messages = store.message[info.sessionID]
-      if (!messages) {
-        setStore("message", info.sessionID, [info])
+      const messages = store.message[info.sessionID] ?? []
+      const index = messages.findIndex((item) => item.id === info.id)
+      if (index !== -1) {
+        setStore("message", info.sessionID, index, reconcile(info))
         return
       }
-      const result = search(messages, messageKey(info), messageKey)
-      if (result.found) {
-        setStore("message", info.sessionID, result.index, reconcile(info))
-        return
-      }
-      setStore(
-        "message",
-        info.sessionID,
-        produce((draft) => {
-          draft.splice(result.index, 0, info)
-        }),
-      )
+      if (tailCursors.has(info.sessionID) && messages[0] && compareMessage(info, messages[0]) < 0) return
+      setStore("message", info.sessionID, [...messages, info].sort(compareMessage))
       const updated = store.message[info.sessionID]
       if (updated.length > sessionMessageWindow) {
+        tailNeedsRefresh.add(info.sessionID)
         const oldest = updated[0]
         batch(() => {
           setStore(
@@ -571,7 +687,12 @@ export const {
     }
 
     const upsertPart = (part: Part) => {
-      touchPart(part.sessionID, part.id)
+      if (historyChanges?.sessionID === part.sessionID) historyChanges.messages.add(part.messageID)
+      if (!store.message[part.sessionID]?.some((message) => message.id === part.messageID)) {
+        missedUpdate(part.sessionID)
+        return
+      }
+      touchPart(part.sessionID, part.id, part.messageID)
       const parts = store.part[part.messageID]
       if (!parts) {
         setStore("part", part.messageID, [part])
@@ -855,14 +976,24 @@ export const {
       fullSyncedSessions.delete(sessionID)
       syncingSessions.delete(sessionID)
       hydratingSessions.delete(sessionID)
-      previousLegacyCursor.delete(sessionID)
-      previousV2Cursor.delete(sessionID)
+      tailCursors.delete(sessionID)
+      tailNeedsRefresh.delete(sessionID)
+    }
+
+    function releaseTranscript(sessionID: string) {
+      if (cachedTranscripts.delete(sessionID)) bumpCacheRevision((revision) => revision + 1)
+      invalidateHistory(sessionID)
+      clearReading(sessionID)
+      setStore(produce((draft) => {
+        for (const message of draft.message[sessionID] ?? []) delete draft.part[message.id]
+        delete draft.message[sessionID]
+      }))
     }
 
     function forgetSession(sessionID: string) {
       deletedSessions.add(sessionID)
-      invalidateHistory(sessionID)
-      transcriptRevisions.delete(sessionID)
+      bumpDeletedRevision((revision) => revision + 1)
+      releaseTranscript(sessionID)
       questionRevisions.delete(sessionID)
       todoRevisions.delete(sessionID)
       permissionRevisions.delete(sessionID)
@@ -872,8 +1003,6 @@ export const {
       }
       setStore(
         produce((draft) => {
-          for (const message of draft.message[sessionID] ?? []) delete draft.part[message.id]
-          delete draft.message[sessionID]
           delete draft.permission[sessionID]
           delete draft.question[sessionID]
           delete draft.todo[sessionID]
@@ -1028,11 +1157,12 @@ export const {
           if (result.found) {
             const current = store.session[result.index]
             if (current.directory !== event.properties.info.directory ||
-                current.workspaceID !== event.properties.info.workspaceID) {
-              invalidateHistory(current.id)
+                current.workspaceID !== event.properties.info.workspaceID || current.path !== event.properties.info.path) {
+              releaseTranscript(current.id)
               if (active?.sessionID === current.id) scheduleReconciliation()
             }
             setStore("session", result.index, reconcile(event.properties.info))
+            if (event.properties.info.time.archived !== undefined) releaseTranscript(current.id)
             break
           }
           setStore(
@@ -1045,7 +1175,7 @@ export const {
         }
 
         case "session.next.moved": {
-          invalidateHistory(event.properties.sessionID)
+          releaseTranscript(event.properties.sessionID)
           if (active?.sessionID === event.properties.sessionID) scheduleReconciliation()
           markSessionChanged(event.properties.sessionID)
           const result = search(store.session, event.properties.sessionID, (s) => s.id)
@@ -1209,7 +1339,7 @@ export const {
             missedUpdate(props.sessionID)
             break
           }
-          touchPart(props.sessionID, props.textID)
+          touchPart(props.sessionID, props.textID, props.assistantMessageID)
           setStore(
             "part",
             props.assistantMessageID,
@@ -1255,7 +1385,7 @@ export const {
             missedUpdate(props.sessionID)
             break
           }
-          touchPart(props.sessionID, props.reasoningID)
+          touchPart(props.sessionID, props.reasoningID, props.assistantMessageID)
           setStore(
             "part",
             props.assistantMessageID,
@@ -1282,7 +1412,7 @@ export const {
             })
             break
           }
-          touchPart(props.sessionID, props.reasoningID)
+          touchPart(props.sessionID, props.reasoningID, props.assistantMessageID)
           setStore(
             "part",
             props.assistantMessageID,
@@ -1376,9 +1506,17 @@ export const {
         }
         case "message.removed": {
           touchMessage(event.properties.sessionID, event.properties.messageID)
+          if (historyChanges?.sessionID === event.properties.sessionID) historyChanges.removed = true
+          const page = untrack(reading)
+          if (page?.sessionID === event.properties.sessionID && page.messages.some((item) => item.info.id === event.properties.messageID)) {
+            historyPages = []
+            olderCursor = undefined
+            setReading({ ...page, messages: page.messages.filter((item) => item.info.id !== event.properties.messageID) })
+          }
           const messages = store.message[event.properties.sessionID]
           const index = messages?.findIndex((message) => message.id === event.properties.messageID)
           if (index !== undefined && index !== -1) {
+            tailNeedsRefresh.add(event.properties.sessionID)
             setStore(
               "message",
               event.properties.sessionID,
@@ -1386,6 +1524,7 @@ export const {
                 draft.splice(index, 1)
               }),
             )
+            setStore("part", event.properties.messageID, undefined!)
           }
           break
         }
@@ -1401,7 +1540,7 @@ export const {
             missedUpdate(event.properties.sessionID)
             break
           }
-          touchPart(event.properties.sessionID, event.properties.partID)
+          touchPart(event.properties.sessionID, event.properties.partID, event.properties.messageID)
           setStore(
             "part",
             event.properties.messageID,
@@ -1416,7 +1555,7 @@ export const {
         }
 
         case "message.part.removed": {
-          touchPart(event.properties.sessionID, event.properties.partID)
+          touchPart(event.properties.sessionID, event.properties.partID, event.properties.messageID)
           const parts = store.part[event.properties.messageID]
           const result = search(parts ?? [], event.properties.partID, (part) => part.id)
           if (result.found) {
@@ -1664,6 +1803,18 @@ export const {
           if (last.role === "user") return "working"
           return last.time.completed ? "idle" : "working"
         },
+        deleted(sessionID: string) {
+          deletedRevision()
+          return deletedSessions.has(sessionID)
+        },
+        unavailable(sessionID: string) {
+          return result.session.deleted(sessionID) || result.session.get(sessionID)?.time.archived !== undefined
+        },
+        missing(sessionID: string) {
+          markSessionChanged(sessionID)
+          forgetSession(sessionID)
+          setStore("session", (sessions) => sessions.filter((item) => item.id !== sessionID))
+        },
         recover(sessionID: string) {
           if (active?.sessionID !== sessionID) return
           setReconciliation("stale")
@@ -1673,18 +1824,26 @@ export const {
           const view = { sessionID, pending }
           viewRevision++
           active = view
+          clearReading()
+          if (cachedTranscripts.has(sessionID)) retainTranscript(sessionID)
+          trimTranscripts()
           if (untrack(reconciliation) !== "current") scheduleReconciliation()
           return () => {
             if (active !== view) return
             viewRevision++
             active = undefined
+            clearReading()
+            trimTranscripts()
           }
         },
         async sync(sessionID: string) {
           if (deletedSessions.has(sessionID) || fullSyncedSessions.has(sessionID)) return
+          const token = retainTranscript(sessionID)
+          trimTranscripts()
           const guard = readGuard(sessionID)
           const view = active?.sessionID === sessionID ? viewRevision : undefined
-          const valid = () => guard() && (view === undefined || view === viewRevision)
+          const valid = () => cachedTranscripts.get(sessionID) === token && guard() &&
+            (view === undefined || view === viewRevision)
           const todoRevision = todoRevisions.get(sessionID)
           const syncing = syncingSessions.get(sessionID)
           if (syncing?.valid()) return syncing.task
@@ -1693,30 +1852,27 @@ export const {
           const sessionRevision = sessionRevisions.get(sessionID) ?? 0
           const task = (async () => {
             const signal = sdk.readSignal()
-            const [session, messages, v2Messages, todo] = await Promise.allSettled([
+            const [session, history, todo] = await Promise.allSettled([
               sdk.client.session.get({ sessionID }, { signal }),
-              sdk.client.session.messages({ sessionID, limit: sessionSourcePageSize }, { signal, throwOnError: true }),
-              sdk.client.v2.session.messages(
-                { sessionID, limit: sessionSourcePageSize },
-                { signal, throwOnError: true },
-              ),
+              readHistoryPage(sessionID, firstHistoryPage, signal),
               sdk.client.session.todo({ sessionID }, { signal }),
             ])
             sdk.flushEvents()
             if (!valid()) return
             if (session.status === "fulfilled" && session.value.response.status === 404) {
-              markSessionChanged(sessionID)
-              forgetSession(sessionID)
-              setStore("session", (sessions) => sessions.filter((item) => item.id !== sessionID))
+              result.session.missing(sessionID)
               return
             }
             if (session.status === "rejected") throw session.reason
-            if (messages.status === "rejected") throw messages.reason
-            if (v2Messages.status === "rejected") throw v2Messages.reason
-            if (!Array.isArray(messages.value.data)) throw new Error("Invalid session messages response")
-            if (!Array.isArray(v2Messages.value.data?.data)) throw new Error("Invalid V2 session messages response")
+            if (history.status === "rejected") throw history.reason
             if (!session.value.data) throw new Error("Invalid session response")
-            const combinedMessages = mergeSessionMessages(sessionID, messages.value.data, v2Messages.value.data.data)
+            if (session.value.data.time.archived !== undefined) {
+              setStore("session", (sessions) => [...sessions.filter((item) => item.id !== sessionID), session.value.data!]
+                .sort((a, b) => a.id.localeCompare(b.id)))
+              releaseTranscript(sessionID)
+              return
+            }
+            const combinedMessages = history.value.messages
             setStore(
               produce((draft) => {
                 const match = search(draft.session, sessionID, (s) => s.id)
@@ -1781,11 +1937,9 @@ export const {
                 draft.message[sessionID] = visible
               }),
             )
-            const legacyCursor = messages.value.response.headers.get("x-next-cursor")
-            if (legacyCursor) previousLegacyCursor.set(sessionID, legacyCursor)
-            else previousLegacyCursor.delete(sessionID)
-            if (v2Messages.value.data.cursor?.next) previousV2Cursor.set(sessionID, v2Messages.value.data.cursor.next)
-            else previousV2Cursor.delete(sessionID)
+            tailNeedsRefresh.delete(sessionID)
+            if (history.value.next) tailCursors.set(sessionID, history.value.next)
+            else tailCursors.delete(sessionID)
             // An incremental event can arrive before its message or tool exists locally.
             if (tracker.missedUpdate && active?.sessionID === sessionID) {
               scheduleReconciliation(250)
@@ -1802,60 +1956,47 @@ export const {
         diff(sessionID: string) {
           return loadSessionDiff(sessionID)
         },
+        history(sessionID: string) {
+          const page = reading()
+          return page?.sessionID === sessionID ? page.messages : undefined
+        },
         async previous(sessionID: string) {
-          if (sdk.connection() === "reconnecting") return
-          if (!fullSyncedSessions.has(sessionID)) return false
-          const valid = readGuard(sessionID)
+          if (!untrack(reading) && tailNeedsRefresh.has(sessionID) && !await result.session.latest(sessionID)) return
+          const cursor = untrack(reading)?.sessionID === sessionID ? olderCursor : tailCursors.get(sessionID)
+          return cursor ? navigateHistory(sessionID, cursor, "older") : Promise.resolve(false)
+        },
+        newer(sessionID: string) {
+          if (untrack(reading)?.sessionID !== sessionID) return Promise.resolve(false)
+          const cursor = historyPages.at(-2)
+          return cursor ? navigateHistory(sessionID, cursor, "newer") : result.session.latest(sessionID)
+        },
+        async latest(sessionID: string) {
           const view = viewRevision
-          const revision = transcriptRevisions.get(sessionID)
-          const legacyCursor = previousLegacyCursor.get(sessionID)
-          const v2Cursor = previousV2Cursor.get(sessionID)
-          if (!legacyCursor && !v2Cursor) return false
-          const signal = sdk.readSignal()
-          const [legacy, v2] = await Promise.allSettled([
-            legacyCursor
-              ? sdk.client.session.messages(
-                  { sessionID, limit: sessionSourcePageSize, before: legacyCursor },
-                  { signal, throwOnError: true },
-                )
-              : undefined,
-            v2Cursor
-              ? sdk.client.v2.session.messages(
-                  { sessionID, limit: sessionSourcePageSize, cursor: v2Cursor },
-                  { signal, throwOnError: true },
-                )
-              : undefined,
-          ])
-          sdk.flushEvents()
-          if (!valid() || view !== viewRevision || revision !== transcriptRevisions.get(sessionID) ||
-              legacyCursor !== previousLegacyCursor.get(sessionID) || v2Cursor !== previousV2Cursor.get(sessionID)) return
-          if (legacy.status === "rejected") throw legacy.reason
-          if (v2.status === "rejected") throw v2.reason
-          const legacyResponse = legacy.value
-          const v2Response = v2.value
-          if (legacyResponse && !Array.isArray(legacyResponse.data))
-            throw new Error("Invalid legacy session messages response")
-          if (v2Response && !Array.isArray(v2Response.data?.data))
-            throw new Error("Invalid V2 session messages response")
-          const messages = mergeSessionMessages(sessionID, legacyResponse?.data ?? [], v2Response?.data?.data ?? [])
-            .sort((a, b) => compareMessage(a.info, b.info))
-          setStore(
-            produce((draft) => {
-              const visible = messages.map((message) => message.info)
-              const visibleIDs = new Set(visible.map((message) => message.id))
-              for (const message of draft.message[sessionID] ?? [])
-                if (!visibleIDs.has(message.id)) delete draft.part[message.id]
-              for (const message of messages) draft.part[message.info.id] = message.parts
-              draft.message[sessionID] = visible
-            }),
-          )
-          updateTranscript(sessionID)
-          const nextLegacyCursor = legacyResponse?.response.headers.get("x-next-cursor")
-          if (nextLegacyCursor) previousLegacyCursor.set(sessionID, nextLegacyCursor)
-          else previousLegacyCursor.delete(sessionID)
-          if (v2Response?.data.cursor?.next) previousV2Cursor.set(sessionID, v2Response.data.cursor.next)
-          else previousV2Cursor.delete(sessionID)
+          const valid = readGuard(sessionID)
+          if (sdk.connection() === "reconnecting" || result.session.unavailable(sessionID)) return
+          cancelHistoryRead()
+          if (untrack(reading)?.sessionID === sessionID || tailNeedsRefresh.has(sessionID)) fullSyncedSessions.delete(sessionID)
+          await result.session.sync(sessionID)
+          if (view !== viewRevision || !valid() || !store.message[sessionID]) return
+          clearReading(sessionID)
           return true
+        },
+        async transcript(sessionID: string) {
+          const messages = new Map<string, HistoryMessage>()
+          const view = viewRevision
+          const valid = readGuard(sessionID)
+          const signal = sdk.readSignal()
+          let cursor: HistoryCursor | undefined = firstHistoryPage
+          while (cursor) {
+            const page = await readHistoryPage(sessionID, cursor, signal)
+            sdk.flushEvents()
+            if (!valid() || view !== viewRevision) throw new Error("The session changed while reading its transcript")
+            for (const message of page.messages) {
+              if (!messages.has(message.info.id)) messages.set(message.info.id, message)
+            }
+            cursor = page.next
+          }
+          return [...messages.values()].sort((a, b) => compareMessage(a.info, b.info))
         },
       },
       pending: { refresh: refreshPending },
@@ -1868,6 +2009,49 @@ export const {
         },
       },
       bootstrap,
+    }
+
+    function navigateHistory(sessionID: string, cursor: HistoryCursor, direction: "older" | "newer") {
+      if (historyRead) return historyRead
+      if (sdk.connection() === "reconnecting" || !fullSyncedSessions.has(sessionID)) return Promise.resolve(undefined)
+      const valid = readGuard(sessionID)
+      const view = viewRevision
+      const pageAtStart = untrack(reading)
+      const token = cachedTranscripts.get(sessionID)
+      const changes = { sessionID, messages: new Set<string>(), removed: false, abort: new AbortController() }
+      historyChanges = changes
+      const signal = AbortSignal.any([sdk.readSignal(), changes.abort.signal])
+      const task = (async () => {
+        const page = await readHistoryPage(sessionID, cursor, signal)
+        // A partial initial source page can leave just one row at the boundary.
+        // Join it to the next slice when both fit within the existing mount limit.
+        if (page.next && page.messages.length < sessionSourcePageSize && (cursor.legacy?.root || cursor.v2?.root)) {
+          const next = await readHistoryPage(sessionID, page.next, signal)
+          if (page.messages.length + next.messages.length <= sessionMessageWindow) {
+            return { messages: [...next.messages, ...page.messages], next: next.next }
+          }
+        }
+        return page
+      })().then((page) => {
+        sdk.flushEvents()
+        if (!valid() || view !== viewRevision || pageAtStart !== untrack(reading) ||
+            cachedTranscripts.get(sessionID) !== token || historyRead !== task || changes.removed ||
+            page.messages.some((row) => changes.messages.has(row.info.id))) return
+        if (direction === "older" && page.messages.length) historyPages.push(cursor)
+        if (direction === "newer") historyPages.pop()
+        olderCursor = page.next
+        if (page.messages.length) setReading({ sessionID, messages: page.messages })
+        return page.messages.length > 0
+      }).catch((error) => {
+        if (valid() && view === viewRevision && !changes.abort.signal.aborted) throw error
+        return undefined
+      }).finally(() => {
+        if (historyRead !== task) return
+        historyRead = undefined
+        historyChanges = undefined
+      })
+      historyRead = task
+      return task
     }
 
     function scheduleReconciliation(delay = 0) {
@@ -1915,8 +2099,11 @@ export const {
       fullSyncedSessions.clear()
       syncingSessions.clear()
       hydratingSessions.clear()
-      previousLegacyCursor.clear()
-      previousV2Cursor.clear()
+      tailCursors.clear()
+      tailNeedsRefresh.clear()
+      historyPages = []
+      olderCursor = undefined
+      cancelHistoryRead()
       setReconciliation("syncing")
       scheduleReconciliation()
       void bootstrap({ fatal: false }).catch(() => undefined)

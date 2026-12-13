@@ -150,7 +150,7 @@ describe("plan 22 phase 5 — verification and recovery", () => {
     expect(groups.isExpanded(id)).toBe(false)
   })
 
-  test("the previous page replaces the window and the parts follow it", async () => {
+  test("the previous page mounts independently of the live window", async () => {
     await using tmp = await tmpdir()
     await Bun.write(`${tmp.path}/kv.json`, "{}")
     const requests: URL[] = []
@@ -164,11 +164,10 @@ describe("plan 22 phase 5 — verification and recovery", () => {
 
       expect(await sync.session.previous(SESSION)).toBe(true)
 
-      const older = sync.data.message[SESSION] ?? []
-      expect(older.map((message) => message.id)).toEqual(["msg_old_0", "msg_old_1"])
-      // The parts of the window that left are released with it.
-      expect(Object.keys(sync.data.part)).toHaveLength(2)
-      expect(sync.data.part["msg_old_0"]).toHaveLength(1)
+      const older = sync.session.history(SESSION) ?? []
+      expect(older.map((row) => row.info.id)).toEqual(["msg_old_0", "msg_old_1"])
+      expect(Object.keys(sync.data.part)).toHaveLength(4)
+      expect(older[0].parts).toHaveLength(1)
     } finally {
       app.renderer.destroy()
     }
@@ -272,6 +271,7 @@ describe("plan 22 phase 5 — verification and recovery", () => {
     try {
       await wait(() => mounted)
       await app.renderOnce()
+      await group.app.renderOnce()
 
       const closed = group.normalized()
       expect(closed).toContain("1 still running")

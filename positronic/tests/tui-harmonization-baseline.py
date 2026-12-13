@@ -94,14 +94,14 @@ def rss_kib(pid):
     return int(re.search(r"^VmRSS:\s+(\d+)", Path(f"/proc/{pid}/status").read_text(), re.M)[1])
 
 
-def viewport_markers(output):
-    """Read seeded labels from OpenTUI's absolute cursor writes in the 120×32 viewport."""
-    screen = [[" "] * 120 for _ in range(32)]
+def viewport_markers(output, width=120, height=32, pattern=r"baseline-v[12]-\d{3}"):
+    """Read seeded labels from OpenTUI's absolute cursor writes in the terminal viewport."""
+    screen = [[" "] * width for _ in range(height)]
     row = column = offset = 0
     data = output.decode(errors="replace")
     for control in TERMINAL_CONTROL.finditer(data):
         for character in data[offset:control.start()]:
-            if 0 <= row < 32 and 0 <= column < 120 and character.isprintable():
+            if 0 <= row < height and 0 <= column < width and character.isprintable():
                 screen[row][column] = character
                 column += 2 if east_asian_width(character) in ("F", "W") else 1
         code = control[0]
@@ -111,14 +111,14 @@ def viewport_markers(output):
         elif code == "\x1b[H":
             row = column = 0
         elif code == "\x1b[2J":
-            screen = [[" "] * 120 for _ in range(32)]
+            screen = [[" "] * width for _ in range(height)]
         elif code == "\r":
             column = 0
         elif code == "\n":
             row += 1
         offset = control.end()
     return [{"row": row, "marker": marker} for row, line in enumerate(screen, 1)
-            for marker in re.findall(r"baseline-v[12]-\d{3}", "".join(line))]
+            for marker in re.findall(pattern, "".join(line))]
 
 
 class Attach:
@@ -332,7 +332,7 @@ def seed_history(database, session, sources):
             )
 
 
-def run(bun, root, phase1=False, phase2=False):
+def run(bun, root, phase1=False, phase2=False, phase3=False):
     project, other = root / "project", root / "other"
     database = root / "fixture.db"
     state = root / "state"
@@ -372,7 +372,9 @@ def run(bun, root, phase1=False, phase2=False):
         (config / "tui.json").write_text(json.dumps({
             "keybinds": {"prompt_stash": "ctrl+o", "prompt_stash_pop": "ctrl+e", "messages_last": "ctrl+q",
                          **({"session_quick_switch_1": "ctrl+o", "session_quick_switch_2": "ctrl+s",
-                             "session_interrupt": "escape,ctrl+t", "variant_cycle": "none", "prompt_stash": "none"} if phase1 else {})},
+                             "session_interrupt": "escape,ctrl+t", "variant_cycle": "none", "prompt_stash": "none"} if phase1 else {}),
+                         **({"command_list": "ctrl+p", "messages_page_down": "ctrl+f",
+                             "messages_page_up": "ctrl+b"} if phase3 else {})},
         }))
         port = chat.free_port()
         log = stack.enter_context((root / "authority.log").open("w"))
@@ -458,15 +460,15 @@ def run(bun, root, phase1=False, phase2=False):
                 reads[source] = pages
             record(f"history-{label}", {"session": session, "http": 200, "pages": reads})
 
-        def attach(proxy_port, session, name, shared=False, directory=project, tabs=()):
+        def attach(proxy_port, session, name, shared=False, directory=project, tabs=(), settings=None):
             client_env = env.copy()
             if not shared:
                 client_env["XDG_STATE_HOME"] = str(root / ("state-" + name))
-            if tabs:
+            if tabs or settings:
                 preferences = Path(client_env["XDG_STATE_HOME"]) / "opencode"
                 preferences.mkdir(parents=True, exist_ok=True)
                 (preferences / "session.json").write_text(json.dumps({"pinned": tabs}))
-                (preferences / "kv.json").write_text(json.dumps({"session_tabs_enabled": True}))
+                (preferences / "kv.json").write_text(json.dumps({"session_tabs_enabled": bool(tabs), **(settings or {})}))
             client = Attach(command, proxy_port, directory, client_env, session, root / (name + ".ansi"))
             stack.callback(client.close)
             assert client.visible("Alpha", seconds=45), f"{name}: fixture model did not render"
@@ -491,6 +493,11 @@ def run(bun, root, phase1=False, phase2=False):
             from tui_harmonization_phase2 import qualify
             qualify(stack, root, project, other, request, attach, record, proxies, peer_port, sessions["mixed"],
                     Proxy, listen, chat, wait_for, viewport_markers)
+            return
+
+        if phase3:
+            from tui_harmonization_phase3 import qualify
+            qualify(project, other, request, attach, record, proxy, proxy_port, sessions, wait_for, viewport_markers, rss_kib, chat, MODEL)
             return
 
         left = attach(proxy_port, session, "left", shared=True)
@@ -748,11 +755,12 @@ def main():
     phase = parser.add_mutually_exclusive_group()
     phase.add_argument("--phase1", action="store_true")
     phase.add_argument("--phase2", action="store_true")
+    phase.add_argument("--phase3", action="store_true")
     args = parser.parse_args()
     assert args.bun and subprocess.check_output([args.bun, "--version"], text=True).strip() == "1.4.2"
     root = Path(tempfile.mkdtemp(prefix="positronic-plan29-"))
     print(f"Fixture evidence: {root}", flush=True)
-    run(str(Path(args.bun).resolve()), root, phase1=args.phase1, phase2=args.phase2)
+    run(str(Path(args.bun).resolve()), root, phase1=args.phase1, phase2=args.phase2, phase3=args.phase3)
 
 
 if __name__ == "__main__":

@@ -17,7 +17,9 @@ export function DialogMessage(props: {
 }) {
   const sync = useSync()
   const sdk = useSDK()
-  const message = createMemo(() => sync.data.message[props.sessionID]?.find((x) => x.id === props.messageID))
+  const historical = createMemo(() => sync.session.history(props.sessionID)?.find((row) => row.info.id === props.messageID))
+  const message = createMemo(() => historical()?.info ?? sync.data.message[props.sessionID]?.find((x) => x.id === props.messageID))
+  const parts = () => historical()?.parts ?? sync.data.part[props.messageID] ?? []
   const route = useRoute()
   const clipboard = useClipboard()
   const toast = useToast()
@@ -25,7 +27,7 @@ export function DialogMessage(props: {
     const msg = message()
     if (!msg) return []
     return messageSessionReferences(
-      (sync.data.part[msg.id] ?? []).flatMap((part) => (part.type === "text" && !part.synthetic ? [part.text] : [])).join("\n"),
+      parts().flatMap((part) => (part.type === "text" && !part.synthetic ? [part.text] : [])).join("\n"),
     )
   })
 
@@ -47,8 +49,7 @@ export function DialogMessage(props: {
             })
 
             if (props.setPrompt) {
-              const parts = sync.data.part[msg.id]
-              const promptInfo = parts.reduce(
+              const promptInfo = parts().reduce(
                 (agg, part) => {
                   if (part.type === "text") {
                     if (!part.synthetic) agg.input += part.text
@@ -72,8 +73,7 @@ export function DialogMessage(props: {
             const msg = message()
             if (!msg) return
 
-            const parts = sync.data.part[msg.id]
-            const text = parts.reduce((agg, part) => {
+            const text = parts().reduce((agg, part) => {
               if (part.type === "text" && !part.synthetic) {
                 agg += part.text
               }
@@ -115,7 +115,7 @@ export function DialogMessage(props: {
             })
             const msg = message()
             const prompt = msg
-              ? sync.data.part[msg.id].reduce(
+              ? parts().reduce(
                   (agg, part) => {
                     if (part.type === "text") {
                       if (!part.synthetic) agg.input += part.text

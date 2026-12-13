@@ -212,6 +212,8 @@ export function Session() {
   const location = createMemo(() => {
     const current = session()
     return current ? { directory: current.directory, workspaceID: current.workspaceID } : undefined
+  }, undefined, {
+    equals: (a, b) => a?.directory === b?.directory && a?.workspaceID === b?.workspaceID,
   })
 
   createEffect(() => {
@@ -225,7 +227,11 @@ export function Session() {
       .filter((x) => x.parentID === parentID || x.id === parentID)
       .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   })
-  const messages = createMemo(() => sync.data.message[route.sessionID] ?? [])
+  const liveMessages = createMemo(() => sync.data.message[route.sessionID] ?? [])
+  const reading = createMemo(() => sync.session.history(route.sessionID))
+  const readingParts = createMemo(() => new Map(reading()?.map((row) => [row.info.id, row.parts])))
+  const messages = createMemo(() => reading()?.map((row) => row.info) ?? liveMessages())
+  const partsFor = (id: string) => readingParts().get(id) ?? sync.data.part[id] ?? []
   let changingRevert = false
   const executionTarget = () => ({
     sessionID: route.sessionID,
@@ -285,6 +291,8 @@ export function Session() {
 
   async function changeRevert(direction: "undo" | "redo") {
     if (changingRevert) return
+    if (reading() && !await returnToLatest()) return
+    if (changingRevert) return
     const target = executionTarget()
     const current = () => router.data.type === "session" && route.sessionID === target.sessionID &&
       location()?.directory === target.directory && location()?.workspaceID === target.workspace
@@ -336,7 +344,7 @@ export function Session() {
   }
   const foregroundTasks = createMemo(() =>
     sync.data.capabilities.experimentalBackgroundSubagents
-      ? messages().flatMap((message) =>
+      ? liveMessages().flatMap((message) =>
           (sync.data.part[message.id] ?? []).filter(
             (part): part is ToolPart =>
               part.type === "tool" &&
@@ -357,9 +365,13 @@ export function Session() {
   const disabled = createMemo(() => permissions().length > 0 || questions().length > 0)
 
   createEffect(on(() => route.sessionID, (sessionID) => onCleanup(sync.session.activate(sessionID, permissionIDs))))
+  createEffect(() => {
+    if (sync.session.unavailable(route.sessionID)) navigate({ type: "home" })
+  })
   createEffect(on(permissionIDs, (sessionIDs) => void sync.pending.refresh(sessionIDs).catch(() => {}), { defer: true }))
 
   const pending = createMemo(() => {
+    if (reading()) return
     const completed = messages().findLastIndex((message) => message.role === "assistant" && message.time.completed)
     const pending = messages().findLastIndex(
       (message, index) => index > completed && message.role === "assistant" && !message.time.completed,
@@ -368,7 +380,7 @@ export function Session() {
   })
 
   const lastAssistant = createMemo(() => {
-    return messages().findLast((x) => x.role === "assistant")
+    return liveMessages().findLast((x) => x.role === "assistant")
   })
 
   const dimensions = useTerminalDimensions()
@@ -410,9 +422,10 @@ export function Session() {
     onCleanup(() => { current = false })
     void (async () => {
       const previousWorkspace = untrack(() => project.workspace.current())
-      const result = await sdk.client.session.get({ sessionID }, { throwOnError: true })
+      const result = await sdk.client.session.get({ sessionID })
       if (!current) return
-      if (!result.data) {
+      if (result.response.status === 404) sync.session.missing(sessionID)
+      if (result.response.status === 404 || result.data?.time.archived !== undefined) {
         toast.show({
           message: `Session not found: ${sessionID}`,
           variant: "error",
@@ -422,6 +435,7 @@ export function Session() {
         return
       }
 
+      if (!result.data) throw new Error(`Unable to open session (HTTP ${result.response.status})`)
       if (result.data.workspaceID !== previousWorkspace) {
         project.workspace.set(result.data.workspaceID)
 
@@ -437,7 +451,7 @@ export function Session() {
       editor.reconnect(result.data.directory)
       await sync.session.sync(sessionID)
       void sync.session.load().catch(() => {})
-      if (current && scroll) scroll.scrollBy(100_000)
+      if (current && !reading()) toBottom()
     })().catch((error) => {
       if (!current) return
       if (sync.data.message[sessionID]) {
@@ -507,19 +521,17 @@ export function Session() {
   // Helper: Find next visible message boundary in direction
   const findNextVisibleMessage = (direction: "next" | "prev"): string | null => {
     const children = scroll.getChildren()
-    const messagesList = messages()
-    const scrollTop = scroll.y
+    const messageIDs = new Set(messages().map((message) => message.id))
+    const scrollTop = scroll.viewport.y
 
     // Get visible messages sorted by position, filtering for valid non-synthetic, non-ignored content
     const visibleMessages = children
       .filter((c) => {
         if (!c.id) return false
-        const message = messagesList.find((m) => m.id === c.id)
-        if (!message) return false
+        if (!messageIDs.has(c.id)) return false
 
         // Check if message has valid non-synthetic, non-ignored text parts
-        const parts = sync.data.part[message.id]
-        if (!parts || !Array.isArray(parts)) return false
+        const parts = partsFor(c.id)
 
         return parts.some((part) => part && part.type === "text" && !part.synthetic && !part.ignored)
       })
@@ -540,26 +552,126 @@ export function Session() {
     const targetID = findNextVisibleMessage(direction)
 
     if (!targetID) {
-      scroll.scrollBy(direction === "next" ? scroll.height : -scroll.height)
+      moveReading(direction === "next" ? scroll.height : -scroll.height)
       dialog.clear()
       return
     }
 
     const child = scroll.getChildren().find((c) => c.id === targetID)
-    if (child) scroll.scrollBy(child.y - scroll.y - 1)
+    if (child) scroll.scrollBy(child.y - scroll.viewport.y - 1)
     dialog.clear()
   }
 
+  type ReadingAnchor = { id: string; offset: number }
+  const returnAnchors: (ReadingAnchor | undefined)[] = []
+  let anchor: { node: BoxRenderable; release: () => void } | undefined
+  let pageChanging = false
+  let jumpingToBottom = false
+  let historyNavigation = 0
+
+  function releaseAnchor() {
+    anchor?.release()
+    anchor = undefined
+  }
+
+  function topMessage() {
+    return scroll?.getChildren().find((child): child is BoxRenderable =>
+      child instanceof BoxRenderable && messages().some((message) => message.id === child.id) &&
+      child.height > 0 && child.y + child.height > scroll.viewport.y,
+    )
+  }
+
+  function atBottom() {
+    return scroll.scrollTop >= scroll.scrollHeight - scroll.viewport.height
+  }
+
+  function anchorReading() {
+    if (!scroll || scroll.isDestroyed || jumpingToBottom || pageChanging) return
+    const node = atBottom() && !reading() ? undefined : topMessage()
+    if (anchor?.node === node) return
+    releaseAnchor()
+    if (node) anchor = { node, release: scroll.anchor(node) }
+  }
+
   function toBottom() {
-    setTimeout(() => {
-      if (!scroll || scroll.isDestroyed) return
-      scroll.scrollTo(scroll.scrollHeight)
-    }, 50)
+    if (!scroll || scroll.isDestroyed || reading()) return
+    const box = scroll
+    jumpingToBottom = true
+    releaseAnchor()
+    box.afterLayout(() => {
+      if (scroll !== box) return
+      if (!reading()) box.scrollTo(box.scrollHeight)
+      jumpingToBottom = false
+    })
+  }
+
+  createEffect(on(() => [route.sessionID, location()?.directory, location()?.workspaceID], () => {
+    historyNavigation++
+    pageChanging = false
+    jumpingToBottom = false
+    returnAnchors.length = 0
+    releaseAnchor()
+  }))
+  onCleanup(() => { historyNavigation++; releaseAnchor() })
+
+  async function returnToLatest() {
+    const revision = ++historyNavigation
+    pageChanging = false
+    try {
+      if (!await sync.session.latest(route.sessionID) || revision !== historyNavigation) return false
+      returnAnchors.length = 0
+      toBottom()
+      return true
+    } catch (error) {
+      if (revision === historyNavigation) toast.show({ message: errorMessage(error), variant: "error" })
+      return false
+    }
+  }
+
+  async function turnPage(direction: "older" | "newer", edge: "top" | "bottom") {
+    if (pageChanging || !scroll || scroll.isDestroyed) return
+    const revision = ++historyNavigation
+    const box = scroll
+    const sessionID = route.sessionID
+    const node = topMessage()
+    const saved = node && { id: node.id, offset: node.y - box.viewport.y }
+    pageChanging = true
+    let waitingForLayout = false
+    try {
+      const moved = await (direction === "older" ? sync.session.previous(sessionID) : sync.session.newer(sessionID))
+      if (revision !== historyNavigation || box.isDestroyed) return
+      if (!moved) {
+        if (moved === false && direction === "older" && edge === "top") box.scrollTo(0)
+        return
+      }
+      const restore = direction === "newer" ? returnAnchors.pop() : undefined
+      if (direction === "older") returnAnchors.push(saved)
+      waitingForLayout = true
+      box.afterLayout(() => {
+        if (revision !== historyNavigation) return
+        releaseAnchor()
+        const target = restore && box.getChildren().find((child) => child.id === restore.id)
+        if (target && restore) box.scrollBy(target.y - box.viewport.y - restore.offset)
+        else box.scrollTo(edge === "top" ? 0 : box.scrollHeight)
+        pageChanging = false
+        anchorReading()
+      })
+    } catch (error) {
+      if (revision === historyNavigation) toast.show({ message: errorMessage(error), variant: "error" })
+    } finally {
+      if (revision === historyNavigation && !waitingForLayout) pageChanging = false
+    }
+  }
+
+  function moveReading(amount: number) {
+    if (amount < 0 && scroll.scrollTop === 0) return void turnPage("older", "bottom")
+    if (amount > 0 && reading() && atBottom()) return void turnPage("newer", "top")
+    scroll.scrollBy(amount)
   }
 
   const onPromptSubmit = createSessionSubmitHandler({
     preference: () => tuiConfig.session?.submit_scroll,
-    toBottom,
+    toBottom: () => reading() ? void returnToLatest() : toBottom(),
   })
 
   const local = useLocal()
@@ -893,7 +1005,7 @@ export function Session() {
       category: "Session",
       hidden: true,
       run: () => {
-        scroll.scrollBy(-scroll.height / 2)
+        moveReading(-scroll.height / 2)
         dialog.clear()
       },
     },
@@ -903,7 +1015,7 @@ export function Session() {
       category: "Session",
       hidden: true,
       run: () => {
-        scroll.scrollBy(scroll.height / 2)
+        moveReading(scroll.height / 2)
         dialog.clear()
       },
     },
@@ -913,7 +1025,7 @@ export function Session() {
       category: "Session",
       hidden: true,
       run: () => {
-        scroll.scrollBy(-1)
+        moveReading(-1)
         dialog.clear()
       },
     },
@@ -923,7 +1035,7 @@ export function Session() {
       category: "Session",
       hidden: true,
       run: () => {
-        scroll.scrollBy(1)
+        moveReading(1)
         dialog.clear()
       },
     },
@@ -933,7 +1045,7 @@ export function Session() {
       category: "Session",
       hidden: true,
       run: () => {
-        scroll.scrollBy(-scroll.height / 4)
+        moveReading(-scroll.height / 4)
         dialog.clear()
       },
     },
@@ -943,7 +1055,7 @@ export function Session() {
       category: "Session",
       hidden: true,
       run: () => {
-        scroll.scrollBy(scroll.height / 4)
+        moveReading(scroll.height / 4)
         dialog.clear()
       },
     },
@@ -953,13 +1065,7 @@ export function Session() {
       category: "Session",
       hidden: true,
       run: async () => {
-        try {
-          const sessionID = route.sessionID
-          const previous = await sync.session.previous(sessionID)
-          if (previous !== undefined && route.sessionID === sessionID) scroll.scrollTo(0)
-        } catch (error) {
-          toast.show({ message: errorMessage(error), variant: "error" })
-        }
+        await turnPage("older", "top")
         dialog.clear()
       },
     },
@@ -968,9 +1074,9 @@ export function Session() {
       value: "session.last",
       category: "Session",
       hidden: true,
-      run: () => {
-        scroll.scrollTo(scroll.scrollHeight)
+      run: async () => {
         dialog.clear()
+        await returnToLatest()
       },
     },
     {
@@ -978,7 +1084,8 @@ export function Session() {
       value: "session.messages_last_user",
       category: "Session",
       hidden: true,
-      run: () => {
+      run: async () => {
+        if (reading() && !await returnToLatest()) return
         const messages = sync.data.message[route.sessionID]
         if (!messages || !messages.length) return
 
@@ -995,10 +1102,13 @@ export function Session() {
           )
 
           if (hasValidTextPart) {
-            const child = scroll.getChildren().find((child) => {
-              return child.id === message.id
+            const box = scroll
+            const sessionID = route.sessionID
+            box.afterLayout(() => {
+              if (route.sessionID !== sessionID || reading()) return
+              const child = box.getChildren().find((child) => child.id === message.id)
+              if (child) box.scrollBy(child.y - box.viewport.y - 1)
             })
-            if (child) scroll.scrollBy(child.y - scroll.y - 1)
             break
           }
         }
@@ -1069,10 +1179,9 @@ export function Session() {
         try {
           const sessionData = session()
           if (!sessionData) return
-          const sessionMessages = messages()
           const transcript = formatTranscript(
             sessionData,
-            sessionMessages.map((msg) => ({ info: msg, parts: sync.data.part[msg.id] ?? [] })),
+            await sync.session.transcript(sessionData.id),
             {
               thinking: showThinking(),
               toolDetails: showDetails(),
@@ -1099,7 +1208,6 @@ export function Session() {
         try {
           const sessionData = session()
           if (!sessionData) return
-          const sessionMessages = messages()
 
           const defaultFilename = `session-${sessionData.id.slice(0, 8)}.md`
 
@@ -1112,11 +1220,11 @@ export function Session() {
             false,
           )
 
-          if (options === null) return
+          if (options === null || route.sessionID !== sessionData.id) return
 
           const transcript = formatTranscript(
             sessionData,
-            sessionMessages.map((msg) => ({ info: msg, parts: sync.data.part[msg.id] ?? [] })),
+            await sync.session.transcript(sessionData.id),
             {
               thinking: options.thinking,
               toolDetails: options.toolDetails,
@@ -1336,12 +1444,13 @@ export function Session() {
                 verticalScrollbarOptions={{
                   paddingLeft: 1,
                   visible: showScrollbar(),
+                  onChange: anchorReading,
                   trackOptions: {
                     backgroundColor: theme.backgroundElement,
                     foregroundColor: theme.border,
                   },
                 }}
-                stickyScroll={true}
+                stickyScroll={!reading()}
                 stickyStart="bottom"
                 flexGrow={1}
                 scrollAcceleration={scrollAcceleration()}
@@ -1429,7 +1538,7 @@ export function Session() {
                             ))
                           }}
                           message={message as UserMessage}
-                          parts={sync.data.part[message.id] ?? []}
+                          parts={partsFor(message.id)}
                           pending={pending()}
                         />
                       </Match>
@@ -1441,7 +1550,7 @@ export function Session() {
                             dialog.replace(() => <DialogMessage messageID={message.id} sessionID={route.sessionID} />)
                           }}
                           message={message as AssistantMessage}
-                          parts={sync.data.part[message.id] ?? []}
+                          parts={partsFor(message.id)}
                         />
                       </Match>
                     </Switch>
@@ -1449,6 +1558,9 @@ export function Session() {
                 </For>
               </scrollbox>
               <box flexShrink={0}>
+                <Show when={reading()}>
+                  <text fg={theme.textMuted}>Older history · Page down for newer pages · Last message returns to live history</text>
+                </Show>
                 <Show when={sync.transportStatus()}>
                   {(status) => <text fg={theme.warning}>{status()}</text>}
                 </Show>
@@ -1648,7 +1760,9 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
   const local = useLocal()
   const { theme } = useTheme()
   const sync = useSync()
-  const messages = createMemo(() => sync.data.message[props.message.sessionID] ?? [])
+  const messages = createMemo(() =>
+    sync.session.history(props.message.sessionID)?.map((row) => row.info) ?? sync.data.message[props.message.sessionID] ?? [],
+  )
   const model = createMemo(() => Model.name(ctx.providers(), props.message.providerID, props.message.modelID))
 
   const final = createMemo(() => {

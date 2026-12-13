@@ -1,22 +1,12 @@
 /** @jsxImportSource @opentui/solid */
-/**
- * Plan 22, phase 1 — baseline of the reconciled session window.
- *
- * The sync context hydrates a bounded window of at most 30 messages out of two
- * independent sources (legacy `/session/:id/message` and V2
- * `/api/session/:id/message`), keeps one cursor per source, and replaces the
- * visible window with the older page when the session asks for the previous
- * page. This fixture pins that behaviour over a long mixed history and
- * records the request volume, the window bound and the retention of the
- * displayed projection, so the later phases can compare the grouped history
- * against the same script.
- */
+// The Plan 22 load measures the live projection and the bounded historical reader.
 import { describe, expect, test } from "bun:test"
 import type { useSync } from "../../src/context/sync"
 import { json, mount, wait } from "../cli/cmd/tui/sync-fixture"
 import { tmpdir } from "./fixture"
 
 const WINDOW = 30
+const TAIL = 29
 const SOURCE_PAGE = 15
 const HISTORY = 64
 const FIRST_CREATED = 1000
@@ -101,10 +91,7 @@ function v2Page(sessionID: string, from: number, to: number) {
   return Array.from({ length: (to - from) / 2 + 1 }, (_, index) => v2Message(sessionID, from + index * 2))
 }
 
-// The latest page of each source holds the newest half of that source, so the
-// merged window reaches the 30 message bound without gaps. The older page
-// holds the previous half of each source and replaces the window when the
-// session asks for the previous page.
+// Alternating timestamps make the oldest legacy row fall just below the V2 frontier.
 function handler(sessionIDs: string[], requests: URL[]) {
   return (url: URL) => {
     const sessionID = sessionIDs.find((candidate) => url.pathname.includes(`/session/${candidate}`))
@@ -154,7 +141,7 @@ function projection(sync: ReturnType<typeof useSync>, sessionID: string) {
 }
 
 describe("plan 22 phase 1 — reconciled window baseline", () => {
-  test("a long mixed history hydrates into a bounded 30 message window", async () => {
+  test("a long mixed history hydrates into a bounded chronological tail", async () => {
     await using tmp = await tmpdir()
     await Bun.write(`${tmp.path}/kv.json`, "{}")
     const requests: URL[] = []
@@ -172,17 +159,17 @@ describe("plan 22 phase 1 — reconciled window baseline", () => {
       expect(requests).toHaveLength(4)
 
       const window = sync.data.message[SESSION_A] ?? []
-      expect(window).toHaveLength(WINDOW)
+      expect(window).toHaveLength(TAIL)
       expect(window.map((message) => message.time.created)).toEqual(
-        Array.from({ length: WINDOW }, (_, index) => created(34 + index)),
+        Array.from({ length: TAIL }, (_, index) => created(35 + index)),
       )
-      expect(window.filter((message) => message.id.startsWith("msg_legacy_"))).toHaveLength(15)
+      expect(window.filter((message) => message.id.startsWith("msg_legacy_"))).toHaveLength(14)
       expect(window.filter((message) => message.id.startsWith("msg_v2_"))).toHaveLength(15)
-      expect(Object.keys(sync.data.part)).toHaveLength(WINDOW)
+      expect(Object.keys(sync.data.part)).toHaveLength(TAIL)
       expect(window.every((message) => (sync.data.part[message.id] ?? []).length > 0)).toBe(true)
 
       const displayed = projection(sync, SESSION_A)
-      expect(displayed).toHaveLength(WINDOW)
+      expect(displayed).toHaveLength(TAIL)
       expect(displayed.map((row) => row.info.id)).toEqual(window.map((message) => message.id))
       expect(displayed.flatMap((row) => row.parts.map((part) => part.type))).toContain("reasoning")
       expect(displayed.flatMap((row) => row.parts.map((part) => part.type))).toContain("tool")
@@ -193,7 +180,7 @@ describe("plan 22 phase 1 — reconciled window baseline", () => {
           requests: requests.length,
           window: window.length,
           parts: Object.keys(sync.data.part).length,
-          oldest: created(34),
+          oldest: created(35),
           newest: created(63),
           elapsedMs: elapsed,
         }),
@@ -203,52 +190,30 @@ describe("plan 22 phase 1 — reconciled window baseline", () => {
     }
   })
 
-  test("the previous page replaces the visible window", async () => {
+  test("reaches every older row without mounting multiple pages", async () => {
     await using tmp = await tmpdir()
-    await Bun.write(`${tmp.path}/kv.json`, "{}")
     const requests: URL[] = []
     const { app, sync } = await mount(handler([SESSION_A], requests), tmp.path)
-
     try {
       await sync.session.sync(SESSION_A)
+      const tail = sync.data.message[SESSION_A].map((message) => message.time.created)
+      const pages: number[][] = []
       const before = requests.length
-      const started = Date.now()
-      await expect(sync.session.previous(SESSION_A)).resolves.toBe(true)
-      const elapsed = Date.now() - started
-
-      const page = requests.slice(before)
-      expect(page).toHaveLength(2)
-      expect(page.find((url) => url.pathname === `/session/${SESSION_A}/message`)?.searchParams.get("before")).toBe(
-        "legacy-older",
-      )
-      expect(
-        page.find((url) => url.pathname === `/api/session/${SESSION_A}/message`)?.searchParams.get("cursor"),
-      ).toBe("v2-older")
-      expect(page.every((url) => url.searchParams.get("limit") === String(SOURCE_PAGE))).toBe(true)
-
-      const window = sync.data.message[SESSION_A] ?? []
-      expect(window).toHaveLength(WINDOW)
-      expect(window.map((message) => message.time.created)).toEqual(
-        Array.from({ length: WINDOW }, (_, index) => created(4 + index)),
-      )
-      expect(Object.keys(sync.data.part)).toHaveLength(WINDOW)
-      expect(Object.keys(sync.data.part).some((id) => id === `msg_legacy_${SESSION_A}_34`)).toBe(false)
-
-      console.log(
-        "plan22 baseline paginate",
-        JSON.stringify({
-          requests: page.length,
-          window: window.length,
-          parts: Object.keys(sync.data.part).length,
-          oldest: created(4),
-          newest: created(33),
-          elapsedMs: elapsed,
-        }),
-      )
-
-      await expect(sync.session.previous(SESSION_A)).resolves.toBe(true)
-      expect(sync.data.message[SESSION_A] ?? []).toHaveLength(4)
-      await expect(sync.session.previous(SESSION_A)).resolves.toBe(false)
+      while (await sync.session.previous(SESSION_A)) {
+        const rows = sync.session.history(SESSION_A)!
+        expect(rows.length).toBeLessThanOrEqual(WINDOW)
+        expect(rows.every((row) => row.parts.length > 0)).toBe(true)
+        pages.push(rows.map((row) => row.info.time.created))
+      }
+      expect([...pages.toReversed().flat(), ...tail]).toEqual(Array.from({ length: HISTORY }, (_, index) => created(index)))
+      expect(sync.data.message[SESSION_A]).toHaveLength(TAIL)
+      expect(Object.keys(sync.data.part)).toHaveLength(TAIL)
+      const transcript = await sync.session.transcript(SESSION_A)
+      expect(transcript.map((row) => row.info.time.created)).toEqual(Array.from({ length: HISTORY }, (_, index) => created(index)))
+      console.log("plan29 mixed navigation", JSON.stringify({
+        pages: pages.map((page) => page.length), tail: tail.length, requests: requests.slice(before)
+          .filter((url) => url.pathname.endsWith("/message")).length,
+      }))
     } finally {
       app.renderer.destroy()
     }
@@ -352,9 +317,9 @@ describe("plan 22 phase 1 — reconciled window baseline", () => {
       expect(afterFirst).toBe(4)
       expect(afterSecond - afterFirst).toBe(4)
       expect(afterReturn).toBe(afterSecond)
-      expect(sync.data.message[SESSION_A]).toHaveLength(WINDOW)
-      expect(sync.data.message[SESSION_B]).toHaveLength(WINDOW)
-      expect(Object.keys(sync.data.part)).toHaveLength(WINDOW * 2)
+      expect(sync.data.message[SESSION_A]).toHaveLength(TAIL)
+      expect(sync.data.message[SESSION_B]).toHaveLength(TAIL)
+      expect(Object.keys(sync.data.part)).toHaveLength(TAIL * 2)
 
       console.log(
         "plan22 baseline switch",
@@ -371,4 +336,67 @@ describe("plan 22 phase 1 — reconciled window baseline", () => {
       app.renderer.destroy()
     }
   })
+})
+
+test("bounds inactive transcripts independently of tabs and rehydrates under the same load", async () => {
+  await using tmp = await tmpdir()
+  await Bun.write(`${tmp.path}/kv.json`, "{}")
+  const ids = Array.from({ length: 8 }, (_, index) => `ses_retention_${index}`)
+  const requests: URL[] = []
+  const { app, emit, sync, kv } = await mount(handler(ids, requests), tmp.path)
+  const sessionID = ids[1]
+  const snapshot = () => ({
+    windows: Object.keys(sync.data.message).length,
+    messages: Object.values(sync.data.message).flat().length,
+    partOwners: Object.keys(sync.data.part).length,
+    parts: Object.values(sync.data.part).flat().length,
+    bytes: Buffer.byteLength(JSON.stringify({ message: sync.data.message, part: sync.data.part })),
+  })
+  try {
+    kv.set("session_tabs_enabled", false)
+    const deactivate = sync.session.activate(ids[0], () => [])
+    await sync.session.sync(ids[0])
+    await sync.session.sync(sessionID)
+    const before = JSON.stringify(projection(sync, sessionID))
+    emit({
+      directory: "/tmp/opencode",
+      payload: {
+        id: "evt_busy_protected",
+        type: "session.status",
+        properties: { sessionID: ids[2], status: { type: "busy" } },
+      },
+    })
+    emit({
+      directory: "/tmp/opencode",
+      payload: {
+        id: "evt_pending_protected",
+        type: "permission.asked",
+        properties: { id: "per_retention", sessionID: ids[3], permission: "read", patterns: [], always: [], metadata: {} },
+      },
+    })
+    await wait(() => !!sync.data.permission[ids[3]]?.length && sync.data.session_status[ids[2]]?.type === "busy")
+    for (const id of ids.slice(2)) await sync.session.sync(id)
+    console.log("plan29 retention", JSON.stringify(snapshot()))
+    expect(snapshot()).toMatchObject({ windows: 5, messages: TAIL * 5, partOwners: TAIL * 5 })
+    expect(sync.data.message[ids[0]]).toHaveLength(TAIL)
+    expect(sync.data.message[ids[2]]).toHaveLength(TAIL)
+    expect(sync.data.message[ids[3]]).toHaveLength(TAIL)
+    expect(sync.data.message[sessionID]).toBeUndefined()
+    expect(sync.data.part[`msg_v2_${sessionID}_63`]).toBeUndefined()
+    deactivate()
+    const after = sync.session.activate(sessionID, () => [])
+    const count = requests.length
+    await sync.session.sync(sessionID)
+    expect(requests.length - count).toBe(4)
+    expect(JSON.stringify(projection(sync, sessionID))).toBe(before)
+    for (const id of [...ids].reverse()) {
+      const stop = sync.session.activate(id, () => [])
+      await sync.session.sync(id)
+      expect(snapshot().windows).toBeLessThanOrEqual(5)
+      stop()
+    }
+    after()
+  } finally {
+    app.renderer.destroy()
+  }
 })

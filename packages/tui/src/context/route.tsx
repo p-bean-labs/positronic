@@ -46,13 +46,16 @@ export const { use: useRoute, provider: RouteProvider } = createSimpleContext({
     )
 
     const guards = createNavigationGuards()
+    let revision = 0
     return {
       guard: guards.add,
+      revision: () => revision,
       get data() {
         return store
       },
       navigate(route: Route) {
         if (!guards.allows(route)) return false
+        revision++
         setStore(reconcile(route))
         return true
       },

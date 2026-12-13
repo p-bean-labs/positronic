@@ -1057,10 +1057,10 @@ index 099fa9d83eb71edda0af9907a783233216affdab..e809eda7a2d68d5226485e99f4daae3d
          onSelect: () => {
            const newText = "/" + serverCommand.name + " "
 diff --git c/packages/tui/src/component/prompt/index.tsx i/packages/tui/src/component/prompt/index.tsx
-index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d01d21589c 100644
+index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f7a95cd1f 100644
 --- c/packages/tui/src/component/prompt/index.tsx
 +++ i/packages/tui/src/component/prompt/index.tsx
-@@ -24,16 +24,22 @@ import { useSDK } from "../../context/sdk"
+@@ -24,16 +24,21 @@ import { useSDK } from "../../context/sdk"
  import { useRoute } from "../../context/route"
  import { useProject } from "../../context/project"
  import { useSync } from "../../context/sync"
@@ -1081,11 +1081,10 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
 +import { usePlacement } from "../../context/placement"
  import { usePromptStash } from "../../prompt/stash"
 +import { usePromptDraft } from "../../prompt/draft"
-+import { useSessionTabs } from "../../context/session-tabs"
  import { DialogStash } from "../dialog-stash"
  import { type AutocompleteRef, Autocomplete } from "./autocomplete"
  import { useRenderer, useTerminalDimensions, type JSX } from "@opentui/solid"
-@@ -51,16 +57,31 @@ import { createFadeIn } from "../../util/signal"
+@@ -51,16 +56,31 @@ import { createFadeIn } from "../../util/signal"
  import { DialogSkill } from "../dialog-skill"
  import { DialogWorkspaceUnavailable } from "../dialog-workspace-unavailable"
  import { useArgs } from "../../context/args"
@@ -1118,7 +1117,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
    sessionID?: string
    visible?: boolean
    disabled?: boolean
-@@ -88,6 +109,7 @@ function pastedFilepath(value: string, platform: string) {
+@@ -88,6 +108,7 @@ function pastedFilepath(value: string, platform: string) {
  
  export type PromptRef = {
    focused: boolean
@@ -1126,7 +1125,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
    current: PromptInfo
    set(prompt: PromptInfo): void
    reset(): void
-@@ -138,13 +160,14 @@ function formatEditorContext(selection: EditorSelection) {
+@@ -138,13 +159,14 @@ function formatEditorContext(selection: EditorSelection) {
    return `<system-reminder>${ranges.join("\n")} This may or may not be relevant to the current task.</system-reminder>\n`
  }
  
@@ -1142,7 +1141,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
    const leader = useLeaderActive()
    const local = useLocal()
    const args = useArgs()
-@@ -153,16 +176,22 @@ export function Prompt(props: PromptProps) {
+@@ -153,16 +175,21 @@ export function Prompt(props: PromptProps) {
    const terminalEnvironment = useTuiTerminalEnvironment()
    const clipboard = useClipboard()
    const sdk = useSDK()
@@ -1161,11 +1160,10 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
 +  const promptAdmission = createPromptAdmission<ReturnType<typeof preparePromptPayload>, PromptInfo>()
    const stash = usePromptStash()
 +  const drafts = usePromptDraft()
-+  const tabs = useSessionTabs()
    const keymap = useOpencodeKeymap()
    const agentShortcut = useCommandShortcut("agent.cycle")
    const paletteShortcut = useCommandShortcut("command.palette.show")
-@@ -209,6 +238,12 @@ export function Prompt(props: PromptProps) {
+@@ -209,6 +236,12 @@ export function Prompt(props: PromptProps) {
    const [auto, setAuto] = createSignal<AutocompleteRef>()
    const workspace = usePromptWorkspace(props.sessionID)
    const move = usePromptMove({ projectID: project.project, sessionID: () => props.sessionID })
@@ -1178,7 +1176,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
    const [cursorVersion, setCursorVersion] = createSignal(0)
    const currentProviderLabel = createMemo(() => local.model.parsed().provider)
    const hasRightContent = createMemo(() => Boolean(props.right))
-@@ -232,6 +267,7 @@ export function Prompt(props: PromptProps) {
+@@ -232,6 +265,7 @@ export function Prompt(props: PromptProps) {
    const agentStyleId = syntax().getStyleId("extmark.agent")!
    const pasteStyleId = syntax().getStyleId("extmark.paste")!
    let promptPartTypeId = 0
@@ -1186,7 +1184,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
    const event = useEvent()
  
    event.on("tui.prompt.append", (evt, { workspace }) => {
-@@ -241,7 +277,6 @@ export function Prompt(props: PromptProps) {
+@@ -241,7 +275,6 @@ export function Prompt(props: PromptProps) {
      setTimeout(() => {
        // setTimeout is a workaround and needs to be addressed properly
        if (!input || input.isDestroyed) return
@@ -1194,7 +1192,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
        input.gotoBufferEnd()
        renderer.requestRender()
      }, 0)
-@@ -285,7 +320,6 @@ export function Prompt(props: PromptProps) {
+@@ -285,7 +318,6 @@ export function Prompt(props: PromptProps) {
      prompt: PromptInfo
      mode: "normal" | "shell"
      extmarkToPartIndex: Map<number, number>
@@ -1202,7 +1200,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
      placeholder: number
    }>({
      placeholder: randomIndex(list().length),
-@@ -295,13 +329,38 @@ export function Prompt(props: PromptProps) {
+@@ -295,13 +327,39 @@ export function Prompt(props: PromptProps) {
      },
      mode: "normal",
      extmarkToPartIndex: new Map(),
@@ -1210,9 +1208,10 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
 +  })
 +
 +  onMount(() => {
-+    if (!props.sessionID || !tabs.enabled()) return
-+    const draft = drafts.get(props.sessionID)
-+    if (!draft || !input || input.isDestroyed) return
++    if (!props.sessionID || sync.session.unavailable(props.sessionID)) return
++    const saved = drafts.get(props.sessionID)
++    if (!saved || !input || input.isDestroyed) return
++    const draft = structuredClone(unwrap(saved))
 +    setStore("prompt", draft.prompt)
 +    setStore("mode", draft.mode)
 +    input.setText(draft.prompt.input)
@@ -1222,8 +1221,8 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
 +
 +  onCleanup(() => {
 +    if (!props.sessionID) return
-+    if (!tabs.enabled()) {
-+      drafts.clear(props.sessionID)
++    if (sync.session.unavailable(props.sessionID)) {
++      drafts.invalidate(props.sessionID)
 +      return
 +    }
 +    drafts.save(props.sessionID, {
@@ -1243,7 +1242,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
          setStore("placeholder", randomIndex(list().length))
        },
        { defer: true },
-@@ -315,7 +374,7 @@ export function Prompt(props: PromptProps) {
+@@ -315,7 +373,7 @@ export function Prompt(props: PromptProps) {
      const msg = lastUserMessage()
  
      if (sessionID !== syncedSessionID) {
@@ -1252,7 +1251,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
  
        syncedSessionID = sessionID
  
-@@ -324,10 +383,6 @@ export function Prompt(props: PromptProps) {
+@@ -324,10 +382,6 @@ export function Prompt(props: PromptProps) {
        if (msg.agent && isPrimaryAgent) {
          // Keep command line --agent if specified.
          if (!args.agent) local.agent.set(msg.agent)
@@ -1263,7 +1262,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
        }
      }
    })
-@@ -389,37 +444,6 @@ export function Prompt(props: PromptProps) {
+@@ -389,37 +443,6 @@ export function Prompt(props: PromptProps) {
            }
          },
        },
@@ -1301,7 +1300,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
        {
          title: "Open editor",
          category: "Session",
-@@ -429,17 +453,12 @@ export function Prompt(props: PromptProps) {
+@@ -429,17 +452,12 @@ export function Prompt(props: PromptProps) {
            dialog.clear()
  
            // replace summarized text parts with the actual text
@@ -1322,7 +1321,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
              renderer,
              value,
              cwd:
-@@ -447,60 +466,14 @@ export function Prompt(props: PromptProps) {
+@@ -447,60 +465,14 @@ export function Prompt(props: PromptProps) {
                project.instance.directory() ||
                paths.cwd,
            })
@@ -1387,7 +1386,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
  
            setStore("prompt", {
              input: normalized,
-@@ -509,7 +482,7 @@ export function Prompt(props: PromptProps) {
+@@ -509,7 +481,7 @@ export function Prompt(props: PromptProps) {
              parts: updatedNonTextParts,
            })
            restoreExtmarksFromParts(updatedNonTextParts)
@@ -1396,7 +1395,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
          },
        },
        {
-@@ -573,13 +546,15 @@ export function Prompt(props: PromptProps) {
+@@ -573,13 +545,15 @@ export function Prompt(props: PromptProps) {
        "prompt.stash.pop",
        "prompt.stash.list",
        "prompt.skills",
@@ -1413,7 +1412,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
      get focused() {
        return input.focused
      },
-@@ -599,6 +574,8 @@ export function Prompt(props: PromptProps) {
+@@ -599,6 +573,8 @@ export function Prompt(props: PromptProps) {
        input.gotoBufferEnd()
      },
      reset() {
@@ -1422,7 +1421,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
        input.clear()
        input.extmarks.clear()
        setStore("prompt", {
-@@ -613,10 +590,11 @@ export function Prompt(props: PromptProps) {
+@@ -613,10 +589,11 @@ export function Prompt(props: PromptProps) {
    }
  
    onMount(() => {
@@ -1435,7 +1434,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
        input.setText(saved.prompt.input)
        setStore("prompt", saved.prompt)
        restoreExtmarksFromParts(saved.prompt.parts)
-@@ -626,7 +604,12 @@ export function Prompt(props: PromptProps) {
+@@ -626,7 +603,12 @@ export function Prompt(props: PromptProps) {
  
    onCleanup(() => {
      if (store.prompt.input) {
@@ -1449,7 +1448,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
      }
      setInputTarget(undefined)
      props.ref?.(undefined)
-@@ -657,6 +640,7 @@ export function Prompt(props: PromptProps) {
+@@ -657,6 +639,7 @@ export function Prompt(props: PromptProps) {
  
    function restoreExtmarksFromParts(parts: PromptInfo["parts"]) {
      input.extmarks.clear()
@@ -1457,7 +1456,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
      setStore("extmarkToPartIndex", new Map())
  
      parts.forEach((part, partIndex) => {
-@@ -701,36 +685,14 @@ export function Prompt(props: PromptProps) {
+@@ -701,36 +684,14 @@ export function Prompt(props: PromptProps) {
  
    function syncExtmarksWithPromptParts() {
      const allExtmarks = input.extmarks.getAllForTypeId(promptPartTypeId)
@@ -1501,7 +1500,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
    }
  
    const stashCommands = createMemo(() =>
-@@ -843,7 +805,7 @@ export function Prompt(props: PromptProps) {
+@@ -843,7 +804,7 @@ export function Prompt(props: PromptProps) {
    useBindings(() => {
      return {
        target: inputTarget,
@@ -1510,7 +1509,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
        bindings: [{ key: "escape", desc: "Exit shell mode", group: "Prompt", cmd: () => setStore("mode", "normal") }],
      }
    })
-@@ -877,13 +839,16 @@ export function Prompt(props: PromptProps) {
+@@ -877,13 +838,16 @@ export function Prompt(props: PromptProps) {
                return false
              }
  
@@ -1533,7 +1532,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
            },
          },
        ],
-@@ -913,13 +878,16 @@ export function Prompt(props: PromptProps) {
+@@ -913,13 +877,16 @@ export function Prompt(props: PromptProps) {
                return false
              }
  
@@ -1556,7 +1555,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
            },
          },
        ],
-@@ -958,6 +926,90 @@ export function Prompt(props: PromptProps) {
+@@ -958,6 +925,90 @@ export function Prompt(props: PromptProps) {
      if (workspace.creating() || move.creating()) return false
      if (auto()?.visible) return false
      if (!store.prompt.input) return false
@@ -1647,7 +1646,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
      const agent = local.agent.current()
      if (!agent) return false
      const trimmed = store.prompt.input.trim()
-@@ -965,8 +1017,38 @@ export function Prompt(props: PromptProps) {
+@@ -965,8 +1016,38 @@ export function Prompt(props: PromptProps) {
        void exit()
        return true
      }
@@ -1687,7 +1686,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
        void promptModelWarning()
        return false
      }
-@@ -987,162 +1069,257 @@ export function Prompt(props: PromptProps) {
+@@ -987,162 +1068,257 @@ export function Prompt(props: PromptProps) {
      }
  
      const variant = local.model.variant.current()
@@ -2055,7 +2054,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
 +      setStore("mode", "normal")
 +      input.clear()
 +    }
-+    if (capturedSession && route.data.type === "session" && route.data.sessionID !== capturedSession) {
++    if (capturedSession && (route.data.type !== "session" || route.data.sessionID !== capturedSession)) {
 +      const saved = drafts.get(capturedSession)
 +      if (saved?.cursor === capturedCursor &&
 +        JSON.stringify({ input: saved.prompt.input, parts: saved.prompt.parts, mode: saved.mode }) === capturedFingerprint)
@@ -2073,7 +2072,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
      return true
    }
  
-@@ -1164,17 +1341,7 @@ export function Prompt(props: PromptProps) {
+@@ -1164,17 +1340,7 @@ export function Prompt(props: PromptProps) {
      setStore(
        produce((draft) => {
          const partIndex = draft.prompt.parts.length
@@ -2092,7 +2091,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
          draft.extmarkToPartIndex.set(extmarkId, partIndex)
        }),
      )
-@@ -1216,7 +1383,6 @@ export function Prompt(props: PromptProps) {
+@@ -1216,7 +1382,6 @@ export function Prompt(props: PromptProps) {
  
      setTimeout(() => {
        if (!input || input.isDestroyed) return
@@ -2100,10 +2099,11 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..d471199dceb1d85d1dbe4501965080d0
        renderer.requestRender()
      }, 0)
    }
-@@ -1270,6 +1436,8 @@ export function Prompt(props: PromptProps) {
+@@ -1270,6 +1435,9 @@ export function Prompt(props: PromptProps) {
    }
  
    function clearPrompt() {
++    if (props.sessionID) drafts.clear(props.sessionID)
 +    historyNavigation.reset()
 +    removedParts.clear()
      if (store.prompt.input.trim().length >= DRAFT_RETENTION_MIN_CHARS || store.prompt.parts.length > 0) {
@@ -2987,7 +2987,7 @@ index d73a17e7ecda4c89ae291fe887d70c112f251be7..7d2ce16fe5630ee5b55366d9335eb571
          list() {
            return store.workspace.list
 diff --git c/packages/tui/src/context/route.tsx i/packages/tui/src/context/route.tsx
-index 7355fe54d7dc7be76600cba82f5a51ecbbfdbb03..e300e266bdd68b439daa68663ffb361df0476804 100644
+index 7355fe54d7dc7be76600cba82f5a51ecbbfdbb03..cae99dd5cc6ebfc89e225120535b582c06b35964 100644
 --- c/packages/tui/src/context/route.tsx
 +++ i/packages/tui/src/context/route.tsx
 @@ -22,6 +22,21 @@ export type PluginRoute = {
@@ -3012,18 +3012,21 @@ index 7355fe54d7dc7be76600cba82f5a51ecbbfdbb03..e300e266bdd68b439daa68663ffb361d
  export const { use: useRoute, provider: RouteProvider } = createSimpleContext({
    name: "Route",
    init: (props: { initialRoute?: Route }) => {
-@@ -30,12 +45,16 @@ export const { use: useRoute, provider: RouteProvider } = createSimpleContext({
+@@ -30,12 +45,19 @@ export const { use: useRoute, provider: RouteProvider } = createSimpleContext({
        props.initialRoute ?? initialRoute(startup.initialRoute) ?? { type: "home" },
      )
  
 +    const guards = createNavigationGuards()
++    let revision = 0
      return {
 +      guard: guards.add,
++      revision: () => revision,
        get data() {
          return store
        },
        navigate(route: Route) {
 +        if (!guards.allows(route)) return false
++        revision++
          setStore(reconcile(route))
 +        return true
        },
@@ -3279,7 +3282,7 @@ index 93180c6e21da227c1a5b8bd326a11999ed9df140..0ab71a422152b6245982b0c275680fe2
        event: emitter,
        fetch: props.fetch ?? fetch,
 diff --git c/packages/tui/src/context/sync.tsx i/packages/tui/src/context/sync.tsx
-index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88d42f8bc7 100644
+index 71e050d11e68cc87df3dda585a2f0503ef02b189..e8f887c695f9415c122446e61d960e662299accd 100644
 --- c/packages/tui/src/context/sync.tsx
 +++ i/packages/tui/src/context/sync.tsx
 @@ -4,6 +4,8 @@ import type {
@@ -3304,7 +3307,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
  import { useExit } from "./exit"
  import { useArgs } from "./args"
 -import { batch, onMount } from "solid-js"
-+import { batch, createSignal, onCleanup, onMount, untrack } from "solid-js"
++import { batch, createEffect, createSignal, onCleanup, onMount, untrack } from "solid-js"
 +import { sessionListFilter } from "../component/session-list-target"
  import path from "path"
  import { useKV } from "./kv"
@@ -3371,10 +3374,15 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
  function search<T>(items: T[], target: string, key: (item: T) => string) {
    let left = 0
    let right = items.length - 1
-@@ -55,8 +112,244 @@ function compareMessage(a: Message, b: Message) {
-   return a.time.created - b.time.created || a.id.localeCompare(b.id)
+@@ -52,10 +109,251 @@ function search<T>(items: T[], target: string, key: (item: T) => string) {
  }
  
+ function compareMessage(a: Message, b: Message) {
+-  return a.time.created - b.time.created || a.id.localeCompare(b.id)
++  return a.time.created - b.time.created || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+ }
+ 
+-const messageKey = (message: Message) => message.time.created + message.id
 +export function adaptV2Message(sessionID: string, input: unknown): { info: Message; parts: Part[] } | undefined {
 +  if (!input || typeof input !== "object") return undefined
 +  const value = input as Record<string, unknown>
@@ -3593,8 +3601,13 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
 +  return
 +}
 +
- const messageKey = (message: Message) => message.time.created + message.id
- 
++type HistorySource<Row> = { cursor?: string; skip: number; root?: { rows: Row[]; next?: string } }
++type HistoryCursor = { legacy?: HistorySource<HistoryMessage>; v2?: HistorySource<unknown> }
++type HistoryMessage = { info: Message; parts: Part[] }
++
++const firstHistoryPage: HistoryCursor = { legacy: { skip: 0 }, v2: { skip: 0 } }
++const transcriptCacheLimit = 5
++
 +const emptyTokens = () => ({ input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } })
 +
 +// The default renderer understands the legacy assistant error union. Map the
@@ -3612,11 +3625,10 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
 +    },
 +  }
 +}
-+
+ 
  export const {
    context: SyncContext,
-   use: useSync,
-@@ -87,6 +380,7 @@ export const {
+@@ -87,6 +385,7 @@ export const {
        }
        config: Config
        session: Session[]
@@ -3624,7 +3636,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
        session_status: {
          [sessionID: string]: SessionStatus
        }
-@@ -132,6 +426,7 @@ export const {
+@@ -132,6 +431,7 @@ export const {
        provider_default: {},
        session: [],
        session_status: {},
@@ -3632,14 +3644,14 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
        session_diff: {},
        todo: {},
        message: {},
-@@ -148,16 +443,161 @@ export const {
+@@ -148,16 +448,277 @@ export const {
      const sdk = useSDK()
  
      const fullSyncedSessions = new Set<string>()
 -    const syncingSessions = new Map<string, Promise<void>>()
 -    const hydratingSessions = new Map<string, { messages: Set<string>; parts: Set<string> }>()
 +    const deletedSessions = new Set<string>()
-+    const transcriptRevisions = new Map<string, number>()
++    const [deletedRevision, bumpDeletedRevision] = createSignal(0)
 +    const todoRevisions = new Map<string, number>()
 +    const questionRevisions = new Map<string, number>()
 +    const seenEvents = new Set<string>()
@@ -3651,9 +3663,6 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
 +    let reconnecting = false
 +    let reconcileAgain = false
 +    const [reconciliation, setReconciliation] = createSignal<"current" | "syncing" | "stale">("current")
-+    const updateTranscript = (sessionID: string) => {
-+      transcriptRevisions.set(sessionID, (transcriptRevisions.get(sessionID) ?? 0) + 1)
-+    }
 +    const readGuard = (sessionID: string) => {
 +      const generation = sdk.generation()
 +      const connection = connectionRevision
@@ -3662,21 +3671,133 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
 +      const directory = session?.directory
 +      const sessionWorkspace = session?.workspaceID
 +      const subdirectory = session?.path
++      const archived = session?.time.archived
 +      return () => {
 +        const current = result.session.get(sessionID)
 +        return !sdk.signal.aborted && !deletedSessions.has(sessionID) &&
 +          generation === sdk.generation() && connection === connectionRevision &&
 +          scope === project.workspace.revision() &&
 +          (!session || (current?.directory === directory && current?.workspaceID === sessionWorkspace &&
-+            current?.path === subdirectory))
++            current?.path === subdirectory && current?.time.archived === archived))
 +      }
 +    }
 +    const sessionMessageWindow = 30
 +    const sessionSourcePageSize = Math.ceil(sessionMessageWindow / 2)
 +    const syncingSessions = new Map<string, { task: Promise<void>; valid: () => boolean }>()
 +    const syncingDiffs = new Map<string, Promise<void>>()
-+    const previousV2Cursor = new Map<string, string>()
-+    const previousLegacyCursor = new Map<string, string>()
++    const tailCursors = new Map<string, HistoryCursor>()
++    const tailNeedsRefresh = new Set<string>()
++    const cachedTranscripts = new Map<string, object>()
++    const [cacheRevision, bumpCacheRevision] = createSignal(0)
++    const [reading, setReading] = createSignal<{ sessionID: string; messages: HistoryMessage[] }>()
++    let historyPages: HistoryCursor[] = []
++    let olderCursor: HistoryCursor | undefined
++    let historyRead: Promise<boolean | undefined> | undefined
++    let historyChanges: { sessionID: string; messages: Set<string>; removed: boolean; abort: AbortController } | undefined
++
++    function cancelHistoryRead() {
++      historyChanges?.abort.abort()
++      historyRead = undefined
++      historyChanges = undefined
++    }
++
++    function clearReading(sessionID?: string) {
++      if (sessionID !== undefined && untrack(reading)?.sessionID !== sessionID) return
++      setReading(undefined)
++      historyPages = []
++      olderCursor = undefined
++      cancelHistoryRead()
++    }
++
++    function protectedTranscript(sessionID: string) {
++      const status = store.session_status[sessionID]?.type
++      return active?.sessionID === sessionID || (status && status !== "idle") ||
++        !!store.permission[sessionID]?.length || !!store.question[sessionID]?.length
++    }
++
++    function retainTranscript(sessionID: string) {
++      const token = cachedTranscripts.get(sessionID) ?? {}
++      cachedTranscripts.delete(sessionID)
++      cachedTranscripts.set(sessionID, token)
++      bumpCacheRevision((revision) => revision + 1)
++      return token
++    }
++
++    function trimTranscripts() {
++      const eligible = [...cachedTranscripts.keys()].filter((id) => !protectedTranscript(id))
++      const excess = cachedTranscripts.size - transcriptCacheLimit
++      for (const id of eligible.slice(0, Math.max(0, excess))) releaseTranscript(id)
++    }
++
++    // Runtime status and pending requests can make a previously protected entry eligible.
++    createEffect(() => {
++      cacheRevision()
++      trimTranscripts()
++    })
++
++    async function readHistoryPage(sessionID: string, cursor: HistoryCursor, signal: AbortSignal) {
++      const [legacy, v2] = await Promise.all([
++        cursor.legacy && !cursor.legacy.root && sdk.client.session.messages(
++          { sessionID, limit: sessionSourcePageSize, before: cursor.legacy.cursor },
++          { signal, throwOnError: true },
++        ),
++        cursor.v2 && !cursor.v2.root && sdk.client.v2.session.messages(
++          { sessionID, limit: sessionSourcePageSize, cursor: cursor.v2.cursor },
++          { signal, throwOnError: true },
++        ),
++      ])
++      if (legacy && !Array.isArray(legacy.data)) throw new Error("Invalid legacy session messages response")
++      if (v2 && !Array.isArray(v2.data?.data)) throw new Error("Invalid V2 session messages response")
++      const legacyRows = (cursor.legacy?.root?.rows ?? (legacy ? legacy.data : undefined) ?? [])
++        .toSorted((a, b) => compareMessage(b.info, a.info))
++      const rawV2 = cursor.v2?.root?.rows ?? (v2 ? v2.data?.data : undefined) ?? []
++      const v2Rows = rawV2.flatMap((row) => {
++        const message = adaptV2Message(sessionID, row)
++        return message ? [{ row, info: message.info }] : []
++      }).sort((a, b) => compareMessage(b.info, a.info))
++      const legacyNext = cursor.legacy?.root?.next ??
++        (legacy ? legacy.response.headers.get("x-next-cursor") ?? undefined : undefined)
++      const v2Next = cursor.v2?.root?.next ?? (v2 ? v2.data.cursor?.next : undefined)
++      const legacyRemaining = legacyRows.slice(cursor.legacy?.skip)
++      const v2Remaining = v2Rows.slice(cursor.v2?.skip)
++
++      // A source with more rows bounds what can be displayed in chronological order.
++      // Keep the unused portion addressable by its original cursor and offset.
++      const frontier = [
++        legacyNext ? legacyRemaining.at(-1)?.info : undefined,
++        v2Next ? v2Remaining.at(-1)?.info : undefined,
++      ].flatMap((message) => message ? [message] : []).sort(compareMessage).at(-1)
++      const eligible = ({ info }: { info: Message }) => !frontier || compareMessage(info, frontier) >= 0
++      const legacyPage = legacyRemaining.filter(eligible)
++      const v2Page = v2Remaining.filter(eligible)
++      const advance = <Row,>(
++        source: HistorySource<Row> | undefined,
++        next: string | undefined,
++        consumed: number,
++        remaining: number,
++        rows: Row[],
++      ): HistorySource<Row> | undefined => {
++        if (!source) return
++        if (consumed < remaining) {
++          // Cursor-less requests move with incoming messages. Keep their unused rows
++          // until consumed so a concurrent append cannot shift the older boundary.
++          if (!source.cursor && !source.root) {
++            return { root: { rows: rows.slice(source.skip + consumed), next }, skip: 0 }
++          }
++          return { ...source, skip: source.skip + consumed }
++        }
++        if (next && next !== source.cursor) return { cursor: next, skip: 0 }
++      }
++      const next = {
++        legacy: advance(cursor.legacy, legacyNext, legacyPage.length, legacyRemaining.length, legacyRows),
++        v2: advance(cursor.v2, v2Next, v2Page.length, v2Remaining.length, v2Rows.map((item) => item.row)),
++      }
++      return {
++        messages: mergeSessionMessages(sessionID, legacyPage, v2Page.map((item) => item.row))
++          .sort((a, b) => compareMessage(a.info, b.info)),
++        next: next.legacy || next.v2 ? next : undefined,
++      }
++    }
 +    const hydratingSessions = new Map<string, { messages: Set<string>; parts: Set<string>; missedUpdate: boolean }>()
 +    const sessionRevisions = new Map<string, number>()
 +    const permissionRevisions = new Map<string, number>()
@@ -3707,17 +3828,18 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
 +      return permissionRevisions.get(sessionID)!
 +    }
      const touchMessage = (sessionID: string, messageID: string) => {
-+      updateTranscript(sessionID)
++      if (historyChanges?.sessionID === sessionID) historyChanges.messages.add(messageID)
        hydratingSessions.get(sessionID)?.messages.add(messageID)
      }
-     const touchPart = (sessionID: string, partID: string) => {
-+      updateTranscript(sessionID)
+-    const touchPart = (sessionID: string, partID: string) => {
++    const touchPart = (sessionID: string, partID: string, messageID: string) => {
++      if (historyChanges?.sessionID === sessionID) historyChanges.messages.add(messageID)
        hydratingSessions.get(sessionID)?.parts.add(partID)
      }
  
 -    function sessionListQuery(): { scope?: "project"; path?: string } {
 +    const missedUpdate = (sessionID: string) => {
-+      updateTranscript(sessionID)
++      if (!cachedTranscripts.has(sessionID)) return
 +      const hydration = hydratingSessions.get(sessionID)
 +      if (hydration) hydration.missedUpdate = true
 +    }
@@ -3726,27 +3848,29 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
 +    // stores below. V2 sessions never emit the legacy `message.*` events, so
 +    // the `session.next.*` cases further down upsert the same shapes live,
 +    // mirroring what `adaptV2Message` produces during hydration.
++    function acceptTranscriptEvent(sessionID: string) {
++      if (result.session.unavailable(sessionID)) return false
++      if (cachedTranscripts.has(sessionID)) return true
++      if (cachedTranscripts.size >= transcriptCacheLimit && !protectedTranscript(sessionID)) return false
++      retainTranscript(sessionID)
++      trimTranscripts()
++      return true
++    }
++
 +    const upsertMessage = (info: Message) => {
++      if (!acceptTranscriptEvent(info.sessionID)) return
 +      touchMessage(info.sessionID, info.id)
-+      const messages = store.message[info.sessionID]
-+      if (!messages) {
-+        setStore("message", info.sessionID, [info])
++      const messages = store.message[info.sessionID] ?? []
++      const index = messages.findIndex((item) => item.id === info.id)
++      if (index !== -1) {
++        setStore("message", info.sessionID, index, reconcile(info))
 +        return
 +      }
-+      const result = search(messages, messageKey(info), messageKey)
-+      if (result.found) {
-+        setStore("message", info.sessionID, result.index, reconcile(info))
-+        return
-+      }
-+      setStore(
-+        "message",
-+        info.sessionID,
-+        produce((draft) => {
-+          draft.splice(result.index, 0, info)
-+        }),
-+      )
++      if (tailCursors.has(info.sessionID) && messages[0] && compareMessage(info, messages[0]) < 0) return
++      setStore("message", info.sessionID, [...messages, info].sort(compareMessage))
 +      const updated = store.message[info.sessionID]
 +      if (updated.length > sessionMessageWindow) {
++        tailNeedsRefresh.add(info.sessionID)
 +        const oldest = updated[0]
 +        batch(() => {
 +          setStore(
@@ -3767,7 +3891,12 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
 +    }
 +
 +    const upsertPart = (part: Part) => {
-+      touchPart(part.sessionID, part.id)
++      if (historyChanges?.sessionID === part.sessionID) historyChanges.messages.add(part.messageID)
++      if (!store.message[part.sessionID]?.some((message) => message.id === part.messageID)) {
++        missedUpdate(part.sessionID)
++        return
++      }
++      touchPart(part.sessionID, part.id, part.messageID)
 +      const parts = store.part[part.messageID]
 +      if (!parts) {
 +        setStore("part", part.messageID, [part])
@@ -3797,7 +3926,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
        if (!kv.get("session_directory_filter_enabled", true)) return { scope: "project" }
        if (!project.data.instance.path.worktree || !project.data.instance.path.directory) return { scope: "project" }
        return {
-@@ -167,22 +607,314 @@ export const {
+@@ -167,22 +728,322 @@ export const {
        }
      }
  
@@ -4052,14 +4181,24 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
 +      fullSyncedSessions.delete(sessionID)
 +      syncingSessions.delete(sessionID)
 +      hydratingSessions.delete(sessionID)
-+      previousLegacyCursor.delete(sessionID)
-+      previousV2Cursor.delete(sessionID)
++      tailCursors.delete(sessionID)
++      tailNeedsRefresh.delete(sessionID)
++    }
++
++    function releaseTranscript(sessionID: string) {
++      if (cachedTranscripts.delete(sessionID)) bumpCacheRevision((revision) => revision + 1)
++      invalidateHistory(sessionID)
++      clearReading(sessionID)
++      setStore(produce((draft) => {
++        for (const message of draft.message[sessionID] ?? []) delete draft.part[message.id]
++        delete draft.message[sessionID]
++      }))
 +    }
 +
 +    function forgetSession(sessionID: string) {
 +      deletedSessions.add(sessionID)
-+      invalidateHistory(sessionID)
-+      transcriptRevisions.delete(sessionID)
++      bumpDeletedRevision((revision) => revision + 1)
++      releaseTranscript(sessionID)
 +      questionRevisions.delete(sessionID)
 +      todoRevisions.delete(sessionID)
 +      permissionRevisions.delete(sessionID)
@@ -4069,8 +4208,6 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
 +      }
 +      setStore(
 +        produce((draft) => {
-+          for (const message of draft.message[sessionID] ?? []) delete draft.part[message.id]
-+          delete draft.message[sessionID]
 +          delete draft.permission[sessionID]
 +          delete draft.question[sessionID]
 +          delete draft.todo[sessionID]
@@ -4117,7 +4254,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
            setStore(
              "permission",
              event.properties.sessionID,
-@@ -193,39 +925,38 @@ export const {
+@@ -193,39 +1054,38 @@ export const {
            break
          }
  
@@ -4183,7 +4320,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
            const requests = store.question[event.properties.sessionID]
            if (!requests) break
            const match = search(requests, event.properties.requestID, (r) => r.id)
-@@ -240,8 +971,12 @@ export const {
+@@ -240,8 +1100,12 @@ export const {
            break
          }
  
@@ -4197,7 +4334,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
            const requests = store.question[request.sessionID]
            if (!requests) {
              setStore("question", request.sessionID, [request])
-@@ -263,14 +998,18 @@ export const {
+@@ -263,14 +1127,18 @@ export const {
          }
  
          case "todo.updated":
@@ -4216,7 +4353,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
            const result = search(store.session, event.properties.info.id, (s) => s.id)
            if (result.found) {
              setStore(
-@@ -283,8 +1022,16 @@ export const {
+@@ -283,9 +1151,18 @@ export const {
            break
          }
          case "session.updated": {
@@ -4226,27 +4363,31 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
            if (result.found) {
 +            const current = store.session[result.index]
 +            if (current.directory !== event.properties.info.directory ||
-+                current.workspaceID !== event.properties.info.workspaceID) {
-+              invalidateHistory(current.id)
++                current.workspaceID !== event.properties.info.workspaceID || current.path !== event.properties.info.path) {
++              releaseTranscript(current.id)
 +              if (active?.sessionID === current.id) scheduleReconciliation()
 +            }
              setStore("session", result.index, reconcile(event.properties.info))
++            if (event.properties.info.time.archived !== undefined) releaseTranscript(current.id)
              break
            }
-@@ -298,6 +1045,9 @@ export const {
+           setStore(
+@@ -298,6 +1175,9 @@ export const {
          }
  
          case "session.next.moved": {
-+          invalidateHistory(event.properties.sessionID)
++          releaseTranscript(event.properties.sessionID)
 +          if (active?.sessionID === event.properties.sessionID) scheduleReconciliation()
 +          markSessionChanged(event.properties.sessionID)
            const result = search(store.session, event.properties.sessionID, (s) => s.id)
            if (!result.found) break
            setStore(
-@@ -313,56 +1063,322 @@ export const {
+@@ -313,56 +1193,330 @@ export const {
            break
          }
  
+-        case "session.status": {
+-          setStore("session_status", event.properties.sessionID, event.properties.status)
 +        case "session.next.title.updated": {
 +          markSessionChanged(event.properties.sessionID)
 +          const result = search(store.session, event.properties.sessionID, (s) => s.id)
@@ -4258,9 +4399,45 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
 +              session.title = event.properties.title
 +            }),
 +          )
-+          break
-+        }
-+
+           break
+         }
+ 
+-        case "message.updated": {
+-          touchMessage(event.properties.info.sessionID, event.properties.info.id)
+-          const messages = store.message[event.properties.info.sessionID]
+-          if (!messages) {
+-            setStore("message", event.properties.info.sessionID, [event.properties.info])
+-            break
+-          }
+-          const result = search(messages, messageKey(event.properties.info), messageKey)
+-          if (result.found) {
+-            setStore("message", event.properties.info.sessionID, result.index, reconcile(event.properties.info))
+-            break
+-          }
+-          setStore(
+-            "message",
+-            event.properties.info.sessionID,
+-            produce((draft) => {
+-              draft.splice(result.index, 0, event.properties.info)
+-            }),
+-          )
+-          const updated = store.message[event.properties.info.sessionID]
+-          if (updated.length > 100) {
+-            const oldest = updated[0]
+-            batch(() => {
+-              setStore(
+-                "message",
+-                event.properties.info.sessionID,
+-                produce((draft) => {
+-                  draft.shift()
+-                }),
+-              )
+-              setStore(
+-                "part",
+-                produce((draft) => {
+-                  delete draft[oldest.id]
+-                }),
+-              )
 +        case "session.next.prompted": {
 +          const props = event.properties
 +          upsertMessage({
@@ -4279,10 +4456,10 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
 +              messageID: props.messageID,
 +              type: "text",
 +              text: props.prompt.text,
-+            })
-+          }
-+          break
-+        }
+             })
+           }
+           break
+         }
 +
 +        case "session.next.preparation.failed": {
 +          const props = event.properties
@@ -4393,7 +4570,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
 +            missedUpdate(props.sessionID)
 +            break
 +          }
-+          touchPart(props.sessionID, props.textID)
++          touchPart(props.sessionID, props.textID, props.assistantMessageID)
 +          setStore(
 +            "part",
 +            props.assistantMessageID,
@@ -4439,7 +4616,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
 +            missedUpdate(props.sessionID)
 +            break
 +          }
-+          touchPart(props.sessionID, props.reasoningID)
++          touchPart(props.sessionID, props.reasoningID, props.assistantMessageID)
 +          setStore(
 +            "part",
 +            props.assistantMessageID,
@@ -4466,7 +4643,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
 +            })
 +            break
 +          }
-+          touchPart(props.sessionID, props.reasoningID)
++          touchPart(props.sessionID, props.reasoningID, props.assistantMessageID)
 +          setStore(
 +            "part",
 +            props.assistantMessageID,
@@ -4545,68 +4722,43 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
 +          break
 +        }
 +
-         case "session.status": {
--          setStore("session_status", event.properties.sessionID, event.properties.status)
++        case "session.status": {
 +          const { sessionID, status } = event.properties
 +          if (store.session_status[sessionID]?.type !== status.type) {
 +            setStore("execution_revision", sessionID, (revision) => (revision ?? 0) + 1)
 +          }
 +          setStore("session_status", sessionID, status)
-           break
-         }
- 
-         case "message.updated": {
--          touchMessage(event.properties.info.sessionID, event.properties.info.id)
--          const messages = store.message[event.properties.info.sessionID]
--          if (!messages) {
--            setStore("message", event.properties.info.sessionID, [event.properties.info])
--            break
--          }
--          const result = search(messages, messageKey(event.properties.info), messageKey)
--          if (result.found) {
--            setStore("message", event.properties.info.sessionID, result.index, reconcile(event.properties.info))
--            break
--          }
--          setStore(
--            "message",
--            event.properties.info.sessionID,
--            produce((draft) => {
--              draft.splice(result.index, 0, event.properties.info)
--            }),
--          )
--          const updated = store.message[event.properties.info.sessionID]
--          if (updated.length > 100) {
--            const oldest = updated[0]
--            batch(() => {
--              setStore(
--                "message",
--                event.properties.info.sessionID,
--                produce((draft) => {
--                  draft.shift()
--                }),
--              )
--              setStore(
--                "part",
--                produce((draft) => {
--                  delete draft[oldest.id]
--                }),
--              )
--            })
--          }
++          break
++        }
++
++        case "message.updated": {
 +          upsertMessage(event.properties.info)
-           break
-         }
++          break
++        }
          case "message.removed": {
            touchMessage(event.properties.sessionID, event.properties.messageID)
++          if (historyChanges?.sessionID === event.properties.sessionID) historyChanges.removed = true
++          const page = untrack(reading)
++          if (page?.sessionID === event.properties.sessionID && page.messages.some((item) => item.info.id === event.properties.messageID)) {
++            historyPages = []
++            olderCursor = undefined
++            setReading({ ...page, messages: page.messages.filter((item) => item.info.id !== event.properties.messageID) })
++          }
            const messages = store.message[event.properties.sessionID]
 -          const index = messages.findIndex((message) => message.id === event.properties.messageID)
 -          if (index !== -1) {
 +          const index = messages?.findIndex((message) => message.id === event.properties.messageID)
 +          if (index !== undefined && index !== -1) {
++            tailNeedsRefresh.add(event.properties.sessionID)
              setStore(
                "message",
                event.properties.sessionID,
-@@ -374,32 +1390,17 @@ export const {
+@@ -370,37 +1524,23 @@ export const {
+                 draft.splice(index, 1)
+               }),
+             )
++            setStore("part", event.properties.messageID, undefined!)
+           }
            break
          }
          case "message.part.updated": {
@@ -4637,24 +4789,29 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
 -          if (!parts) break
 -          const result = search(parts, event.properties.partID, (part) => part.id)
 -          if (!result.found) break
+-          touchPart(event.properties.sessionID, event.properties.partID)
 +          const result = search(parts ?? [], event.properties.partID, (part) => part.id)
 +          if (!result.found) {
 +            missedUpdate(event.properties.sessionID)
 +            break
 +          }
-           touchPart(event.properties.sessionID, event.properties.partID)
++          touchPart(event.properties.sessionID, event.properties.partID, event.properties.messageID)
            setStore(
              "part",
-@@ -417,7 +1418,7 @@ export const {
+             event.properties.messageID,
+@@ -415,9 +1555,9 @@ export const {
+         }
+ 
          case "message.part.removed": {
-           touchPart(event.properties.sessionID, event.properties.partID)
+-          touchPart(event.properties.sessionID, event.properties.partID)
++          touchPart(event.properties.sessionID, event.properties.partID, event.properties.messageID)
            const parts = store.part[event.properties.messageID]
 -          const result = search(parts, event.properties.partID, (part) => part.id)
 +          const result = search(parts ?? [], event.properties.partID, (part) => part.id)
            if (result.found) {
              setStore(
                "part",
-@@ -431,14 +1432,18 @@ export const {
+@@ -431,14 +1571,18 @@ export const {
          }
  
          case "lsp.updated": {
@@ -4676,7 +4833,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
            }
            break
          }
-@@ -450,105 +1455,62 @@ export const {
+@@ -450,105 +1594,62 @@ export const {
  
      async function bootstrap(input: { fatal?: boolean } = {}) {
        const fatal = input.fatal ?? true
@@ -4826,7 +4983,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
      }
  
      onMount(() => {
-@@ -557,7 +1519,108 @@ export const {
+@@ -557,7 +1658,108 @@ export const {
  
      const result = {
        data: store,
@@ -4935,7 +5092,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
        get status() {
          return store.status
        },
-@@ -577,9 +1640,19 @@ export const {
+@@ -577,9 +1779,19 @@ export const {
          query() {
            return sessionListQuery()
          },
@@ -4957,10 +5114,22 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
          },
          status(sessionID: string) {
            const session = result.session.get(sessionID)
-@@ -591,27 +1664,77 @@ export const {
+@@ -591,27 +1803,94 @@ export const {
            if (last.role === "user") return "working"
            return last.time.completed ? "idle" : "working"
          },
++        deleted(sessionID: string) {
++          deletedRevision()
++          return deletedSessions.has(sessionID)
++        },
++        unavailable(sessionID: string) {
++          return result.session.deleted(sessionID) || result.session.get(sessionID)?.time.archived !== undefined
++        },
++        missing(sessionID: string) {
++          markSessionChanged(sessionID)
++          forgetSession(sessionID)
++          setStore("session", (sessions) => sessions.filter((item) => item.id !== sessionID))
++        },
 +        recover(sessionID: string) {
 +          if (active?.sessionID !== sessionID) return
 +          setReconciliation("stale")
@@ -4970,19 +5139,27 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
 +          const view = { sessionID, pending }
 +          viewRevision++
 +          active = view
++          clearReading()
++          if (cachedTranscripts.has(sessionID)) retainTranscript(sessionID)
++          trimTranscripts()
 +          if (untrack(reconciliation) !== "current") scheduleReconciliation()
 +          return () => {
 +            if (active !== view) return
 +            viewRevision++
 +            active = undefined
++            clearReading()
++            trimTranscripts()
 +          }
 +        },
          async sync(sessionID: string) {
 -          if (fullSyncedSessions.has(sessionID)) return
 +          if (deletedSessions.has(sessionID) || fullSyncedSessions.has(sessionID)) return
++          const token = retainTranscript(sessionID)
++          trimTranscripts()
 +          const guard = readGuard(sessionID)
 +          const view = active?.sessionID === sessionID ? viewRevision : undefined
-+          const valid = () => guard() && (view === undefined || view === viewRevision)
++          const valid = () => cachedTranscripts.get(sessionID) === token && guard() &&
++            (view === undefined || view === viewRevision)
 +          const todoRevision = todoRevisions.get(sessionID)
            const syncing = syncingSessions.get(sessionID)
 -          if (syncing) return syncing
@@ -4998,30 +5175,27 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
 -              sdk.client.session.todo({ sessionID }),
 -              sdk.client.session.diff({ sessionID }),
 +            const signal = sdk.readSignal()
-+            const [session, messages, v2Messages, todo] = await Promise.allSettled([
++            const [session, history, todo] = await Promise.allSettled([
 +              sdk.client.session.get({ sessionID }, { signal }),
-+              sdk.client.session.messages({ sessionID, limit: sessionSourcePageSize }, { signal, throwOnError: true }),
-+              sdk.client.v2.session.messages(
-+                { sessionID, limit: sessionSourcePageSize },
-+                { signal, throwOnError: true },
-+              ),
++              readHistoryPage(sessionID, firstHistoryPage, signal),
 +              sdk.client.session.todo({ sessionID }, { signal }),
              ])
 +            sdk.flushEvents()
 +            if (!valid()) return
 +            if (session.status === "fulfilled" && session.value.response.status === 404) {
-+              markSessionChanged(sessionID)
-+              forgetSession(sessionID)
-+              setStore("session", (sessions) => sessions.filter((item) => item.id !== sessionID))
++              result.session.missing(sessionID)
 +              return
 +            }
 +            if (session.status === "rejected") throw session.reason
-+            if (messages.status === "rejected") throw messages.reason
-+            if (v2Messages.status === "rejected") throw v2Messages.reason
-+            if (!Array.isArray(messages.value.data)) throw new Error("Invalid session messages response")
-+            if (!Array.isArray(v2Messages.value.data?.data)) throw new Error("Invalid V2 session messages response")
++            if (history.status === "rejected") throw history.reason
 +            if (!session.value.data) throw new Error("Invalid session response")
-+            const combinedMessages = mergeSessionMessages(sessionID, messages.value.data, v2Messages.value.data.data)
++            if (session.value.data.time.archived !== undefined) {
++              setStore("session", (sessions) => [...sessions.filter((item) => item.id !== sessionID), session.value.data!]
++                .sort((a, b) => a.id.localeCompare(b.id)))
++              releaseTranscript(sessionID)
++              return
++            }
++            const combinedMessages = history.value.messages
              setStore(
                produce((draft) => {
                  const match = search(draft.session, sessionID, (s) => s.id)
@@ -5047,7 +5221,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
                    if (!tracker.messages.has(message.info.id)) return [message.info]
                    const current = currentMessages.find((item) => item.id === message.info.id)
                    return current ? [current] : []
-@@ -622,10 +1745,10 @@ export const {
+@@ -622,10 +1901,10 @@ export const {
                    ),
                  )
                  infos.sort(compareMessage)
@@ -5061,7 +5235,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
                    if (!visibleIDs.has(message.info.id)) {
                      delete draft.part[message.info.id]
                      continue
-@@ -652,22 +1775,158 @@ export const {
+@@ -652,22 +1931,189 @@ export const {
                    )
                    draft.part[message.info.id] = parts
                  }
@@ -5073,11 +5247,9 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
 -                draft.session_diff[sessionID] = diff.data ?? []
                }),
              )
-+            const legacyCursor = messages.value.response.headers.get("x-next-cursor")
-+            if (legacyCursor) previousLegacyCursor.set(sessionID, legacyCursor)
-+            else previousLegacyCursor.delete(sessionID)
-+            if (v2Messages.value.data.cursor?.next) previousV2Cursor.set(sessionID, v2Messages.value.data.cursor.next)
-+            else previousV2Cursor.delete(sessionID)
++            tailNeedsRefresh.delete(sessionID)
++            if (history.value.next) tailCursors.set(sessionID, history.value.next)
++            else tailCursors.delete(sessionID)
 +            // An incremental event can arrive before its message or tool exists locally.
 +            if (tracker.missedUpdate && active?.sessionID === sessionID) {
 +              scheduleReconciliation(250)
@@ -5097,60 +5269,47 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
 +        diff(sessionID: string) {
 +          return loadSessionDiff(sessionID)
 +        },
++        history(sessionID: string) {
++          const page = reading()
++          return page?.sessionID === sessionID ? page.messages : undefined
++        },
 +        async previous(sessionID: string) {
-+          if (sdk.connection() === "reconnecting") return
-+          if (!fullSyncedSessions.has(sessionID)) return false
-+          const valid = readGuard(sessionID)
++          if (!untrack(reading) && tailNeedsRefresh.has(sessionID) && !await result.session.latest(sessionID)) return
++          const cursor = untrack(reading)?.sessionID === sessionID ? olderCursor : tailCursors.get(sessionID)
++          return cursor ? navigateHistory(sessionID, cursor, "older") : Promise.resolve(false)
++        },
++        newer(sessionID: string) {
++          if (untrack(reading)?.sessionID !== sessionID) return Promise.resolve(false)
++          const cursor = historyPages.at(-2)
++          return cursor ? navigateHistory(sessionID, cursor, "newer") : result.session.latest(sessionID)
++        },
++        async latest(sessionID: string) {
 +          const view = viewRevision
-+          const revision = transcriptRevisions.get(sessionID)
-+          const legacyCursor = previousLegacyCursor.get(sessionID)
-+          const v2Cursor = previousV2Cursor.get(sessionID)
-+          if (!legacyCursor && !v2Cursor) return false
-+          const signal = sdk.readSignal()
-+          const [legacy, v2] = await Promise.allSettled([
-+            legacyCursor
-+              ? sdk.client.session.messages(
-+                  { sessionID, limit: sessionSourcePageSize, before: legacyCursor },
-+                  { signal, throwOnError: true },
-+                )
-+              : undefined,
-+            v2Cursor
-+              ? sdk.client.v2.session.messages(
-+                  { sessionID, limit: sessionSourcePageSize, cursor: v2Cursor },
-+                  { signal, throwOnError: true },
-+                )
-+              : undefined,
-+          ])
-+          sdk.flushEvents()
-+          if (!valid() || view !== viewRevision || revision !== transcriptRevisions.get(sessionID) ||
-+              legacyCursor !== previousLegacyCursor.get(sessionID) || v2Cursor !== previousV2Cursor.get(sessionID)) return
-+          if (legacy.status === "rejected") throw legacy.reason
-+          if (v2.status === "rejected") throw v2.reason
-+          const legacyResponse = legacy.value
-+          const v2Response = v2.value
-+          if (legacyResponse && !Array.isArray(legacyResponse.data))
-+            throw new Error("Invalid legacy session messages response")
-+          if (v2Response && !Array.isArray(v2Response.data?.data))
-+            throw new Error("Invalid V2 session messages response")
-+          const messages = mergeSessionMessages(sessionID, legacyResponse?.data ?? [], v2Response?.data?.data ?? [])
-+            .sort((a, b) => compareMessage(a.info, b.info))
-+          setStore(
-+            produce((draft) => {
-+              const visible = messages.map((message) => message.info)
-+              const visibleIDs = new Set(visible.map((message) => message.id))
-+              for (const message of draft.message[sessionID] ?? [])
-+                if (!visibleIDs.has(message.id)) delete draft.part[message.id]
-+              for (const message of messages) draft.part[message.info.id] = message.parts
-+              draft.message[sessionID] = visible
-+            }),
-+          )
-+          updateTranscript(sessionID)
-+          const nextLegacyCursor = legacyResponse?.response.headers.get("x-next-cursor")
-+          if (nextLegacyCursor) previousLegacyCursor.set(sessionID, nextLegacyCursor)
-+          else previousLegacyCursor.delete(sessionID)
-+          if (v2Response?.data.cursor?.next) previousV2Cursor.set(sessionID, v2Response.data.cursor.next)
-+          else previousV2Cursor.delete(sessionID)
++          const valid = readGuard(sessionID)
++          if (sdk.connection() === "reconnecting" || result.session.unavailable(sessionID)) return
++          cancelHistoryRead()
++          if (untrack(reading)?.sessionID === sessionID || tailNeedsRefresh.has(sessionID)) fullSyncedSessions.delete(sessionID)
++          await result.session.sync(sessionID)
++          if (view !== viewRevision || !valid() || !store.message[sessionID]) return
++          clearReading(sessionID)
 +          return true
++        },
++        async transcript(sessionID: string) {
++          const messages = new Map<string, HistoryMessage>()
++          const view = viewRevision
++          const valid = readGuard(sessionID)
++          const signal = sdk.readSignal()
++          let cursor: HistoryCursor | undefined = firstHistoryPage
++          while (cursor) {
++            const page = await readHistoryPage(sessionID, cursor, signal)
++            sdk.flushEvents()
++            if (!valid() || view !== viewRevision) throw new Error("The session changed while reading its transcript")
++            for (const message of page.messages) {
++              if (!messages.has(message.info.id)) messages.set(message.info.id, message)
++            }
++            cursor = page.next
++          }
++          return [...messages.values()].sort((a, b) => compareMessage(a.info, b.info))
 +        },
 +      },
 +      pending: { refresh: refreshPending },
@@ -5164,6 +5323,49 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
        },
        bootstrap,
      }
++
++    function navigateHistory(sessionID: string, cursor: HistoryCursor, direction: "older" | "newer") {
++      if (historyRead) return historyRead
++      if (sdk.connection() === "reconnecting" || !fullSyncedSessions.has(sessionID)) return Promise.resolve(undefined)
++      const valid = readGuard(sessionID)
++      const view = viewRevision
++      const pageAtStart = untrack(reading)
++      const token = cachedTranscripts.get(sessionID)
++      const changes = { sessionID, messages: new Set<string>(), removed: false, abort: new AbortController() }
++      historyChanges = changes
++      const signal = AbortSignal.any([sdk.readSignal(), changes.abort.signal])
++      const task = (async () => {
++        const page = await readHistoryPage(sessionID, cursor, signal)
++        // A partial initial source page can leave just one row at the boundary.
++        // Join it to the next slice when both fit within the existing mount limit.
++        if (page.next && page.messages.length < sessionSourcePageSize && (cursor.legacy?.root || cursor.v2?.root)) {
++          const next = await readHistoryPage(sessionID, page.next, signal)
++          if (page.messages.length + next.messages.length <= sessionMessageWindow) {
++            return { messages: [...next.messages, ...page.messages], next: next.next }
++          }
++        }
++        return page
++      })().then((page) => {
++        sdk.flushEvents()
++        if (!valid() || view !== viewRevision || pageAtStart !== untrack(reading) ||
++            cachedTranscripts.get(sessionID) !== token || historyRead !== task || changes.removed ||
++            page.messages.some((row) => changes.messages.has(row.info.id))) return
++        if (direction === "older" && page.messages.length) historyPages.push(cursor)
++        if (direction === "newer") historyPages.pop()
++        olderCursor = page.next
++        if (page.messages.length) setReading({ sessionID, messages: page.messages })
++        return page.messages.length > 0
++      }).catch((error) => {
++        if (valid() && view === viewRevision && !changes.abort.signal.aborted) throw error
++        return undefined
++      }).finally(() => {
++        if (historyRead !== task) return
++        historyRead = undefined
++        historyChanges = undefined
++      })
++      historyRead = task
++      return task
++    }
 +
 +    function scheduleReconciliation(delay = 0) {
 +      clearTimeout(reconnectTimer)
@@ -5210,8 +5412,11 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..a32ba34ae3b5e6432fc2ed8ef0901a88
 +      fullSyncedSessions.clear()
 +      syncingSessions.clear()
 +      hydratingSessions.clear()
-+      previousLegacyCursor.clear()
-+      previousV2Cursor.clear()
++      tailCursors.clear()
++      tailNeedsRefresh.clear()
++      historyPages = []
++      olderCursor = undefined
++      cancelHistoryRead()
 +      setReconciliation("syncing")
 +      scheduleReconciliation()
 +      void bootstrap({ fatal: false }).catch(() => undefined)
@@ -6324,7 +6529,7 @@ index 352010840ba0a5c6a4053c83ca67bd480e9819b8..c03e4398fe6600da5a673fa5b4323ff5
        {props.children}
      </HomeSessionDestinationContext.Provider>
 diff --git c/packages/tui/src/routes/session/dialog-message.tsx i/packages/tui/src/routes/session/dialog-message.tsx
-index b7d01842060b31f4a6127b82d65ee22c3e45a6f4..8728ac602db6249ffefb4fa889b7cd70871bfa90 100644
+index b7d01842060b31f4a6127b82d65ee22c3e45a6f4..b993001f913c885f3b1e377a7f41c5c7a7d9b2a9 100644
 --- c/packages/tui/src/routes/session/dialog-message.tsx
 +++ i/packages/tui/src/routes/session/dialog-message.tsx
 @@ -6,6 +6,9 @@ import { useRoute } from "../../context/route"
@@ -6337,8 +6542,14 @@ index b7d01842060b31f4a6127b82d65ee22c3e45a6f4..8728ac602db6249ffefb4fa889b7cd70
  
  export function DialogMessage(props: {
    messageID: string
-@@ -17,6 +20,14 @@ export function DialogMessage(props: {
-   const message = createMemo(() => sync.data.message[props.sessionID]?.find((x) => x.id === props.messageID))
+@@ -14,9 +17,19 @@ export function DialogMessage(props: {
+ }) {
+   const sync = useSync()
+   const sdk = useSDK()
+-  const message = createMemo(() => sync.data.message[props.sessionID]?.find((x) => x.id === props.messageID))
++  const historical = createMemo(() => sync.session.history(props.sessionID)?.find((row) => row.info.id === props.messageID))
++  const message = createMemo(() => historical()?.info ?? sync.data.message[props.sessionID]?.find((x) => x.id === props.messageID))
++  const parts = () => historical()?.parts ?? sync.data.part[props.messageID] ?? []
    const route = useRoute()
    const clipboard = useClipboard()
 +  const toast = useToast()
@@ -6346,12 +6557,32 @@ index b7d01842060b31f4a6127b82d65ee22c3e45a6f4..8728ac602db6249ffefb4fa889b7cd70
 +    const msg = message()
 +    if (!msg) return []
 +    return messageSessionReferences(
-+      (sync.data.part[msg.id] ?? []).flatMap((part) => (part.type === "text" && !part.synthetic ? [part.text] : [])).join("\n"),
++      parts().flatMap((part) => (part.type === "text" && !part.synthetic ? [part.text] : [])).join("\n"),
 +    )
 +  })
  
    return (
      <DialogSelect
+@@ -36,8 +49,7 @@ export function DialogMessage(props: {
+             })
+ 
+             if (props.setPrompt) {
+-              const parts = sync.data.part[msg.id]
+-              const promptInfo = parts.reduce(
++              const promptInfo = parts().reduce(
+                 (agg, part) => {
+                   if (part.type === "text") {
+                     if (!part.synthetic) agg.input += part.text
+@@ -61,8 +73,7 @@ export function DialogMessage(props: {
+             const msg = message()
+             if (!msg) return
+ 
+-            const parts = sync.data.part[msg.id]
+-            const text = parts.reduce((agg, part) => {
++            const text = parts().reduce((agg, part) => {
+               if (part.type === "text" && !part.synthetic) {
+                 agg += part.text
+               }
 @@ -73,6 +84,26 @@ export function DialogMessage(props: {
              dialog.clear()
            },
@@ -6379,8 +6610,17 @@ index b7d01842060b31f4a6127b82d65ee22c3e45a6f4..8728ac602db6249ffefb4fa889b7cd70
          {
            title: "Fork",
            value: "session.fork",
+@@ -84,7 +115,7 @@ export function DialogMessage(props: {
+             })
+             const msg = message()
+             const prompt = msg
+-              ? sync.data.part[msg.id].reduce(
++              ? parts().reduce(
+                   (agg, part) => {
+                     if (part.type === "text") {
+                       if (!part.synthetic) agg.input += part.text
 diff --git c/packages/tui/src/routes/session/index.tsx i/packages/tui/src/routes/session/index.tsx
-index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c3185de4a 100644
+index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..1f1e05fe08bfbd0fb3b6675b60328b543609af13 100644
 --- c/packages/tui/src/routes/session/index.tsx
 +++ i/packages/tui/src/routes/session/index.tsx
 @@ -73,6 +73,7 @@ import { setPreLayoutSiblingMargin } from "../../util/layout"
@@ -6443,10 +6683,25 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
    const sync = useSync()
    const event = useEvent()
    const project = useProject()
-@@ -210,6 +226,108 @@ export function Session() {
+@@ -196,6 +212,8 @@ export function Session() {
+   const location = createMemo(() => {
+     const current = session()
+     return current ? { directory: current.directory, workspaceID: current.workspaceID } : undefined
++  }, undefined, {
++    equals: (a, b) => a?.directory === b?.directory && a?.workspaceID === b?.workspaceID,
+   })
+ 
+   createEffect(() => {
+@@ -209,7 +227,115 @@ export function Session() {
+       .filter((x) => x.parentID === parentID || x.id === parentID)
        .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
    })
-   const messages = createMemo(() => sync.data.message[route.sessionID] ?? [])
+-  const messages = createMemo(() => sync.data.message[route.sessionID] ?? [])
++  const liveMessages = createMemo(() => sync.data.message[route.sessionID] ?? [])
++  const reading = createMemo(() => sync.session.history(route.sessionID))
++  const readingParts = createMemo(() => new Map(reading()?.map((row) => [row.info.id, row.parts])))
++  const messages = createMemo(() => reading()?.map((row) => row.info) ?? liveMessages())
++  const partsFor = (id: string) => readingParts().get(id) ?? sync.data.part[id] ?? []
 +  let changingRevert = false
 +  const executionTarget = () => ({
 +    sessionID: route.sessionID,
@@ -6506,6 +6761,8 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
 +
 +  async function changeRevert(direction: "undo" | "redo") {
 +    if (changingRevert) return
++    if (reading() && !await returnToLatest()) return
++    if (changingRevert) return
 +    const target = executionTarget()
 +    const current = () => router.data.type === "session" && route.sessionID === target.sessionID &&
 +      location()?.directory === target.directory && location()?.workspaceID === target.workspace
@@ -6552,7 +6809,16 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
    const messagesBeforeRevert = () => {
      const messageID = session()?.revert?.messageID
      if (!messageID) return messages()
-@@ -229,10 +347,8 @@ export function Session() {
+@@ -218,7 +344,7 @@ export function Session() {
+   }
+   const foregroundTasks = createMemo(() =>
+     sync.data.capabilities.experimentalBackgroundSubagents
+-      ? messages().flatMap((message) =>
++      ? liveMessages().flatMap((message) =>
+           (sync.data.part[message.id] ?? []).filter(
+             (part): part is ToolPart =>
+               part.type === "tool" &&
+@@ -229,10 +355,8 @@ export function Session() {
          )
        : [],
    )
@@ -6565,17 +6831,31 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
    const questions = createMemo(() => {
      if (session()?.parentID) return []
      return children().flatMap((x) => sync.data.question[x.id] ?? [])
-@@ -240,6 +356,9 @@ export function Session() {
+@@ -240,7 +364,14 @@ export function Session() {
    const visible = createMemo(() => !session()?.parentID && permissions().length === 0 && questions().length === 0)
    const disabled = createMemo(() => permissions().length > 0 || questions().length > 0)
  
 +  createEffect(on(() => route.sessionID, (sessionID) => onCleanup(sync.session.activate(sessionID, permissionIDs))))
++  createEffect(() => {
++    if (sync.session.unavailable(route.sessionID)) navigate({ type: "home" })
++  })
 +  createEffect(on(permissionIDs, (sessionIDs) => void sync.pending.refresh(sessionIDs).catch(() => {}), { defer: true }))
 +
    const pending = createMemo(() => {
++    if (reading()) return
      const completed = messages().findLastIndex((message) => message.role === "assistant" && message.time.completed)
      const pending = messages().findLastIndex(
-@@ -266,6 +385,8 @@ export function Session() {
+       (message, index) => index > completed && message.role === "assistant" && !message.time.completed,
+@@ -249,7 +380,7 @@ export function Session() {
+   })
+ 
+   const lastAssistant = createMemo(() => {
+-    return messages().findLast((x) => x.role === "assistant")
++    return liveMessages().findLast((x) => x.role === "assistant")
+   })
+ 
+   const dimensions = useTerminalDimensions()
+@@ -266,6 +397,8 @@ export function Session() {
    const [diffWrapMode] = kv.signal<"word" | "none">("diff_wrap_mode", "word")
    const [_animationsEnabled, _setAnimationsEnabled] = kv.signal("animations_enabled", true)
    const [showGenericToolOutput, setShowGenericToolOutput] = kv.signal("generic_tool_output_visibility", false)
@@ -6584,7 +6864,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
  
    const wide = createMemo(() => dimensions().width > 120)
    const sidebarVisible = createMemo(() => {
-@@ -285,9 +406,12 @@ export function Session() {
+@@ -285,10 +418,14 @@ export function Session() {
  
    createEffect(() => {
      const sessionID = route.sessionID
@@ -6592,12 +6872,24 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
 +    onCleanup(() => { current = false })
      void (async () => {
        const previousWorkspace = untrack(() => project.workspace.current())
-       const result = await sdk.client.session.get({ sessionID }, { throwOnError: true })
+-      const result = await sdk.client.session.get({ sessionID }, { throwOnError: true })
+-      if (!result.data) {
++      const result = await sdk.client.session.get({ sessionID })
 +      if (!current) return
-       if (!result.data) {
++      if (result.response.status === 404) sync.session.missing(sessionID)
++      if (result.response.status === 404 || result.data?.time.archived !== undefined) {
          toast.show({
            message: `Session not found: ${sessionID}`,
-@@ -309,11 +433,17 @@ export function Session() {
+           variant: "error",
+@@ -298,6 +435,7 @@ export function Session() {
+         return
+       }
+ 
++      if (!result.data) throw new Error(`Unable to open session (HTTP ${result.response.status})`)
+       if (result.data.workspaceID !== previousWorkspace) {
+         project.workspace.set(result.data.workspaceID)
+ 
+@@ -309,11 +447,17 @@ export function Session() {
            await sync.bootstrap({ fatal: false })
          } catch {}
        }
@@ -6606,7 +6898,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
        await sync.session.sync(sessionID)
 -      if (route.sessionID === sessionID && scroll) scroll.scrollBy(100_000)
 +      void sync.session.load().catch(() => {})
-+      if (current && scroll) scroll.scrollBy(100_000)
++      if (current && !reading()) toBottom()
      })().catch((error) => {
 -      if (route.sessionID !== sessionID) return
 +      if (!current) return
@@ -6617,19 +6909,167 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
        toast.show({
          message: errorMessage(error),
          variant: "error",
-@@ -427,6 +557,11 @@ export function Session() {
-     }, 50)
+@@ -377,19 +521,17 @@ export function Session() {
+   // Helper: Find next visible message boundary in direction
+   const findNextVisibleMessage = (direction: "next" | "prev"): string | null => {
+     const children = scroll.getChildren()
+-    const messagesList = messages()
+-    const scrollTop = scroll.y
++    const messageIDs = new Set(messages().map((message) => message.id))
++    const scrollTop = scroll.viewport.y
+ 
+     // Get visible messages sorted by position, filtering for valid non-synthetic, non-ignored content
+     const visibleMessages = children
+       .filter((c) => {
+         if (!c.id) return false
+-        const message = messagesList.find((m) => m.id === c.id)
+-        if (!message) return false
++        if (!messageIDs.has(c.id)) return false
+ 
+         // Check if message has valid non-synthetic, non-ignored text parts
+-        const parts = sync.data.part[message.id]
+-        if (!parts || !Array.isArray(parts)) return false
++        const parts = partsFor(c.id)
+ 
+         return parts.some((part) => part && part.type === "text" && !part.synthetic && !part.ignored)
+       })
+@@ -410,23 +552,128 @@ export function Session() {
+     const targetID = findNextVisibleMessage(direction)
+ 
+     if (!targetID) {
+-      scroll.scrollBy(direction === "next" ? scroll.height : -scroll.height)
++      moveReading(direction === "next" ? scroll.height : -scroll.height)
+       dialog.clear()
+       return
+     }
+ 
+     const child = scroll.getChildren().find((c) => c.id === targetID)
+-    if (child) scroll.scrollBy(child.y - scroll.y - 1)
++    if (child) scroll.scrollBy(child.y - scroll.viewport.y - 1)
+     dialog.clear()
    }
  
+-  function toBottom() {
+-    setTimeout(() => {
+-      if (!scroll || scroll.isDestroyed) return
+-      scroll.scrollTo(scroll.scrollHeight)
+-    }, 50)
++  type ReadingAnchor = { id: string; offset: number }
++  const returnAnchors: (ReadingAnchor | undefined)[] = []
++  let anchor: { node: BoxRenderable; release: () => void } | undefined
++  let pageChanging = false
++  let jumpingToBottom = false
++  let historyNavigation = 0
++
++  function releaseAnchor() {
++    anchor?.release()
++    anchor = undefined
+   }
+ 
++  function topMessage() {
++    return scroll?.getChildren().find((child): child is BoxRenderable =>
++      child instanceof BoxRenderable && messages().some((message) => message.id === child.id) &&
++      child.height > 0 && child.y + child.height > scroll.viewport.y,
++    )
++  }
++
++  function atBottom() {
++    return scroll.scrollTop >= scroll.scrollHeight - scroll.viewport.height
++  }
++
++  function anchorReading() {
++    if (!scroll || scroll.isDestroyed || jumpingToBottom || pageChanging) return
++    const node = atBottom() && !reading() ? undefined : topMessage()
++    if (anchor?.node === node) return
++    releaseAnchor()
++    if (node) anchor = { node, release: scroll.anchor(node) }
++  }
++
++  function toBottom() {
++    if (!scroll || scroll.isDestroyed || reading()) return
++    const box = scroll
++    jumpingToBottom = true
++    releaseAnchor()
++    box.afterLayout(() => {
++      if (scroll !== box) return
++      if (!reading()) box.scrollTo(box.scrollHeight)
++      jumpingToBottom = false
++    })
++  }
++
++  createEffect(on(() => [route.sessionID, location()?.directory, location()?.workspaceID], () => {
++    historyNavigation++
++    pageChanging = false
++    jumpingToBottom = false
++    returnAnchors.length = 0
++    releaseAnchor()
++  }))
++  onCleanup(() => { historyNavigation++; releaseAnchor() })
++
++  async function returnToLatest() {
++    const revision = ++historyNavigation
++    pageChanging = false
++    try {
++      if (!await sync.session.latest(route.sessionID) || revision !== historyNavigation) return false
++      returnAnchors.length = 0
++      toBottom()
++      return true
++    } catch (error) {
++      if (revision === historyNavigation) toast.show({ message: errorMessage(error), variant: "error" })
++      return false
++    }
++  }
++
++  async function turnPage(direction: "older" | "newer", edge: "top" | "bottom") {
++    if (pageChanging || !scroll || scroll.isDestroyed) return
++    const revision = ++historyNavigation
++    const box = scroll
++    const sessionID = route.sessionID
++    const node = topMessage()
++    const saved = node && { id: node.id, offset: node.y - box.viewport.y }
++    pageChanging = true
++    let waitingForLayout = false
++    try {
++      const moved = await (direction === "older" ? sync.session.previous(sessionID) : sync.session.newer(sessionID))
++      if (revision !== historyNavigation || box.isDestroyed) return
++      if (!moved) {
++        if (moved === false && direction === "older" && edge === "top") box.scrollTo(0)
++        return
++      }
++      const restore = direction === "newer" ? returnAnchors.pop() : undefined
++      if (direction === "older") returnAnchors.push(saved)
++      waitingForLayout = true
++      box.afterLayout(() => {
++        if (revision !== historyNavigation) return
++        releaseAnchor()
++        const target = restore && box.getChildren().find((child) => child.id === restore.id)
++        if (target && restore) box.scrollBy(target.y - box.viewport.y - restore.offset)
++        else box.scrollTo(edge === "top" ? 0 : box.scrollHeight)
++        pageChanging = false
++        anchorReading()
++      })
++    } catch (error) {
++      if (revision === historyNavigation) toast.show({ message: errorMessage(error), variant: "error" })
++    } finally {
++      if (revision === historyNavigation && !waitingForLayout) pageChanging = false
++    }
++  }
++
++  function moveReading(amount: number) {
++    if (amount < 0 && scroll.scrollTop === 0) return void turnPage("older", "bottom")
++    if (amount > 0 && reading() && atBottom()) return void turnPage("newer", "top")
++    scroll.scrollBy(amount)
++  }
++
 +  const onPromptSubmit = createSessionSubmitHandler({
 +    preference: () => tuiConfig.session?.submit_scroll,
-+    toBottom,
++    toBottom: () => reading() ? void returnToLatest() : toBottom(),
 +  })
 +
    const local = useLocal()
  
    function enterChild(sessionID: string) {
-@@ -607,6 +742,40 @@ export function Session() {
+@@ -607,6 +854,40 @@ export function Session() {
          dialog.clear()
        },
      },
@@ -6670,7 +7110,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
      {
        title: "Undo previous message",
        value: "session.undo",
-@@ -614,34 +783,7 @@ export function Session() {
+@@ -614,34 +895,7 @@ export function Session() {
        slash: {
          name: "undo",
        },
@@ -6706,7 +7146,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
      },
      {
        title: "Redo",
-@@ -651,23 +793,7 @@ export function Session() {
+@@ -651,23 +905,7 @@ export function Session() {
        slash: {
          name: "redo",
        },
@@ -6731,7 +7171,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
      },
      {
        title: sidebarVisible() ? "Hide sidebar" : "Show sidebar",
-@@ -730,6 +856,19 @@ export function Session() {
+@@ -730,6 +968,19 @@ export function Session() {
          dialog.clear()
        },
      },
@@ -6751,24 +7191,145 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
      {
        title: "Toggle session scrollbar",
        value: "session.toggle.scrollbar",
-@@ -813,8 +952,14 @@ export function Session() {
+@@ -754,7 +1005,7 @@ export function Session() {
+       category: "Session",
+       hidden: true,
+       run: () => {
+-        scroll.scrollBy(-scroll.height / 2)
++        moveReading(-scroll.height / 2)
+         dialog.clear()
+       },
+     },
+@@ -764,7 +1015,7 @@ export function Session() {
+       category: "Session",
+       hidden: true,
+       run: () => {
+-        scroll.scrollBy(scroll.height / 2)
++        moveReading(scroll.height / 2)
+         dialog.clear()
+       },
+     },
+@@ -774,7 +1025,7 @@ export function Session() {
+       category: "Session",
+       hidden: true,
+       run: () => {
+-        scroll.scrollBy(-1)
++        moveReading(-1)
+         dialog.clear()
+       },
+     },
+@@ -784,7 +1035,7 @@ export function Session() {
+       category: "Session",
+       hidden: true,
+       run: () => {
+-        scroll.scrollBy(1)
++        moveReading(1)
+         dialog.clear()
+       },
+     },
+@@ -794,7 +1045,7 @@ export function Session() {
+       category: "Session",
+       hidden: true,
+       run: () => {
+-        scroll.scrollBy(-scroll.height / 4)
++        moveReading(-scroll.height / 4)
+         dialog.clear()
+       },
+     },
+@@ -804,7 +1055,7 @@ export function Session() {
+       category: "Session",
+       hidden: true,
+       run: () => {
+-        scroll.scrollBy(scroll.height / 4)
++        moveReading(scroll.height / 4)
+         dialog.clear()
+       },
+     },
+@@ -813,8 +1064,8 @@ export function Session() {
        value: "session.first",
        category: "Session",
        hidden: true,
 -      run: () => {
 -        scroll.scrollTo(0)
 +      run: async () => {
-+        try {
-+          const sessionID = route.sessionID
-+          const previous = await sync.session.previous(sessionID)
-+          if (previous !== undefined && route.sessionID === sessionID) scroll.scrollTo(0)
-+        } catch (error) {
-+          toast.show({ message: errorMessage(error), variant: "error" })
-+        }
++        await turnPage("older", "top")
          dialog.clear()
        },
      },
-@@ -982,7 +1127,7 @@ export function Session() {
+@@ -823,9 +1074,9 @@ export function Session() {
+       value: "session.last",
+       category: "Session",
+       hidden: true,
+-      run: () => {
+-        scroll.scrollTo(scroll.scrollHeight)
++      run: async () => {
+         dialog.clear()
++        await returnToLatest()
+       },
+     },
+     {
+@@ -833,7 +1084,8 @@ export function Session() {
+       value: "session.messages_last_user",
+       category: "Session",
+       hidden: true,
+-      run: () => {
++      run: async () => {
++        if (reading() && !await returnToLatest()) return
+         const messages = sync.data.message[route.sessionID]
+         if (!messages || !messages.length) return
+ 
+@@ -850,10 +1102,13 @@ export function Session() {
+           )
+ 
+           if (hasValidTextPart) {
+-            const child = scroll.getChildren().find((child) => {
+-              return child.id === message.id
++            const box = scroll
++            const sessionID = route.sessionID
++            box.afterLayout(() => {
++              if (route.sessionID !== sessionID || reading()) return
++              const child = box.getChildren().find((child) => child.id === message.id)
++              if (child) box.scrollBy(child.y - box.viewport.y - 1)
+             })
+-            if (child) scroll.scrollBy(child.y - scroll.y - 1)
+             break
+           }
+         }
+@@ -924,10 +1179,9 @@ export function Session() {
+         try {
+           const sessionData = session()
+           if (!sessionData) return
+-          const sessionMessages = messages()
+           const transcript = formatTranscript(
+             sessionData,
+-            sessionMessages.map((msg) => ({ info: msg, parts: sync.data.part[msg.id] ?? [] })),
++            await sync.session.transcript(sessionData.id),
+             {
+               thinking: showThinking(),
+               toolDetails: showDetails(),
+@@ -954,7 +1208,6 @@ export function Session() {
+         try {
+           const sessionData = session()
+           if (!sessionData) return
+-          const sessionMessages = messages()
+ 
+           const defaultFilename = `session-${sessionData.id.slice(0, 8)}.md`
+ 
+@@ -967,11 +1220,11 @@ export function Session() {
+             false,
+           )
+ 
+-          if (options === null) return
++          if (options === null || route.sessionID !== sessionData.id) return
+ 
+           const transcript = formatTranscript(
+             sessionData,
+-            sessionMessages.map((msg) => ({ info: msg, parts: sync.data.part[msg.id] ?? [] })),
++            await sync.session.transcript(sessionData.id),
+             {
+               thinking: options.thinking,
+               toolDetails: options.toolDetails,
+@@ -982,7 +1235,7 @@ export function Session() {
  
            if (options.openWithoutSaving) {
              // Just open in editor without saving
@@ -6777,7 +7338,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
                renderer,
                value: transcript,
                cwd:
-@@ -990,6 +1135,7 @@ export function Session() {
+@@ -990,6 +1243,7 @@ export function Session() {
                  project.instance.directory() ||
                  paths.cwd,
              })
@@ -6785,7 +7346,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
            } else {
              const exportDir = paths.cwd
              const filename = options.filename.trim()
-@@ -1006,8 +1152,9 @@ export function Session() {
+@@ -1006,8 +1260,9 @@ export function Session() {
                  project.instance.directory() ||
                  paths.cwd,
              })
@@ -6797,7 +7358,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
              }
  
              toast.show({ message: `Session exported to ${filename}`, variant: "success" })
-@@ -1169,6 +1316,10 @@ export function Session() {
+@@ -1169,6 +1424,10 @@ export function Session() {
            showDetails,
            showGenericToolOutput,
            diffWrapMode,
@@ -6808,7 +7369,30 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
            providers,
            sync,
            tui: tuiConfig,
-@@ -1285,6 +1436,10 @@ export function Session() {
+@@ -1185,12 +1444,13 @@ export function Session() {
+                 verticalScrollbarOptions={{
+                   paddingLeft: 1,
+                   visible: showScrollbar(),
++                  onChange: anchorReading,
+                   trackOptions: {
+                     backgroundColor: theme.backgroundElement,
+                     foregroundColor: theme.border,
+                   },
+                 }}
+-                stickyScroll={true}
++                stickyScroll={!reading()}
+                 stickyStart="bottom"
+                 flexGrow={1}
+                 scrollAcceleration={scrollAcceleration()}
+@@ -1278,15 +1538,19 @@ export function Session() {
+                             ))
+                           }}
+                           message={message as UserMessage}
+-                          parts={sync.data.part[message.id] ?? []}
++                          parts={partsFor(message.id)}
+                           pending={pending()}
+                         />
+                       </Match>
                        <Match when={message.role === "assistant"}>
                          <AssistantMessage
                            last={lastAssistant()?.id === message.id}
@@ -6817,12 +7401,18 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
 +                            dialog.replace(() => <DialogMessage messageID={message.id} sessionID={route.sessionID} />)
 +                          }}
                            message={message as AssistantMessage}
-                           parts={sync.data.part[message.id] ?? []}
+-                          parts={sync.data.part[message.id] ?? []}
++                          parts={partsFor(message.id)}
                          />
-@@ -1294,42 +1449,51 @@ export function Session() {
+                       </Match>
+                     </Switch>
+@@ -1294,42 +1558,54 @@ export function Session() {
                  </For>
                </scrollbox>
                <box flexShrink={0}>
++                <Show when={reading()}>
++                  <text fg={theme.textMuted}>Older history · Page down for newer pages · Last message returns to live history</text>
++                </Show>
 +                <Show when={sync.transportStatus()}>
 +                  {(status) => <text fg={theme.warning}>{status()}</text>}
 +                </Show>
@@ -6890,7 +7480,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
                  </Show>
                </box>
              </Show>
-@@ -1466,7 +1630,20 @@ function UserMessage(props: {
+@@ -1466,12 +1742,27 @@ function UserMessage(props: {
    )
  }
  
@@ -6912,7 +7502,15 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
    const ctx = use()
    const local = useLocal()
    const { theme } = useTheme()
-@@ -1483,28 +1660,117 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
+   const sync = useSync()
+-  const messages = createMemo(() => sync.data.message[props.message.sessionID] ?? [])
++  const messages = createMemo(() =>
++    sync.session.history(props.message.sessionID)?.map((row) => row.info) ?? sync.data.message[props.message.sessionID] ?? [],
++  )
+   const model = createMemo(() => Model.name(ctx.providers(), props.message.providerID, props.message.modelID))
+ 
+   const final = createMemo(() => {
+@@ -1483,28 +1774,117 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
      if (!props.message.time.completed) return 0
      const user = messages().find((x) => x.role === "user" && x.id === props.message.parentID)
      if (!user || !user.time) return 0
@@ -7045,7 +7643,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
        </For>
        <Show when={props.parts.some((x) => x.type === "tool" && x.tool === "task")}>
          <box paddingTop={1} paddingLeft={3}>
-@@ -1564,6 +1830,9 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
+@@ -1564,6 +1944,9 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
                <Show when={duration()}>
                  <span style={{ fg: theme.textMuted }}> · {Locale.duration(duration())}</span>
                </Show>
@@ -7055,7 +7653,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
                <Show when={props.message.error?.name === "MessageAbortedError"}>
                  <span style={{ fg: theme.textMuted }}> · interrupted</span>
                </Show>
-@@ -1586,6 +1855,7 @@ const INLINE_TOOL_ICON_WIDTH = 2
+@@ -1586,6 +1969,7 @@ const INLINE_TOOL_ICON_WIDTH = 2
  function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: AssistantMessage }) {
    const { theme } = useTheme()
    const ctx = use()
@@ -7063,7 +7661,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
    // Collapsed by default in hide mode: a single line throughout, so the
    // layout never shifts. Click to open the full markdown block, click to close.
    const [expanded, setExpanded] = createSignal(false)
-@@ -1604,7 +1874,7 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
+@@ -1604,7 +1988,7 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
      return end === undefined ? 0 : Math.max(0, end - props.part.time.start)
    })
    const summary = createMemo(() => reasoningSummary(content()))
@@ -7072,7 +7670,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
  
    const toggle = () => {
      if (!inMinimal() || opaque()) return
-@@ -1632,10 +1902,8 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
+@@ -1632,10 +2016,8 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
          </box>
          <Show when={!opaque() && (!inMinimal() || expanded()) && summary().body}>
            <box paddingLeft={inMinimal() ? 2 : 0} marginTop={1}>
@@ -7085,7 +7683,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
                syntaxStyle={syntax()}
                content={summary().body}
                conceal={ctx.conceal()}
-@@ -1683,22 +1951,24 @@ function ReasoningHeader(props: {
+@@ -1683,22 +2065,24 @@ function ReasoningHeader(props: {
    )
  }
  
@@ -7122,7 +7720,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
        </box>
      </Show>
    )
-@@ -1725,7 +1995,10 @@ function ToolPart(props: { last: boolean; part: ToolPart; message: AssistantMess
+@@ -1725,7 +2109,10 @@ function ToolPart(props: { last: boolean; part: ToolPart; message: AssistantMess
        return props.part.state.input ?? {}
      },
      get output() {
@@ -7134,7 +7732,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..3b3e39e92992a00f9e41b8668e469b4c
      },
      get tool() {
        return props.part.tool
-@@ -2214,13 +2487,14 @@ function WebSearch(props: ToolProps) {
+@@ -2214,13 +2601,14 @@ function WebSearch(props: ToolProps) {
  
  function Task(props: ToolProps) {
    const { theme } = useTheme()
@@ -7627,7 +8225,7 @@ index f81c4401a61a0f0b81955dd2db75520fadd88cd8..266ac83178101b865fdd5e8cb56865ed
            <SDKProvider url="http://test" directory={directory} fetch={calls.fetch} events={events.source}>
              <PermissionProvider>
 diff --git c/packages/tui/test/cli/cmd/tui/sync-live-hydration.test.tsx i/packages/tui/test/cli/cmd/tui/sync-live-hydration.test.tsx
-index de7d4eb2fafe8fa4b5701915997716dd2ac48ee6..f7c9976ea83b2cdda592d15fb5431ad4e39376ac 100644
+index de7d4eb2fafe8fa4b5701915997716dd2ac48ee6..ac915216db5b06eb438d06e0e103cd6ca0078aee 100644
 --- c/packages/tui/test/cli/cmd/tui/sync-live-hydration.test.tsx
 +++ i/packages/tui/test/cli/cmd/tui/sync-live-hydration.test.tsx
 @@ -199,7 +199,7 @@ test("hydration does not clear text streamed before it starts", async () => {
@@ -7648,12 +8246,12 @@ index de7d4eb2fafe8fa4b5701915997716dd2ac48ee6..f7c9976ea83b2cdda592d15fb5431ad4
      expect(sync.data.message[sessionID].at(-1)?.id).toBe(live.id)
      expect(sync.data.message[sessionID].some((message) => message.id === "msg_000")).toBe(false)
      expect(sync.data.part.msg_000).toBeUndefined()
-@@ -283,3 +283,188 @@ test("a message removed during hydration does not regain stale parts", async ()
+@@ -283,3 +283,195 @@ test("a message removed during hydration does not regain stale parts", async ()
      app.renderer.destroy()
    }
  })
 +
-+test("a previous page cannot publish after live events, view changes, or reconnection", async () => {
++test("a previous page survives a disjoint live delta but cannot publish after view changes or reconnection", async () => {
 +  let release: ((response: Response) => void) | undefined
 +  let reads = 0
 +  const path = `/session/${sessionID}/message`
@@ -7677,18 +8275,25 @@ index de7d4eb2fafe8fa4b5701915997716dd2ac48ee6..f7c9976ea83b2cdda592d15fb5431ad4
 +  try {
 +    connect("evt_connected_1")
 +    await sync.session.sync(sessionID)
++    const pageDuringStream = sync.session.previous(sessionID)
++    await wait(() => !!release)
++    const delta = global({
++      id: "evt_once",
++      type: "message.part.delta",
++      properties: { sessionID, messageID, partID, field: "text", delta: " live" },
++    })
++    emit(delta)
++    emit(delta)
++    await wait(() => sync.data.part[messageID]?.[0]?.type === "text" &&
++      sync.data.part[messageID][0].text === "current live")
++    release!(old())
++    expect(await pageDuringStream).toBe(true)
++    expect(sync.session.history(sessionID)?.[0].info.id).toBe("msg_older")
++    expect(sync.data.message[sessionID].map((message) => message.id)).toEqual([messageID])
++    deactivate()
++    deactivate = sync.session.activate(sessionID, pending)
++
 +    for (const change of [
-+      async () => {
-+        const delta = global({
-+          id: "evt_once",
-+          type: "message.part.delta",
-+          properties: { sessionID, messageID, partID, field: "text", delta: " live" },
-+        })
-+        emit(delta)
-+        emit(delta)
-+        await wait(() => sync.data.part[messageID]?.[0]?.type === "text" &&
-+          sync.data.part[messageID][0].text === "current live")
-+      },
 +      async () => {
 +        project.workspace.set("ws_other")
 +        project.workspace.set()
@@ -7838,10 +8443,10 @@ index de7d4eb2fafe8fa4b5701915997716dd2ac48ee6..f7c9976ea83b2cdda592d15fb5431ad4
 +  }
 +})
 diff --git c/packages/tui/test/cli/cmd/tui/sync-undefined-messages.test.tsx i/packages/tui/test/cli/cmd/tui/sync-undefined-messages.test.tsx
-index 6aea128692614d6c352983e6af78d22787be4890..a509ddf969baae6c1438999d04aac3987e5b1a42 100644
+index 6aea128692614d6c352983e6af78d22787be4890..18f24afbe4bb854378d0c7bcac05ce5212b3f839 100644
 --- c/packages/tui/test/cli/cmd/tui/sync-undefined-messages.test.tsx
 +++ i/packages/tui/test/cli/cmd/tui/sync-undefined-messages.test.tsx
-@@ -13,7 +13,314 @@ import { directory, json, mount } from "./sync-fixture"
+@@ -13,7 +13,318 @@ import { directory, json, mount } from "./sync-fixture"
  const sessionID = "ses_undef"
  
  describe("tui sync (#26560)", () => {
@@ -7907,8 +8512,8 @@ index 6aea128692614d6c352983e6af78d22787be4890..a509ddf969baae6c1438999d04aac398
 +    try {
 +      await sync.session.sync(sessionID)
 +      await expect(sync.session.previous(sessionID)).resolves.toBe(true)
-+      expect(sync.data.message[sessionID]?.map((message) => message.id)).toEqual(["msg_old"])
-+      expect(sync.data.part.msg_old?.[0]).toMatchObject({ text: "old" })
++      expect(sync.session.history(sessionID)?.map((row) => row.info.id)).toEqual(["msg_old"])
++      expect(sync.session.history(sessionID)?.[0].parts[0]).toMatchObject({ text: "old" })
 +      await expect(sync.session.previous(sessionID)).resolves.toBe(false)
 +    } finally {
 +      app.renderer.destroy()
@@ -8023,18 +8628,22 @@ index 6aea128692614d6c352983e6af78d22787be4890..a509ddf969baae6c1438999d04aac398
 +    try {
 +      await sync.session.sync(sessionID)
 +      await expect(sync.session.previous(sessionID)).resolves.toBe(true)
-+      expect(sync.data.message[sessionID]?.map((message) => message.id)).toEqual([
-+        "msg_legacy_old",
-+        "msg_shared",
-+        "msg_v2_old",
-+      ])
-+      expect(sync.data.part.msg_shared?.map((part) => part.id)).toEqual(["prt_shared_legacy"])
-+      expect(sync.data.part.msg_v2_old?.[0]).toMatchObject({ type: "text", text: "v2 old" })
-+      expect(Object.keys(sync.data.part)).toEqual(["msg_legacy_old", "msg_shared", "msg_v2_old"])
++      expect(sync.session.history(sessionID)?.map((row) => row.info.id)).toEqual(["msg_shared", "msg_v2_old"])
++      expect(sync.session.history(sessionID)?.[0].parts.map((part) => part.id)).toEqual(["prt_shared_legacy"])
++      expect(sync.session.history(sessionID)?.[1].parts[0]).toMatchObject({ type: "text", text: "v2 old" })
++      expect(Object.keys(sync.data.part)).toEqual(["msg_latest"])
 +      expect(previousLimits).toEqual([15, 15])
 +      await expect(sync.session.previous(sessionID)).resolves.toBe(true)
-+      expect(sync.data.message[sessionID]?.map((message) => message.id)).toEqual(["msg_v2_older", "msg_legacy_older"])
++      expect(sync.session.history(sessionID)?.map((row) => row.info.id)).toEqual(["msg_legacy_old"])
++      await expect(sync.session.previous(sessionID)).resolves.toBe(true)
++      expect(sync.session.history(sessionID)?.map((row) => row.info.id)).toEqual(["msg_v2_older", "msg_legacy_older"])
 +      await expect(sync.session.previous(sessionID)).resolves.toBe(false)
++      await expect(sync.session.newer(sessionID)).resolves.toBe(true)
++      expect(sync.session.history(sessionID)?.map((row) => row.info.id)).toEqual(["msg_legacy_old"])
++      const transcript = await sync.session.transcript(sessionID)
++      expect(transcript.map((row) => row.info.id)).toEqual([
++        "msg_v2_older", "msg_legacy_older", "msg_legacy_old", "msg_shared", "msg_v2_old", "msg_latest",
++      ])
 +    } finally {
 +      app.renderer.destroy()
 +    }
@@ -8116,7 +8725,7 @@ index 6aea128692614d6c352983e6af78d22787be4890..a509ddf969baae6c1438999d04aac398
 +      await expect(sync.session.previous(sessionID)).resolves.toBe(true)
 +      expect(legacyAttempts).toBe(2)
 +      expect(v2Attempts).toBe(2)
-+      expect(sync.data.message[sessionID]?.map((message) => message.id)).toEqual(["msg_older"])
++      expect(sync.session.history(sessionID)?.map((row) => row.info.id)).toEqual(["msg_older"])
 +    } finally {
 +      app.renderer.destroy()
 +    }
@@ -8157,7 +8766,7 @@ index 6aea128692614d6c352983e6af78d22787be4890..a509ddf969baae6c1438999d04aac398
      await using tmp = await tmpdir()
      await Bun.write(`${tmp.path}/kv.json`, "{}")
  
-@@ -25,9 +332,10 @@ describe("tui sync (#26560)", () => {
+@@ -25,9 +336,10 @@ describe("tui sync (#26560)", () => {
        directory,
        project_id: "proj_test",
      }
@@ -8169,7 +8778,7 @@ index 6aea128692614d6c352983e6af78d22787be4890..a509ddf969baae6c1438999d04aac398
        if (url.pathname === `/session/${sessionID}/todo`) return json([])
        if (url.pathname === `/session/${sessionID}/diff`) return json([])
        if (url.pathname === "/session") return json([sessionPayload])
-@@ -35,7 +343,9 @@ describe("tui sync (#26560)", () => {
+@@ -35,7 +347,9 @@ describe("tui sync (#26560)", () => {
      }, tmp.path)
  
      try {

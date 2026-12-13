@@ -284,7 +284,7 @@ test("a message removed during hydration does not regain stale parts", async () 
   }
 })
 
-test("a previous page cannot publish after live events, view changes, or reconnection", async () => {
+test("a previous page survives a disjoint live delta but cannot publish after view changes or reconnection", async () => {
   let release: ((response: Response) => void) | undefined
   let reads = 0
   const path = `/session/${sessionID}/message`
@@ -308,18 +308,25 @@ test("a previous page cannot publish after live events, view changes, or reconne
   try {
     connect("evt_connected_1")
     await sync.session.sync(sessionID)
+    const pageDuringStream = sync.session.previous(sessionID)
+    await wait(() => !!release)
+    const delta = global({
+      id: "evt_once",
+      type: "message.part.delta",
+      properties: { sessionID, messageID, partID, field: "text", delta: " live" },
+    })
+    emit(delta)
+    emit(delta)
+    await wait(() => sync.data.part[messageID]?.[0]?.type === "text" &&
+      sync.data.part[messageID][0].text === "current live")
+    release!(old())
+    expect(await pageDuringStream).toBe(true)
+    expect(sync.session.history(sessionID)?.[0].info.id).toBe("msg_older")
+    expect(sync.data.message[sessionID].map((message) => message.id)).toEqual([messageID])
+    deactivate()
+    deactivate = sync.session.activate(sessionID, pending)
+
     for (const change of [
-      async () => {
-        const delta = global({
-          id: "evt_once",
-          type: "message.part.delta",
-          properties: { sessionID, messageID, partID, field: "text", delta: " live" },
-        })
-        emit(delta)
-        emit(delta)
-        await wait(() => sync.data.part[messageID]?.[0]?.type === "text" &&
-          sync.data.part[messageID][0].text === "current live")
-      },
       async () => {
         project.workspace.set("ws_other")
         project.workspace.set()
