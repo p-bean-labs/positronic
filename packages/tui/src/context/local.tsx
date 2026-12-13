@@ -1,6 +1,6 @@
 import { createStore } from "solid-js/store"
 import { createSimpleContext } from "./helper"
-import { batch, createEffect, createMemo } from "solid-js"
+import { batch, createEffect, createMemo, on } from "solid-js"
 import { useSync } from "./sync"
 import { useEvent } from "./event"
 import path from "path"
@@ -15,6 +15,7 @@ import { useRoute } from "./route"
 import { usePermission } from "./permission"
 import { useData } from "./data"
 import { ModelV2 } from "@opencode-ai/core/model"
+import type { LocationRef } from "@opencode-ai/sdk/v2"
 import { useHomeSessionDestination } from "../routes/home/session-destination"
 
 export function eligibleLocationModels<T extends { api: { type: string; package?: string; url?: string }; enabled: boolean; status: string }>(items: T[]) {
@@ -70,10 +71,20 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     const data = useData()
     const destination = useHomeSessionDestination()
 
-    createEffect(() => {
-      if (route.data.type !== "session") return
-      void data.session.refresh(route.data.sessionID).catch(() => {})
-    })
+    const sessionID = () => route.data.type === "session" ? route.data.sessionID : undefined
+    const projectedSession = () => {
+      const id = sessionID()
+      return id ? data.session.get(id) : undefined
+    }
+    const lastUser = () => {
+      const id = sessionID()
+      return id ? sync.data.message[id]?.findLast((item) => item.role === "user") : undefined
+    }
+
+    createEffect(on([sessionID, sdk.connection], ([id, connection], previous) => {
+      if (!id || connection === "reconnecting") return
+      void data.session.refresh(id, previous?.[1] === "reconnecting").catch(() => undefined)
+    }))
 
     const location = createMemo(() => {
       if (route.data.type !== "session") {
@@ -86,11 +97,49 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       const session = sync.session.get(route.data.sessionID)
       return session ? { directory: session.directory, workspaceID: session.workspaceID } : undefined
     })
-    createEffect(() => {
-      const current = location()
-      if (!current) return
-      void Promise.allSettled([data.location.model.refresh(current), data.location.provider.refresh(current)])
-    })
+    createEffect(on(
+      [() => location()?.directory, () => location()?.workspaceID, sdk.connection],
+      ([directory, workspaceID, connection], previous) => {
+        if (!directory || connection === "reconnecting") return
+        const scope = { directory, workspaceID }
+        const force = previous?.[2] === "reconnecting"
+        void Promise.allSettled([
+          data.location.agent.refresh(scope, force),
+          data.location.model.refresh(scope, force),
+          data.location.provider.refresh(scope, force),
+        ])
+      },
+    ))
+
+    function sameLocation(a?: LocationRef, b?: LocationRef) {
+      return a?.directory === b?.directory && a?.workspaceID === b?.workspaceID
+    }
+
+    async function changeSessionSelection(kind: "agent" | "model", payload: object) {
+      const id = sessionID()
+      const scope = location()
+      if (!id || !scope) return false
+      const query = new URLSearchParams({ directory: scope.directory })
+      if (scope.workspaceID) query.set("workspace", scope.workspaceID)
+      try {
+        const response = await sdk.request(`/api/session/${encodeURIComponent(id)}/${kind}?${query}`, {
+          method: "POST",
+          signal: AbortSignal.any([sdk.signal, AbortSignal.timeout(15_000)]),
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        })
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        await data.session.refresh(id, true)
+        return sessionID() === id && sameLocation(scope, location())
+      } catch (error) {
+        toast.show({
+          title: `Unable to confirm session ${kind}`,
+          message: error instanceof Error ? error.message : String(error),
+          variant: "error",
+        })
+        return false
+      }
+    }
     const models = createMemo(() => {
       const current = location()
       return current ? eligibleLocationModels(data.location.model.list(current) ?? []) : []
@@ -109,11 +158,19 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     }
 
     function createAgent() {
-      const agents = createMemo(() => sync.data.agent.filter((agent) => agent.mode !== "subagent" && !agent.hidden))
-      const visibleAgents = createMemo(() => sync.data.agent.filter((agent) => !agent.hidden))
-      const [agentStore, setAgentStore] = createStore({
-        current: undefined as string | undefined,
+      const visibleAgents = createMemo(() => {
+        const scope = location()
+        const catalog = scope && data.location.agent.list(scope)
+        if (!catalog?.length) return sync.data.agent.filter((agent) => !agent.hidden)
+        return catalog.filter((agent) => !agent.hidden).map((agent) => ({
+          ...agent,
+          name: agent.id,
+          native: sync.data.agent.find((item) => item.name === agent.id)?.native,
+          model: agent.model && { providerID: agent.model.providerID, modelID: agent.model.id },
+        }))
       })
+      const agents = createMemo(() => visibleAgents().filter((agent) => agent.mode !== "subagent"))
+      const [agentStore, setAgentStore] = createStore({ current: args.agent })
       const colors = createMemo(() => [
         theme.secondary,
         theme.accent,
@@ -128,27 +185,24 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           return agents()
         },
         current() {
-          return agents().find((x) => x.name === agentStore.current) ?? agents().at(0)
+          const selected = projectedSession()?.agent ?? (sessionID() && !args.agent ? lastUser()?.agent : undefined)
+          return agents().find((item) => item.name === (selected ?? agentStore.current)) ?? agents().at(0)
         },
-        set(name: string) {
-          if (!agents().some((x) => x.name === name))
-            return toast.show({
-              variant: "warning",
-              message: `Agent not found: ${name}`,
-              duration: 3000,
-            })
+        async set(name: string) {
+          if (!agents().some((item) => item.name === name)) {
+            toast.show({ variant: "warning", message: `Agent not found: ${name}`, duration: 3000 })
+            return false
+          }
+          if (sessionID()) return changeSessionSelection("agent", { agent: name })
           setAgentStore("current", name)
+          return true
         },
         move(direction: 1 | -1) {
-          batch(() => {
-            const current = this.current()
-            if (!current) return
-            let next = agents().findIndex((x) => x.name === current.name) + direction
-            if (next < 0) next = agents().length - 1
-            if (next >= agents().length) next = 0
-            const value = agents()[next]
-            setAgentStore("current", value.name)
-          })
+          const current = this.current()
+          if (!current) return
+          const index = agents().findIndex((item) => item.name === current.name)
+          const next = agents()[(index + direction + agents().length) % agents().length]
+          if (next) void this.set(next.name)
         },
         color(name: string) {
           const index = visibleAgents().findIndex((x) => x.name === name)
@@ -281,59 +335,19 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         )
       })
 
-      let restoredSessionSelection: string | undefined
-      createEffect(() => {
-        if (route.data.type !== "session") {
-          restoredSessionSelection = undefined
-          return
-        }
-        const sessionID = route.data.sessionID
-        const session = data.session.get(sessionID)
-        if (session?.model) {
-          const selected = session.model
-          const key = JSON.stringify([sessionID, selected.providerID, selected.id, selected.variant])
-          if (restoredSessionSelection === key) return
-          restoredSessionSelection = key
-          const currentAgent = agent.current()?.name
-          if (currentAgent)
-            setModelStore("model", currentAgent, { providerID: selected.providerID, modelID: selected.id })
-          setModelStore("variant", `${selected.providerID}/${selected.id}`, selected.variant ?? "default")
-          return
-        }
-        if (!session || restoredSessionSelection === `${sessionID}:legacy`) return
-        const messages = sync.data.message[sessionID]
-        const currentLocation = location()
-        if (!messages || !currentLocation || !data.location.model.list(currentLocation)) return
-        const last = messages.findLast((item) => item.role === "user")
-        if (!last) return
-        const selected = last.model
-        const currentAgent = !args.agent && agent.list().some((item) => item.name === last.agent)
-          ? last.agent
-          : agent.current()?.name
-        if (!currentAgent) return
-        restoredSessionSelection = `${sessionID}:legacy`
-        if (!selected || !isModelValid(selected)) return
-        setModelStore("model", currentAgent, { providerID: selected.providerID, modelID: selected.modelID })
-        setModelStore("variant", `${selected.providerID}/${selected.modelID}`, selected.variant ?? "default")
-      })
-
       return {
         current: currentModel,
         fallback: fallbackModel,
         async refreshSession() {
-          if (route.data.type !== "session") return currentModel()
-          const sessionID = route.data.sessionID
-          const result = await sdk.client.v2.session.get({ sessionID }, { throwOnError: true })
-          const selected = result.data.data.model
-          if (!selected) return currentModel()
-          if (route.data.type === "session" && route.data.sessionID === sessionID) {
-            data.session.setModel(sessionID, selected)
-            const currentAgent = agent.current()
-            if (currentAgent) setModelStore("model", currentAgent.name, { providerID: selected.providerID, modelID: selected.id })
-          }
-          return { providerID: selected.providerID, modelID: selected.id }
+          const id = sessionID()
+          if (id) await data.session.refresh(id, true)
+          return currentModel()
         },
         list: models,
+        catalogReady: () => {
+          const scope = location()
+          return scope !== undefined && data.location.model.list(scope) !== undefined
+        },
         isValid: isModelValid,
         location,
         get ready() {
@@ -402,22 +416,17 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           await this.select(next, { recent: true })
         },
         async select(model: { providerID: string; modelID: string }, options?: { recent?: boolean; variant?: string }) {
-          if (!isModelValid(model)) return false
-          const sessionID = route.data.type === "session" ? route.data.sessionID : undefined
-          if (sessionID) {
-            try {
-              const response = await sdk.request(`/api/session/${encodeURIComponent(sessionID)}/model`, {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({ model: { providerID: model.providerID, id: model.modelID, variant: options?.variant } }),
-              })
-              if (!response.ok) throw new Error(`model switch failed (${response.status})`)
-            } catch (error) {
-              toast.show({ title: "Failed to switch model", message: error instanceof Error ? error.message : String(error), variant: "error" })
-              return false
+          const info = models().find((item) => item.providerID === model.providerID && item.id === model.modelID)
+          if (!info || (options?.variant && !info.variants.some((variant) => variant.id === options.variant))) return false
+          if (sessionID()) {
+            if (!await changeSessionSelection("model", {
+              model: { providerID: model.providerID, id: model.modelID, variant: options?.variant },
+            })) return false
+            if (options?.recent) {
+              setModelStore("recent", recentModels(model, modelStore.recent))
+              save()
             }
-            if (route.data.type !== "session" || route.data.sessionID !== sessionID) return false
-            data.session.setModel(sessionID, { providerID: model.providerID, id: model.modelID, variant: options?.variant })
+            return true
           }
           this.set(model, options)
           return true
@@ -466,9 +475,9 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         },
         variant: {
           selected() {
-            if (route.data.type === "session") {
-              const model = data.session.get(route.data.sessionID)?.model
-              if (model) return model.variant
+            if (sessionID()) {
+              const model = projectedSession()?.model
+              return model ? model.variant : lastUser()?.model?.variant
             }
             const m = currentModel()
             if (!m) return undefined
@@ -487,27 +496,19 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
             const info = models().find((item) => item.providerID === m.providerID && item.id === m.modelID)
             return info?.variants.map((variant) => variant.id) ?? []
           },
-          set(value: string | undefined) {
+          async set(value: string | undefined) {
             const m = currentModel()
-            if (!m) return
-            const key = `${m.providerID}/${m.modelID}`
-            setModelStore("variant", key, value ?? "default")
+            if (!m || (value && !this.list().includes(value))) return false
+            if (sessionID()) return model.select(m, { variant: value })
+            setModelStore("variant", `${m.providerID}/${m.modelID}`, value ?? "default")
             save()
+            return true
           },
           async cycle() {
             const variants = this.list()
-            if (variants.length === 0) return
+            if (!variants.length) return
             const current = this.current()
-            if (!current) {
-              if (await model.select(currentModel()!, { variant: variants[0] })) this.set(variants[0])
-              return
-            }
-            const index = variants.indexOf(current)
-            if (index === -1 || index === variants.length - 1) {
-              if (await model.select(currentModel()!)) this.set(undefined)
-              return
-            }
-            if (await model.select(currentModel()!, { variant: variants[index + 1] })) this.set(variants[index + 1])
+            await this.set(variants[current ? variants.indexOf(current) + 1 : 0])
           },
         },
       }

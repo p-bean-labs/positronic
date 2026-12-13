@@ -25,7 +25,7 @@ import termios
 import threading
 import time
 from unicodedata import east_asian_width
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("chat", Path(__file__).with_name("native-tui-chat-fixture.py"))
@@ -192,6 +192,8 @@ class Proxy:
         self.page = None
         self.faults = {}
         self.read_faults = {}
+        self.catalog_gate = None
+        self.overrides = {}
         self.max_readers = 0
         self.readers = set()
         self.lock = threading.Lock()
@@ -215,6 +217,18 @@ class Proxy:
                 fault = proxy.faults.pop(path.path, None) if self.command == "POST" else None
                 if self.command == "GET":
                     fault = proxy.read_faults.pop(path.path, None)
+                    gate = proxy.catalog_gate
+                    if gate and path.path == "/api/model" and parse_qs(path.query).get("location[directory]") == [gate["directory"]]:
+                        fault = gate
+                if self.command == "GET" and path.path in proxy.overrides:
+                    payload = json.dumps(proxy.overrides[path.path]).encode()
+                    record.update(status=200, fixtureOverride=True)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                    return
                 if isinstance(fault, int):
                     self.send_error(fault)
                     record["status"] = fault
@@ -332,7 +346,7 @@ def seed_history(database, session, sources):
             )
 
 
-def run(bun, root, phase1=False, phase2=False, phase3=False):
+def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False):
     project, other = root / "project", root / "other"
     database = root / "fixture.db"
     state = root / "state"
@@ -361,20 +375,31 @@ def run(bun, root, phase1=False, phase2=False, phase3=False):
 
     with ExitStack() as stack:
         llm = stack.enter_context(listen(ToolLlm))
-        (config / "opencode.json").write_text(json.dumps({
+        settings = {
             "formatter": False, "lsp": False, "model": "alpha/alpha-model",
             "provider": {
                 "alpha": chat.model_config("Alpha", "alpha-model", f"http://127.0.0.1:{llm}/alpha/v1"),
                 "beta": chat.model_config("Beta", "beta-model", f"http://127.0.0.1:{llm}/beta/v1"),
             },
             "command": {"baseline": {"template": "baseline command"}},
-        }))
+        }
+        if phase4:
+            settings["provider"]["beta"]["models"]["beta-model"]["variants"] = {"careful": {"fixture_variant_tag": "careful"}}
+            settings["provider"]["beta"]["models"]["obsolete"] = {
+                **settings["provider"]["beta"]["models"]["beta-model"], "id": "obsolete",
+                "name": "Obsolete Model", "status": "deprecated",
+            }
+            settings["agent"] = {
+                "phasefour": {"mode": "primary", "prompt": "Phase four fixture agent marker",
+                              "description": "Phase four fixture agent"},
+            }
+        (config / "opencode.json").write_text(json.dumps(settings))
         (config / "tui.json").write_text(json.dumps({
             "keybinds": {"prompt_stash": "ctrl+o", "prompt_stash_pop": "ctrl+e", "messages_last": "ctrl+q",
                          **({"session_quick_switch_1": "ctrl+o", "session_quick_switch_2": "ctrl+s",
                              "session_interrupt": "escape,ctrl+t", "variant_cycle": "none", "prompt_stash": "none"} if phase1 else {}),
                          **({"command_list": "ctrl+p", "messages_page_down": "ctrl+f",
-                             "messages_page_up": "ctrl+b"} if phase3 else {})},
+                             "messages_page_up": "ctrl+b"} if phase3 or phase4 else {})},
         }))
         port = chat.free_port()
         log = stack.enter_context((root / "authority.log").open("w"))
@@ -427,7 +452,7 @@ def run(bun, root, phase1=False, phase2=False, phase3=False):
 
         record("authority", wait_for(healthy, "authority failed startup", 45))
         sessions = {}
-        for label, sources in (() if phase1 else (("legacy", ("v1",)), ("v2", ("v2",)), ("mixed", ("v1", "v2")))):
+        for label, sources in (() if phase1 or phase4 else (("legacy", ("v1",)), ("v2", ("v2",)), ("mixed", ("v1", "v2")))):
             session = request("/api/session", {"location": {"directory": str(project)}, "model": MODEL})[0]["data"]["id"]
             sessions[label] = session
             seed_history(database, session, sources)
@@ -498,6 +523,12 @@ def run(bun, root, phase1=False, phase2=False, phase3=False):
         if phase3:
             from tui_harmonization_phase3 import qualify
             qualify(project, other, request, attach, record, proxy, proxy_port, sessions, wait_for, viewport_markers, rss_kib, chat, MODEL)
+            return
+
+        if phase4:
+            from tui_harmonization_phase4 import qualify
+            qualify(root, project, request, attach, record, proxies, proxy_port, peer_port, session,
+                    chat, wait_for, viewport_markers)
             return
 
         left = attach(proxy_port, session, "left", shared=True)
@@ -756,11 +787,12 @@ def main():
     phase.add_argument("--phase1", action="store_true")
     phase.add_argument("--phase2", action="store_true")
     phase.add_argument("--phase3", action="store_true")
+    phase.add_argument("--phase4", action="store_true")
     args = parser.parse_args()
     assert args.bun and subprocess.check_output([args.bun, "--version"], text=True).strip() == "1.4.2"
     root = Path(tempfile.mkdtemp(prefix="positronic-plan29-"))
     print(f"Fixture evidence: {root}", flush=True)
-    run(str(Path(args.bun).resolve()), root, phase1=args.phase1, phase2=args.phase2, phase3=args.phase3)
+    run(str(Path(args.bun).resolve()), root, phase1=args.phase1, phase2=args.phase2, phase3=args.phase3, phase4=args.phase4)
 
 
 if __name__ == "__main__":

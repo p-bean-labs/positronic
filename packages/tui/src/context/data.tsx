@@ -18,7 +18,7 @@ import type {
   SkillV2Info,
   V2Event,
 } from "@opencode-ai/sdk/v2"
-import { createStore, produce } from "solid-js/store"
+import { createStore, produce, reconcile } from "solid-js/store"
 import { createSimpleContext } from "./helper"
 import { useSDK } from "./sdk"
 import { useEvent } from "./event"
@@ -36,7 +36,7 @@ type LocationData = {
 
 type Data = {
   session: {
-    info: Record<string, SessionV2Info>
+    info: Record<string, SessionV2Info | undefined>
     message: Record<string, SessionMessage[]>
     permission: Record<string, PermissionV2Request[]>
     question: Record<string, QuestionV2Request[]>
@@ -77,11 +77,8 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
     const locationRevisions = new Map<string, number>()
     const locationLoaded = new Set<string>()
     const locationRefs = new Map<string, LocationRef>()
-    const sessionRequests = new Map<string, number>()
-    const sessionRefreshes = new Map<string, Promise<void>>()
-    const sessionModels = new Map<string, SessionV2Info["model"]>()
-    const sessionModelRevisions = new Map<string, number>()
-    const [loadingSessions, setLoadingSessions] = createStore<Record<string, boolean>>({})
+    const sessionRefreshes = new Map<string, { dirty: boolean; task: Promise<void> }>()
+    const deletedSessions = new Set<string>()
     const [defaultLocation, setDefaultLocation] = createSignal<LocationRef>({
       directory: sdk.directory ?? process.cwd(),
     })
@@ -187,7 +184,12 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
             ),
           ])
           break
+        case "session.next.moved":
+        case "session.next.placement.changed":
+          refreshObservedSession(event.data.sessionID)
+          break
         case "session.next.agent.switched":
+          refreshObservedSession(event.data.sessionID)
           message.update(event.data.sessionID, (draft) => {
             message.prepend(draft, {
               id: event.data.messageID,
@@ -198,14 +200,7 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
           })
           break
         case "session.next.model.switched":
-          sessionModels.set(event.data.sessionID, event.data.model)
-          sessionModelRevisions.set(
-            event.data.sessionID,
-            (sessionModelRevisions.get(event.data.sessionID) ?? 0) + 1,
-          )
-          if (store.session.info[event.data.sessionID])
-            setStore("session", "info", event.data.sessionID, "model", event.data.model)
-          setLoadingSessions(event.data.sessionID, false)
+          refreshObservedSession(event.data.sessionID)
           message.update(event.data.sessionID, (draft) => {
             message.prepend(draft, {
               id: event.data.messageID,
@@ -489,8 +484,28 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
       }
     }
 
+    function refreshObservedSession(sessionID: string) {
+      if (!store.session.info[sessionID] && !sessionRefreshes.has(sessionID)) return
+      void result.session.refresh(sessionID, true).catch(() => undefined)
+    }
+
     onMount(() => {
       const unsub = events.subscribe((event, metadata) => {
+        if (event.type === "session.deleted") {
+          const id = event.properties.info.id
+          if (store.session.info[id] || sessionRefreshes.has(id)) {
+            deletedSessions.add(id)
+            setStore("session", "info", id, undefined)
+          }
+          return
+        }
+        if (event.type === "session.updated") {
+          const info = event.properties.info
+          const current = store.session.info[info.id]
+          if (current && locationKey(current.location) !== locationKey({ directory: info.directory, workspaceID: info.workspaceID })) {
+            refreshObservedSession(info.id)
+          }
+        }
         handleEvent({
           ...event,
           data: event.properties,
@@ -503,38 +518,35 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
     const result = {
       session: {
         get(sessionID: string) {
-          return loadingSessions[sessionID] ? undefined : store.session.info[sessionID]
+          return store.session.info[sessionID]
         },
-        setModel(sessionID: string, model: SessionV2Info["model"]) {
-          sessionModels.set(sessionID, model)
-          sessionModelRevisions.set(sessionID, (sessionModelRevisions.get(sessionID) ?? 0) + 1)
-          if (store.session.info[sessionID]) setStore("session", "info", sessionID, "model", model)
-        },
-        refresh(sessionID: string) {
+        refresh(sessionID: string, invalidate = false) {
+          if (deletedSessions.has(sessionID)) return Promise.resolve()
           const pending = sessionRefreshes.get(sessionID)
-          if (pending) return pending
-          const request = (sessionRequests.get(sessionID) ?? 0) + 1
-          const modelRevision = sessionModelRevisions.get(sessionID) ?? 0
-          sessionRequests.set(sessionID, request)
-          setLoadingSessions(sessionID, true)
-          const task = (async () => {
-            const result = await sdk.client.v2.session.get({ sessionID }, { throwOnError: true })
-            const history = await sdk.client.v2.session.history({ sessionID, limit: 100 }).catch(() => undefined)
-            const switched = history?.data?.data.findLast((event) => event.type === "session.next.model.switched")
-            const model =
-              (sessionModelRevisions.get(sessionID) ?? 0) !== modelRevision
-                ? sessionModels.get(sessionID)
-                : (switched?.data.model ?? result.data.data.model)
-            if (switched) sessionModels.set(sessionID, switched.data.model)
-            if (sessionRequests.get(sessionID) !== request) return
-            setStore("session", "info", sessionID, result.data.data)
-            if (model) setStore("session", "info", sessionID, "model", model)
-          })().finally(() => {
-            if (sessionRequests.get(sessionID) === request) setLoadingSessions(sessionID, false)
-            if (sessionRefreshes.get(sessionID) === task) sessionRefreshes.delete(sessionID)
-          })
-          sessionRefreshes.set(sessionID, task)
-          return task
+          if (pending) {
+            pending.dirty ||= invalidate
+            return pending.task
+          }
+          const refresh = { dirty: false, task: Promise.resolve() }
+          refresh.task = Promise.resolve().then(async () => {
+            do {
+              refresh.dirty = false
+              const signal = sdk.readSignal()
+              const response = await sdk.client.v2.session.get(
+                { sessionID },
+                { throwOnError: true, signal },
+              ).catch((error) => {
+                if (!refresh.dirty && !deletedSessions.has(sessionID)) throw error
+              })
+              if (deletedSessions.has(sessionID) || sdk.signal.aborted) return
+              if (refresh.dirty || !response) continue
+              signal.throwIfAborted()
+              // Replace the snapshot so removed selections and workspace IDs are cleared.
+              setStore("session", "info", sessionID, reconcile(response.data.data))
+            } while (refresh.dirty)
+          }).finally(() => sessionRefreshes.delete(sessionID))
+          sessionRefreshes.set(sessionID, refresh)
+          return refresh.task
         },
         message: {
           list(sessionID: string) {
@@ -590,7 +602,7 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
           list(location?: LocationRef) {
             return store.location[locationKey(location ?? defaultLocation())]?.agent
           },
-          refresh(ref?: LocationRef) {
+          refresh(ref?: LocationRef, force = false) {
             return refreshLocation(
               "agent",
               ref,
@@ -600,6 +612,7 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
                   location: result.data.location,
                 })),
               (key, value) => setStore("location", key, "agent", value),
+              force,
             )
           },
         },

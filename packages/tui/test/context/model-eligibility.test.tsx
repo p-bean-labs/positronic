@@ -40,6 +40,8 @@ test("uses the destination catalog for automatic selection and session switches"
   let connected = false
   let selected: { providerID: string; id: string; variant?: string } | undefined
   const switches: string[] = []
+  let holdOldCatalog: ((response: Response) => void) | undefined
+  let delayOldCatalog = false
   const model = (id: string, api: object) => ({
     id, providerID: "p", name: id, api, time: { released: 0 }, variants: [{ id: "careful", name: "Careful", headers: {}, body: {} }], cost: [],
     capabilities: { tools: false, input: ["text"], output: ["text"] },
@@ -54,15 +56,27 @@ test("uses the destination catalog for automatic selection and session switches"
       id: url.pathname.endsWith("ses_test") ? "ses_test" : "ses_legacy", projectID: "proj_test", title: "Test", location: { directory }, model: url.pathname.endsWith("ses_test") ? selected : undefined,
       cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, time: { created: 0, updated: 0 },
     } })
-    if (url.pathname === "/agent") return json([{ name: "build", mode: "primary", hidden: false }])
+    if (url.pathname === "/api/agent") return json({ location, data: [
+      { id: "build", mode: "primary", hidden: false },
+    ] })
     if (url.pathname === "/api/location") return json(location)
     if (url.pathname === "/api/provider") return json({ location, data: [{ id: "p", name: "Provider" }] })
     if (url.pathname === "/api/model") return json({ location, data: requested === other
       ? [model("beta", compatible), model("unsupported", { type: "native", id: "x", settings: {} })]
-      : [model("alpha", compatible), ...(connected ? [model("beta", compatible)] : []), model("unsupported", { type: "native", id: "x", settings: {} })] })
+      : [
+          model("alpha", compatible),
+          ...(connected ? [model("beta", compatible)] : []),
+          model("unsupported", { type: "native", id: "x", settings: {} }),
+          { ...model("disabled", compatible), enabled: false },
+          { ...model("obsolete", compatible), status: "deprecated" },
+        ] })
   }, events)
   const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input))
+    if (delayOldCatalog && url.pathname === "/api/model" && url.searchParams.get("location[directory]") === directory) {
+      delayOldCatalog = false
+      return new Promise<Response>((resolve) => { holdOldCatalog = resolve })
+    }
     if (url.pathname.endsWith("/model") && init?.method === "POST") {
       switches.push(String(init.body))
       selected = JSON.parse(String(init.body)).model
@@ -99,10 +113,20 @@ test("uses the destination catalog for automatic selection and session switches"
   try {
     await wait(() => !!local && local.model.ready && local.model.current()?.modelID === "alpha")
     expect(local.model.list().map((item) => item.id)).toEqual(["alpha"])
-    expect(await local.model.select({ providerID: "p", modelID: "unsupported" })).toBe(false)
+    expect(local.agent.current()?.name).toBe("build")
+    for (const modelID of ["unsupported", "disabled", "obsolete"]) {
+      expect(await local.model.select({ providerID: "p", modelID })).toBe(false)
+    }
+    expect(await local.model.select({ providerID: "p", modelID: "alpha" }, { variant: "missing" })).toBe(false)
     expect(switches).toEqual([])
+    delayOldCatalog = true
+    const oldCatalog = data.location.model.refresh({ directory }, true)
+    await wait(() => holdOldCatalog !== undefined)
     destination.setDestination({ type: "directory", directory: other, subdirectory: false })
     await wait(() => local.model.current()?.modelID === "beta")
+    holdOldCatalog?.(json({ location: { directory }, data: [model("alpha", compatible)] }))
+    await oldCatalog
+    expect(local.model.list().map((item) => item.id)).toEqual(["beta"])
     expect(await local.model.select({ providerID: "p", modelID: "beta" })).toBe(true)
     expect(switches).toEqual([])
     destination.setWorkspaceID("ws_test")
@@ -129,13 +153,14 @@ test("uses the destination catalog for automatic selection and session switches"
     expect(local.model.parsed().model).toBe("beta")
     expect(local.model.location()).toEqual({ directory })
     expect(data.session.get("ses_test")?.model).toEqual(selected)
-    expect(data.session.get("ses_test")?.location).toEqual(local.model.location())
+    expect(data.session.get("ses_test")?.location).toEqual({ directory })
     connected = false
     events.emit({ directory, project: "proj_test", payload: { id: "evt2", type: "integration.updated", properties: {} } })
     await wait(() => !local.model.list().some((item) => item.id === "beta"))
     expect(local.model.current()).toEqual({ providerID: "p", modelID: "beta" })
     expect(await local.model.select({ providerID: "p", modelID: "alpha" })).toBe(true)
     expect(local.model.current()?.modelID).toBe("alpha")
+    expect(local.model.variant.selected()).toBeUndefined()
     connected = true
     sync.set("session", (items) => [...items, { id: "ses_legacy", slug: "legacy", directory, title: "Legacy", projectID: "proj_test", version: "1", time: { created: 0, updated: 0 } }])
     sync.set("message", "ses_legacy", [

@@ -39,7 +39,7 @@ index bc8c1181e9e5cc7cabcad5ca14b6ec7166415e72..ca39346c287beecd1af1f26e5730194e
      "opentui-spinner": "catalog:",
      "remeda": "catalog:",
 diff --git c/packages/tui/src/app.tsx i/packages/tui/src/app.tsx
-index 6852311f9e845639027804d8d18c7b3c23475b6e..92b8e81b810281f1a20bd6c3e42aa9154c1ea440 100644
+index 6852311f9e845639027804d8d18c7b3c23475b6e..26e63fde14b0342001fbe52c01611dbbd2de6df1 100644
 --- c/packages/tui/src/app.tsx
 +++ i/packages/tui/src/app.tsx
 @@ -86,6 +86,15 @@ import * as TuiAudio from "./audio"
@@ -217,7 +217,7 @@ index 6852311f9e845639027804d8d18c7b3c23475b6e..92b8e81b810281f1a20bd6c3e42aa915
    const [ready, setReady] = createSignal(false)
    props.pluginHost
      .start({
-@@ -456,24 +520,24 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
+@@ -456,31 +520,30 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
      if (!terminalTitleEnabled() || Flag.OPENCODE_DISABLE_TERMINAL_TITLE) return
  
      if (route.data.type === "home") {
@@ -246,7 +246,14 @@ index 6852311f9e845639027804d8d18c7b3c23475b6e..92b8e81b810281f1a20bd6c3e42aa915
      }
    })
  
-@@ -489,7 +553,6 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
+   const args = useArgs()
+   onMount(() => {
+     batch(() => {
+-      if (args.agent) local.agent.set(args.agent)
+       if (args.model) {
+         const { providerID, modelID } = Model.parse(args.model)
+         if (!providerID || !modelID)
+@@ -489,7 +552,6 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
              message: `Invalid model format: ${args.model}`,
              duration: 3000,
            })
@@ -254,6 +261,16 @@ index 6852311f9e845639027804d8d18c7b3c23475b6e..92b8e81b810281f1a20bd6c3e42aa915
        }
        if (args.sessionID && !args.fork) {
          route.navigate({
+@@ -541,7 +603,8 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
+ 
+   createEffect(
+     on(
+-      () => sync.status === "complete" && sync.data.provider.length === 0,
++      () => route.data.type === "home" && sync.status === "complete" &&
++        local.model.catalogReady() && local.model.list().length === 0,
+       (isEmpty, wasEmpty) => {
+         // only trigger when we transition into an empty-provider state
+         if (!isEmpty || wasEmpty) return
 @@ -560,6 +623,12 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
    })
    const appCommands = createMemo(() =>
@@ -346,6 +363,37 @@ index 6852311f9e845639027804d8d18c7b3c23475b6e..92b8e81b810281f1a20bd6c3e42aa915
            <Switch>
              <Match when={route.data.type === "home"}>
                <Home />
+diff --git c/packages/tui/src/component/dialog-agent.tsx i/packages/tui/src/component/dialog-agent.tsx
+index 3d2928910bec819371eff1fb529bac5f4f17c30a..1838f6720a7ccbde1d566085c0c34f14c1647606 100644
+--- c/packages/tui/src/component/dialog-agent.tsx
++++ i/packages/tui/src/component/dialog-agent.tsx
+@@ -1,4 +1,4 @@
+-import { createMemo } from "solid-js"
++import { createMemo, onCleanup } from "solid-js"
+ import { useLocal } from "../context/local"
+ import { DialogSelect } from "../ui/dialog-select"
+ import { useDialog } from "../ui/dialog"
+@@ -6,6 +6,8 @@ import { useDialog } from "../ui/dialog"
+ export function DialogAgent() {
+   const local = useLocal()
+   const dialog = useDialog()
++  let active = true
++  onCleanup(() => { active = false })
+ 
+   const options = createMemo(() =>
+     local.agent.list().map((item) => {
+@@ -22,9 +24,8 @@ export function DialogAgent() {
+       title="Select agent"
+       current={local.agent.current()?.name}
+       options={options()}
+-      onSelect={(option) => {
+-        local.agent.set(option.value)
+-        dialog.clear()
++      onSelect={async (option) => {
++        if (await local.agent.set(option.value) && active) dialog.clear()
+       }}
+     />
+   )
 diff --git c/packages/tui/src/component/dialog-mcp.tsx i/packages/tui/src/component/dialog-mcp.tsx
 index c48c0f8ee188605c4986ef0e1d2e20ded0d8ba61..aae2115d41968fc592019d11abd402e8c7728c6a 100644
 --- c/packages/tui/src/component/dialog-mcp.tsx
@@ -394,11 +442,12 @@ index c48c0f8ee188605c4986ef0e1d2e20ded0d8ba61..aae2115d41968fc592019d11abd402e8
            console.error("Failed to toggle MCP:", error)
          } finally {
 diff --git c/packages/tui/src/component/dialog-model.tsx i/packages/tui/src/component/dialog-model.tsx
-index 38db569aaa24947987415dc96f7cf3ec65075382..3c0b6ca8f2ed567360eddc87f3d0bb0096c39208 100644
+index 38db569aaa24947987415dc96f7cf3ec65075382..c51b2412e791831f392a145bdd8eff25866ebfed 100644
 --- c/packages/tui/src/component/dialog-model.tsx
 +++ i/packages/tui/src/component/dialog-model.tsx
-@@ -1,49 +1,60 @@
- import { createMemo, createSignal } from "solid-js"
+@@ -1,49 +1,52 @@
+-import { createMemo, createSignal } from "solid-js"
++import { createMemo, createSignal, onCleanup } from "solid-js"
  import { useLocal } from "../context/local"
 -import { map, pipe, flatMap, entries, filter, sortBy, take } from "remeda"
 +import { map, pipe, sortBy, take } from "remeda"
@@ -409,16 +458,13 @@ index 38db569aaa24947987415dc96f7cf3ec65075382..3c0b6ca8f2ed567360eddc87f3d0bb00
  import * as fuzzysort from "fuzzysort"
 -import { useConnected } from "./use-connected"
 -import { useSync } from "../context/sync"
-+import { useRoute } from "../context/route"
 +import { useData } from "../context/data"
-+import { eligibleLocationModels } from "../context/local"
 +import { useTheme } from "../context/theme"
  
  export function DialogModel(props: { providerID?: string }) {
    const local = useLocal()
 -  const sync = useSync()
    const dialog = useDialog()
-+  const route = useRoute()
 +  const data = useData()
 +  const { theme } = useTheme()
 +  const providerList = () => data.location.provider.list(local.model.location()) ?? []
@@ -426,15 +472,10 @@ index 38db569aaa24947987415dc96f7cf3ec65075382..3c0b6ca8f2ed567360eddc87f3d0bb00
  
 -  const connected = useConnected()
    const providers = createDialogProviderOptions()
-+  const locationModels = createMemo(() => {
-+    const location = local.model.location()
-+    return location ? eligibleLocationModels(data.location.model.list(location) ?? []) : []
-+  })
-+  const catalogLoaded = createMemo(() => {
-+    const location = local.model.location()
-+    return location !== undefined && data.location.model.list(location) !== undefined
-+  })
-+  const hasEligibleModels = createMemo(() => locationModels().length > 0)
++  const catalogLoaded = local.model.catalogReady
++  const hasEligibleModels = () => local.model.list().length > 0
++  let active = true
++  onCleanup(() => { active = false })
  
 -  const showExtra = createMemo(() => connected() && !props.providerID)
 +  const showExtra = createMemo(() => catalogLoaded() && hasEligibleModels() && !props.providerID)
@@ -473,7 +514,7 @@ index 38db569aaa24947987415dc96f7cf3ec65075382..3c0b6ca8f2ed567360eddc87f3d0bb00
              },
            },
          ]
-@@ -58,54 +69,27 @@ export function DialogModel(props: { providerID?: string }) {
+@@ -58,54 +61,27 @@ export function DialogModel(props: { providerID?: string }) {
        "Recent",
      )
  
@@ -538,11 +579,11 @@ index 38db569aaa24947987415dc96f7cf3ec65075382..3c0b6ca8f2ed567360eddc87f3d0bb00
      )
  
 -    const popularProviders = !connected()
-+    const popularProviders = !catalogLoaded() || !hasEligibleModels()
++    const popularProviders = catalogLoaded() && !hasEligibleModels()
        ? pipe(
            providers(),
            map((option) => ({
-@@ -130,7 +114,7 @@ export function DialogModel(props: { providerID?: string }) {
+@@ -130,7 +106,7 @@ export function DialogModel(props: { providerID?: string }) {
    })
  
    const provider = createMemo(() =>
@@ -551,28 +592,18 @@ index 38db569aaa24947987415dc96f7cf3ec65075382..3c0b6ca8f2ed567360eddc87f3d0bb00
    )
  
    const title = createMemo(() => {
-@@ -139,8 +123,9 @@ export function DialogModel(props: { providerID?: string }) {
+@@ -139,8 +115,8 @@ export function DialogModel(props: { providerID?: string }) {
      return value.name
    })
  
 -  function onSelect(providerID: string, modelID: string) {
 -    local.model.set({ providerID, modelID }, { recent: true })
 +  async function onSelect(providerID: string, modelID: string) {
-+    const sessionID = route.data.type === "session" ? route.data.sessionID : undefined
-+    if (!(await local.model.select({ providerID, modelID }, { recent: true }))) return
++    if (!(await local.model.select({ providerID, modelID }, { recent: true })) || !active) return
      const list = local.model.variant.list()
      const cur = local.model.variant.selected()
      if (cur === "default" || (cur && list.includes(cur))) {
-@@ -148,7 +133,7 @@ export function DialogModel(props: { providerID?: string }) {
-       return
-     }
-     if (list.length > 0) {
--      dialog.replace(() => <DialogVariant />)
-+      dialog.replace(() => <DialogVariant sessionID={sessionID} />)
-       return
-     }
-     dialog.clear()
-@@ -157,10 +142,17 @@ export function DialogModel(props: { providerID?: string }) {
+@@ -157,10 +133,17 @@ export function DialogModel(props: { providerID?: string }) {
    return (
      <DialogSelect<ReturnType<typeof options>[number]["value"]>
        options={options()}
@@ -591,7 +622,7 @@ index 38db569aaa24947987415dc96f7cf3ec65075382..3c0b6ca8f2ed567360eddc87f3d0bb00
            onTrigger() {
              dialog.replace(() => <DialogProvider />)
            },
-@@ -168,7 +160,7 @@ export function DialogModel(props: { providerID?: string }) {
+@@ -168,7 +151,7 @@ export function DialogModel(props: { providerID?: string }) {
          {
            command: "model.dialog.favorite",
            title: "Favorite",
@@ -898,6 +929,109 @@ index 9fd8049e1e4a59044820565e3d53c331a1f72849..73224985ec9150c8569f9c8049a8aa06
 +    </Show>
    )
  }
+diff --git c/packages/tui/src/component/dialog-stash.tsx i/packages/tui/src/component/dialog-stash.tsx
+index b306087c91d77824f3cf39537ae3413bb55473b0..7502809b1e9b174d2aa419d1cfb0f90870041fa0 100644
+--- c/packages/tui/src/component/dialog-stash.tsx
++++ i/packages/tui/src/component/dialog-stash.tsx
+@@ -1,10 +1,11 @@
+ import { useDialog } from "../ui/dialog"
+ import { DialogSelect } from "../ui/dialog-select"
+-import { createMemo, createSignal } from "solid-js"
++import { createMemo, createSignal, onCleanup, onMount } from "solid-js"
+ import { Locale } from "../util/locale"
+ import { useTheme } from "../context/theme"
+-import { usePromptStash, type StashEntry } from "./prompt/stash"
++import { stashKey, usePromptStash } from "./prompt/stash"
+ import { useCommandShortcut } from "../keymap"
++import { useToast } from "../ui/toast"
+ 
+ function getRelativeTime(timestamp: number): string {
+   const now = Date.now()
+@@ -26,25 +27,32 @@ function getStashPreview(input: string, maxLength: number = 50): string {
+   return Locale.truncate(firstLine, maxLength)
+ }
+ 
+-export function DialogStash(props: { onSelect: (entry: StashEntry) => void }) {
++export function DialogStash(props: { onSelect: (key: string) => Promise<boolean> }) {
+   const dialog = useDialog()
++  let active = true
++  onCleanup(() => { active = false })
+   const stash = usePromptStash()
+   const { theme } = useTheme()
+ 
+-  const [toDelete, setToDelete] = createSignal<number>()
++  const [toDelete, setToDelete] = createSignal<string>()
++  const [pending, setPending] = createSignal(false)
++  const toast = useToast()
++  const report = (error: unknown) => toast.show({ title: "Unable to update stash", message: String(error), variant: "error" })
++  onMount(() => void stash.refresh().catch(report))
+   const deleteHint = useCommandShortcut("stash.delete")
+ 
+   const options = createMemo(() => {
+     const entries = stash.list()
+     // Show most recent first
+     return entries
+-      .map((entry, index) => {
+-        const isDeleting = toDelete() === index
++      .map((entry) => {
++        const key = stashKey(entry)
++        const isDeleting = toDelete() === key
+         const lineCount = (entry.input.match(/\n/g)?.length ?? 0) + 1
+         return {
+           title: isDeleting ? `Press ${deleteHint()} again to confirm` : getStashPreview(entry.input),
+           bg: isDeleting ? theme.error : undefined,
+-          value: index,
++          value: key,
+           description: getRelativeTime(entry.timestamp),
+           footer: lineCount > 1 ? `~${lineCount} lines` : undefined,
+         }
+@@ -59,26 +67,34 @@ export function DialogStash(props: { onSelect: (entry: StashEntry) => void }) {
+       onMove={() => {
+         setToDelete(undefined)
+       }}
+-      onSelect={(option) => {
+-        const entries = stash.list()
+-        const entry = entries[option.value]
+-        if (entry) {
+-          stash.remove(option.value)
+-          props.onSelect(entry)
++      onSelect={async (option) => {
++        if (pending()) return
++        setPending(true)
++        try {
++          if (await props.onSelect(option.value) && active) dialog.clear()
++        } finally {
++          setPending(false)
+         }
+-        dialog.clear()
+       }}
+       actions={[
+         {
+           command: "stash.delete",
+           title: "delete",
+-          onTrigger: (option) => {
+-            if (toDelete() === option.value) {
+-              stash.remove(option.value)
+-              setToDelete(undefined)
++          onTrigger: async (option) => {
++            if (pending()) return
++            if (toDelete() !== option.value) {
++              setToDelete(option.value)
+               return
+             }
+-            setToDelete(option.value)
++            setPending(true)
++            try {
++              await stash.remove(option.value)
++              setToDelete(undefined)
++            } catch (error) {
++              report(error)
++            } finally {
++              setPending(false)
++            }
+           },
+         },
+       ]}
 diff --git c/packages/tui/src/component/dialog-status.tsx i/packages/tui/src/component/dialog-status.tsx
 index 6c8fabdbb3a3f4900c1996a2b7b150325f01ecbf..4aae01e8e765920879a7f29bc9c39c7d288e743c 100644
 --- c/packages/tui/src/component/dialog-status.tsx
@@ -931,48 +1065,24 @@ index 6c8fabdbb3a3f4900c1996a2b7b150325f01ecbf..4aae01e8e765920879a7f29bc9c39c7d
          <box>
            <text fg={theme.text}>{Object.keys(sync.data.mcp).length} MCP Servers</text>
 diff --git c/packages/tui/src/component/dialog-variant.tsx i/packages/tui/src/component/dialog-variant.tsx
-index cbff7cd4fe63f0d1e0f054eb1aca9f1a4d51a5e2..92142be32960d5d2a72455108a3daad48283ebb7 100644
+index cbff7cd4fe63f0d1e0f054eb1aca9f1a4d51a5e2..a4d9a0a9e582493b0f1aacd43d2d52c84677aa5c 100644
 --- c/packages/tui/src/component/dialog-variant.tsx
 +++ i/packages/tui/src/component/dialog-variant.tsx
-@@ -2,28 +2,53 @@ import { createMemo } from "solid-js"
+@@ -1,4 +1,4 @@
+-import { createMemo } from "solid-js"
++import { createMemo, onCleanup } from "solid-js"
  import { useLocal } from "../context/local"
  import { DialogSelect } from "../ui/dialog-select"
  import { useDialog } from "../ui/dialog"
-+import { useSDK } from "../context/sdk"
-+import { useToast } from "../ui/toast"
-+import { useData } from "../context/data"
- 
--export function DialogVariant() {
-+export function DialogVariant(props: { sessionID?: string }) {
+@@ -6,24 +6,24 @@ import { useDialog } from "../ui/dialog"
+ export function DialogVariant() {
    const local = useLocal()
    const dialog = useDialog()
-+  const sdk = useSDK()
-+  const toast = useToast()
-+  const data = useData()
++  let active = true
++  onCleanup(() => { active = false })
 +
 +  async function select(variant: string | undefined) {
-+    const model = local.model.current()
-+    if (!model) return
-+    if (props.sessionID) {
-+      try {
-+        const response = await sdk.request(`/api/session/${encodeURIComponent(props.sessionID)}/model`, {
-+          method: "POST",
-+          headers: { "content-type": "application/json" },
-+          body: JSON.stringify({ model: { providerID: model.providerID, id: model.modelID, variant } }),
-+        })
-+        if (!response.ok) throw new Error(`model variant switch failed (${response.status})`)
-+      } catch (error) {
-+        toast.show({
-+          title: "Failed to switch model variant",
-+          message: `The session still uses its previous model variant: ${error instanceof Error ? error.message : String(error)}`,
-+          variant: "error",
-+        })
-+        return
-+      }
-+      data.session.setModel(props.sessionID, { providerID: model.providerID, id: model.modelID, variant })
-+    }
-+    local.model.variant.set(variant)
-+    dialog.clear()
++    if (await local.model.variant.set(variant) && active) dialog.clear()
 +  }
  
    const options = createMemo(() => {
@@ -997,6 +1107,15 @@ index cbff7cd4fe63f0d1e0f054eb1aca9f1a4d51a5e2..92142be32960d5d2a72455108a3daad4
        })),
      ]
    })
+@@ -32,7 +32,7 @@ export function DialogVariant() {
+     <DialogSelect<string>
+       options={options()}
+       title={"Select variant"}
+-      current={local.model.variant.selected()}
++      current={local.model.variant.selected() ?? "default"}
+       flat={true}
+     />
+   )
 diff --git c/packages/tui/src/component/error-component.tsx i/packages/tui/src/component/error-component.tsx
 index 48f5f93309fb09568f3859e4a6ec154be0c28e8d..2a60ffc7f7e3a73a82f9ed6e89c564ffcdb1b83f 100644
 --- c/packages/tui/src/component/error-component.tsx
@@ -1057,7 +1176,7 @@ index 099fa9d83eb71edda0af9907a783233216affdab..e809eda7a2d68d5226485e99f4daae3d
          onSelect: () => {
            const newText = "/" + serverCommand.name + " "
 diff --git c/packages/tui/src/component/prompt/index.tsx i/packages/tui/src/component/prompt/index.tsx
-index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f7a95cd1f 100644
+index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..5a81ef50e426a460351903ee6049942d1735067b 100644
 --- c/packages/tui/src/component/prompt/index.tsx
 +++ i/packages/tui/src/component/prompt/index.tsx
 @@ -24,16 +24,21 @@ import { useSDK } from "../../context/sdk"
@@ -1075,19 +1194,21 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
 +import { createHistoryNavigation, usePromptHistory, type PromptInfo } from "../../prompt/history"
  import { computePromptTraits } from "../../prompt/traits"
 -import { expandPastedTextPlaceholders, expandTrackedPastedText } from "../../prompt/part"
+-import { usePromptStash } from "../../prompt/stash"
 +import { createPromptAdmission } from "../../prompt/admission"
 +import { expandSelectedPastedText, expandTrackedPastedText, pastedTextPart, preparePromptPayload, reconcilePromptParts, restoreEditedMentions, trackedPastedTextRanges } from "../../prompt/part"
 +import { parseProjectClose, parseProjectOpen, parseSlashCommandInput } from "./commands"
 +import { usePlacement } from "../../context/placement"
- import { usePromptStash } from "../../prompt/stash"
++import { usePromptStash, type StashEntry } from "../../prompt/stash"
 +import { usePromptDraft } from "../../prompt/draft"
  import { DialogStash } from "../dialog-stash"
  import { type AutocompleteRef, Autocomplete } from "./autocomplete"
  import { useRenderer, useTerminalDimensions, type JSX } from "@opentui/solid"
-@@ -51,16 +56,31 @@ import { createFadeIn } from "../../util/signal"
+@@ -50,17 +55,31 @@ import { useKV } from "../../context/kv"
+ import { createFadeIn } from "../../util/signal"
  import { DialogSkill } from "../dialog-skill"
  import { DialogWorkspaceUnavailable } from "../dialog-workspace-unavailable"
- import { useArgs } from "../../context/args"
+-import { useArgs } from "../../context/args"
 -import { OPENCODE_BASE_MODE, useBindings, useCommandShortcut, useLeaderActive, useOpencodeKeymap } from "../../keymap"
 +import {
 +  OPENCODE_BASE_MODE,
@@ -1117,7 +1238,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
    sessionID?: string
    visible?: boolean
    disabled?: boolean
-@@ -88,6 +108,7 @@ function pastedFilepath(value: string, platform: string) {
+@@ -88,6 +107,7 @@ function pastedFilepath(value: string, platform: string) {
  
  export type PromptRef = {
    focused: boolean
@@ -1125,7 +1246,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
    current: PromptInfo
    set(prompt: PromptInfo): void
    reset(): void
-@@ -138,13 +159,14 @@ function formatEditorContext(selection: EditorSelection) {
+@@ -138,31 +158,36 @@ function formatEditorContext(selection: EditorSelection) {
    return `<system-reminder>${ranges.join("\n")} This may or may not be relevant to the current task.</system-reminder>\n`
  }
  
@@ -1140,8 +1261,9 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
 +  const commandSlashes = useCommandSlashes()
    const leader = useLeaderActive()
    const local = useLocal()
-   const args = useArgs()
-@@ -153,16 +175,21 @@ export function Prompt(props: PromptProps) {
+-  const args = useArgs()
+   const paths = useTuiPaths()
+   const location = useLocation()
    const terminalEnvironment = useTuiTerminalEnvironment()
    const clipboard = useClipboard()
    const sdk = useSDK()
@@ -1163,7 +1285,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
    const keymap = useOpencodeKeymap()
    const agentShortcut = useCommandShortcut("agent.cycle")
    const paletteShortcut = useCommandShortcut("command.palette.show")
-@@ -209,6 +236,12 @@ export function Prompt(props: PromptProps) {
+@@ -209,6 +234,12 @@ export function Prompt(props: PromptProps) {
    const [auto, setAuto] = createSignal<AutocompleteRef>()
    const workspace = usePromptWorkspace(props.sessionID)
    const move = usePromptMove({ projectID: project.project, sessionID: () => props.sessionID })
@@ -1176,15 +1298,24 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
    const [cursorVersion, setCursorVersion] = createSignal(0)
    const currentProviderLabel = createMemo(() => local.model.parsed().provider)
    const hasRightContent = createMemo(() => Boolean(props.right))
-@@ -232,6 +265,7 @@ export function Prompt(props: PromptProps) {
+@@ -232,7 +263,16 @@ export function Prompt(props: PromptProps) {
    const agentStyleId = syntax().getStyleId("extmark.agent")!
    const pasteStyleId = syntax().getStyleId("extmark.paste")!
    let promptPartTypeId = 0
 +  const removedParts = new Map<number, PromptInfo["parts"][number]>()
    const event = useEvent()
++  let lastSelectionFailure: string | undefined
++  onCleanup(event.on("session.next.preparation.failed", (evt) => {
++    const failure = evt.properties
++    if (failure.sessionID !== props.sessionID || failure.messageID === lastSelectionFailure) return
++    if (failure.code !== "model-unavailable" && failure.code !== "variant-unavailable" && failure.code !== "unsupported-api") return
++    lastSelectionFailure = failure.messageID
++    toast.show({ variant: "warning", message: failure.message })
++  }))
  
    event.on("tui.prompt.append", (evt, { workspace }) => {
-@@ -241,7 +275,6 @@ export function Prompt(props: PromptProps) {
+     if (workspace !== project.workspace.current()) return
+@@ -241,7 +281,6 @@ export function Prompt(props: PromptProps) {
      setTimeout(() => {
        // setTimeout is a workaround and needs to be addressed properly
        if (!input || input.isDestroyed) return
@@ -1192,7 +1323,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
        input.gotoBufferEnd()
        renderer.requestRender()
      }, 0)
-@@ -285,7 +318,6 @@ export function Prompt(props: PromptProps) {
+@@ -285,7 +324,6 @@ export function Prompt(props: PromptProps) {
      prompt: PromptInfo
      mode: "normal" | "shell"
      extmarkToPartIndex: Map<number, number>
@@ -1200,7 +1331,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
      placeholder: number
    }>({
      placeholder: randomIndex(list().length),
-@@ -295,13 +327,39 @@ export function Prompt(props: PromptProps) {
+@@ -295,43 +333,45 @@ export function Prompt(props: PromptProps) {
      },
      mode: "normal",
      extmarkToPartIndex: new Map(),
@@ -1242,27 +1373,37 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
          setStore("placeholder", randomIndex(list().length))
        },
        { defer: true },
-@@ -315,7 +373,7 @@ export function Prompt(props: PromptProps) {
-     const msg = lastUserMessage()
+     ),
+   )
  
-     if (sessionID !== syncedSessionID) {
+-  // Initialize agent/model/variant from last user message when session changes
+-  let syncedSessionID: string | undefined
+-  createEffect(() => {
+-    const sessionID = props.sessionID
+-    const msg = lastUserMessage()
+-
+-    if (sessionID !== syncedSessionID) {
 -      if (!sessionID || !msg) return
-+      if (!sessionID || !msg || !data.session.get(sessionID)) return
- 
-       syncedSessionID = sessionID
- 
-@@ -324,10 +382,6 @@ export function Prompt(props: PromptProps) {
-       if (msg.agent && isPrimaryAgent) {
-         // Keep command line --agent if specified.
-         if (!args.agent) local.agent.set(msg.agent)
+-
+-      syncedSessionID = sessionID
+-
+-      // Only set agent if it's a primary agent (not a subagent)
+-      const isPrimaryAgent = local.agent.list().some((x) => x.name === msg.agent)
+-      if (msg.agent && isPrimaryAgent) {
+-        // Keep command line --agent if specified.
+-        if (!args.agent) local.agent.set(msg.agent)
 -        if (msg.model) {
 -          local.model.set(msg.model)
 -          local.model.variant.set(msg.model.variant)
 -        }
-       }
-     }
-   })
-@@ -389,37 +443,6 @@ export function Prompt(props: PromptProps) {
+-      }
+-    }
+-  })
+-
+   const promptCommands = createMemo(() =>
+     [
+       {
+@@ -389,37 +429,6 @@ export function Prompt(props: PromptProps) {
            }
          },
        },
@@ -1300,7 +1441,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
        {
          title: "Open editor",
          category: "Session",
-@@ -429,17 +452,12 @@ export function Prompt(props: PromptProps) {
+@@ -429,17 +438,12 @@ export function Prompt(props: PromptProps) {
            dialog.clear()
  
            // replace summarized text parts with the actual text
@@ -1321,7 +1462,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
              renderer,
              value,
              cwd:
-@@ -447,60 +465,14 @@ export function Prompt(props: PromptProps) {
+@@ -447,60 +451,14 @@ export function Prompt(props: PromptProps) {
                project.instance.directory() ||
                paths.cwd,
            })
@@ -1386,7 +1527,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
  
            setStore("prompt", {
              input: normalized,
-@@ -509,7 +481,7 @@ export function Prompt(props: PromptProps) {
+@@ -509,7 +467,7 @@ export function Prompt(props: PromptProps) {
              parts: updatedNonTextParts,
            })
            restoreExtmarksFromParts(updatedNonTextParts)
@@ -1395,7 +1536,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
          },
        },
        {
-@@ -573,13 +545,15 @@ export function Prompt(props: PromptProps) {
+@@ -573,13 +531,15 @@ export function Prompt(props: PromptProps) {
        "prompt.stash.pop",
        "prompt.stash.list",
        "prompt.skills",
@@ -1412,7 +1553,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
      get focused() {
        return input.focused
      },
-@@ -599,6 +573,8 @@ export function Prompt(props: PromptProps) {
+@@ -599,6 +559,8 @@ export function Prompt(props: PromptProps) {
        input.gotoBufferEnd()
      },
      reset() {
@@ -1421,7 +1562,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
        input.clear()
        input.extmarks.clear()
        setStore("prompt", {
-@@ -613,10 +589,11 @@ export function Prompt(props: PromptProps) {
+@@ -613,10 +575,11 @@ export function Prompt(props: PromptProps) {
    }
  
    onMount(() => {
@@ -1434,7 +1575,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
        input.setText(saved.prompt.input)
        setStore("prompt", saved.prompt)
        restoreExtmarksFromParts(saved.prompt.parts)
-@@ -626,7 +603,12 @@ export function Prompt(props: PromptProps) {
+@@ -626,7 +589,12 @@ export function Prompt(props: PromptProps) {
  
    onCleanup(() => {
      if (store.prompt.input) {
@@ -1448,7 +1589,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
      }
      setInputTarget(undefined)
      props.ref?.(undefined)
-@@ -657,6 +639,7 @@ export function Prompt(props: PromptProps) {
+@@ -657,6 +625,7 @@ export function Prompt(props: PromptProps) {
  
    function restoreExtmarksFromParts(parts: PromptInfo["parts"]) {
      input.extmarks.clear()
@@ -1456,7 +1597,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
      setStore("extmarkToPartIndex", new Map())
  
      parts.forEach((part, partIndex) => {
-@@ -701,36 +684,14 @@ export function Prompt(props: PromptProps) {
+@@ -701,36 +670,58 @@ export function Prompt(props: PromptProps) {
  
    function syncExtmarksWithPromptParts() {
      const allExtmarks = input.extmarks.getAllForTypeId(promptPartTypeId)
@@ -1497,10 +1638,116 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
      )
 +    setStore("prompt", "parts", result.parts)
 +    setStore("extmarkToPartIndex", result.indexes)
++  }
++
++  const [stashBusy, setStashBusy] = createSignal(false)
++
++  async function stashAction(action: "save" | (() => Promise<StashEntry | undefined>)) {
++    if (stashBusy()) return false
++    const target = input
++    const sessionID = props.sessionID
++    const prompt = structuredClone(unwrap(store.prompt))
++    const current = () => !target.isDestroyed && target === input && props.sessionID === sessionID &&
++      target.plainText === prompt.input && JSON.stringify(store.prompt) === JSON.stringify(prompt)
++    setStashBusy(true)
++    try {
++      if (action === "save") {
++        if (!prompt.input) return false
++        await stash.push({ input: prompt.input, parts: prompt.parts })
++        if (current()) {
++          input.extmarks.clear()
++          input.clear()
++          setStore("prompt", { input: "", parts: [] })
++          setStore("extmarkToPartIndex", new Map())
++        }
++        return true
++      }
++      const entry = await action()
++      if (!entry) {
++        toast.show({ message: "Stash entry is no longer available", variant: "info" })
++        return false
++      }
++      if (!current()) {
++        await stash.push(entry)
++        return false
++      }
++      input.setText(entry.input)
++      setStore("prompt", { input: entry.input, parts: entry.parts })
++      restoreExtmarksFromParts(entry.parts)
++      input.gotoBufferEnd()
++      return true
++    } catch (error) {
++      toast.show({ title: "Unable to update stash", message: errorMessage(error), variant: "error" })
++      return false
++    } finally {
++      setStashBusy(false)
++    }
    }
  
    const stashCommands = createMemo(() =>
-@@ -843,7 +804,7 @@ export function Prompt(props: PromptProps) {
+@@ -739,53 +730,26 @@ export function Prompt(props: PromptProps) {
+         title: "Stash prompt",
+         name: "prompt.stash",
+         category: "Prompt",
+-        enabled: !!store.prompt.input,
+-        run: () => {
+-          if (!store.prompt.input) return
+-          stash.push({
+-            input: store.prompt.input,
+-            parts: store.prompt.parts,
+-          })
+-          input.extmarks.clear()
+-          input.clear()
+-          setStore("prompt", { input: "", parts: [] })
+-          setStore("extmarkToPartIndex", new Map())
+-          dialog.clear()
++        enabled: !!store.prompt.input && !stashBusy(),
++        run: async () => {
++          if (await stashAction("save")) dialog.clear()
+         },
+       },
+       {
+         title: "Stash pop",
+         name: "prompt.stash.pop",
+         category: "Prompt",
+-        enabled: stash.list().length > 0,
+-        run: () => {
+-          const entry = stash.pop()
+-          if (entry) {
+-            input.setText(entry.input)
+-            setStore("prompt", { input: entry.input, parts: entry.parts })
+-            restoreExtmarksFromParts(entry.parts)
+-            input.gotoBufferEnd()
+-          }
+-          dialog.clear()
++        enabled: !stashBusy(),
++        run: async () => {
++          if (await stashAction(stash.pop)) dialog.clear()
+         },
+       },
+       {
+         title: "Stash list",
+         name: "prompt.stash.list",
+         category: "Prompt",
+-        enabled: stash.list().length > 0,
+-        run: () => {
+-          dialog.replace(() => (
+-            <DialogStash
+-              onSelect={(entry) => {
+-                input.setText(entry.input)
+-                setStore("prompt", { input: entry.input, parts: entry.parts })
+-                restoreExtmarksFromParts(entry.parts)
+-                input.gotoBufferEnd()
+-              }}
+-            />
+-          ))
+-        },
++        enabled: !stashBusy(),
++        run: () => dialog.replace(() => <DialogStash onSelect={(key) => stashAction(() => stash.remove(key))} />),
+       },
+     ].map((entry) => ({
+       namespace: "palette",
+@@ -843,7 +807,7 @@ export function Prompt(props: PromptProps) {
    useBindings(() => {
      return {
        target: inputTarget,
@@ -1509,7 +1756,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
        bindings: [{ key: "escape", desc: "Exit shell mode", group: "Prompt", cmd: () => setStore("mode", "normal") }],
      }
    })
-@@ -877,13 +838,16 @@ export function Prompt(props: PromptProps) {
+@@ -877,13 +841,16 @@ export function Prompt(props: PromptProps) {
                return false
              }
  
@@ -1532,7 +1779,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
            },
          },
        ],
-@@ -913,13 +877,16 @@ export function Prompt(props: PromptProps) {
+@@ -913,13 +880,16 @@ export function Prompt(props: PromptProps) {
                return false
              }
  
@@ -1555,10 +1802,12 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
            },
          },
        ],
-@@ -958,6 +925,90 @@ export function Prompt(props: PromptProps) {
+@@ -958,19 +928,138 @@ export function Prompt(props: PromptProps) {
      if (workspace.creating() || move.creating()) return false
      if (auto()?.visible) return false
      if (!store.prompt.input) return false
+-    const agent = local.agent.current()
+-    if (!agent) return false
 +    // Opening a local tool must not require a model, create a session or send
 +    // the colliding legacy server command to the agent.
 +    const slash = store.mode === "normal" ? matchCommandSlash(commandSlashes(), store.prompt.input) : undefined
@@ -1643,10 +1892,8 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
 +      }
 +      return true
 +    }
-     const agent = local.agent.current()
-     if (!agent) return false
      const trimmed = store.prompt.input.trim()
-@@ -965,8 +1016,38 @@ export function Prompt(props: PromptProps) {
+     if (trimmed === "exit" || trimmed === "quit" || trimmed === ":q") {
        void exit()
        return true
      }
@@ -1676,7 +1923,12 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
 +      destinationCurrent() && !input.isDestroyed && input.plainText === capturedPromptInput &&
 +      input.cursorOffset === capturedCursor &&
 +      JSON.stringify({ input: store.prompt.input, parts: unwrap(store.prompt.parts), mode: store.mode }) === capturedFingerprint
-+    const selectedModel = capturedSession ? await local.model.refreshSession() : local.model.current()
++    const selectedModel = capturedSession
++      ? await local.model.refreshSession().catch((error) => {
++          toast.show({ title: "Unable to verify session selection", message: errorMessage(error), variant: "error" })
++          return undefined
++        })
++      : local.model.current()
 +    if (!destinationCurrent()) return false
      if (!selectedModel) {
 +      if (props.sessionID) {
@@ -1686,7 +1938,13 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
        void promptModelWarning()
        return false
      }
-@@ -987,162 +1068,257 @@ export function Prompt(props: PromptProps) {
+ 
++    const agent = local.agent.current()
++    if (!agent) return false
+     const workspaceSession = props.sessionID ? sync.session.get(props.sessionID) : undefined
+     const workspaceID = workspaceSession?.workspaceID
+     const workspaceStatus = workspaceID ? (project.workspace.status(workspaceID) ?? "error") : undefined
+@@ -987,162 +1076,265 @@ export function Prompt(props: PromptProps) {
      }
  
      const variant = local.model.variant.current()
@@ -1728,7 +1986,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
 +            (model) =>
 +              model.providerID === selectedModel.providerID &&
 +              model.id === selectedModel.modelID &&
-+              ModelV2.supportedChatApi(model.api),
++              model.enabled && model.status !== "deprecated" && ModelV2.supportedChatApi(model.api),
 +          )
 +        ) {
 +          if (finishMoveProgress) move.finishSubmit()
@@ -1875,7 +2133,15 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
 -          modelID: selectedModel.modelID,
 -        },
 -        command: inputText,
--      })
++    if (!destinationCurrent()) {
++      move.finishSubmit()
++      return false
++    }
++    if (serverCommand && capturedSession && !local.model.isValid(selectedModel)) {
++      toast.show({
++        message: `Model ${selectedModel.providerID}/${selectedModel.modelID} is unavailable in this location`,
++        variant: "warning",
+       })
 -      setStore("mode", "normal")
 -    } else if (
 -      inputText.startsWith("/") &&
@@ -1888,7 +2154,9 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
 -      const [command, ...firstLineArgs] = firstLine.split(" ")
 -      const restOfInput = firstLineEnd === -1 ? "" : inputText.slice(firstLineEnd + 1)
 -      const args = firstLineArgs.join(" ") + (restOfInput ? "\n" + restOfInput : "")
--
++      return false
++    }
+ 
 -      void sdk.client.session.command({
 -        sessionID,
 -        command: command.slice(1),
@@ -1918,10 +2186,6 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
 -            ],
 -          },
 -          { throwOnError: true },
-+    if (!destinationCurrent()) {
-+      move.finishSubmit()
-+      return false
-+    }
 +    move.startSubmit()
 +    if (currentMode === "shell" || serverCommand) {
 +      const model = { providerID: selectedModel.providerID, modelID: selectedModel.modelID }
@@ -2072,7 +2336,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
      return true
    }
  
-@@ -1164,17 +1340,7 @@ export function Prompt(props: PromptProps) {
+@@ -1164,17 +1356,7 @@ export function Prompt(props: PromptProps) {
      setStore(
        produce((draft) => {
          const partIndex = draft.prompt.parts.length
@@ -2091,7 +2355,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
          draft.extmarkToPartIndex.set(extmarkId, partIndex)
        }),
      )
-@@ -1216,7 +1382,6 @@ export function Prompt(props: PromptProps) {
+@@ -1216,7 +1398,6 @@ export function Prompt(props: PromptProps) {
  
      setTimeout(() => {
        if (!input || input.isDestroyed) return
@@ -2099,7 +2363,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
        renderer.requestRender()
      }, 0)
    }
-@@ -1270,6 +1435,9 @@ export function Prompt(props: PromptProps) {
+@@ -1270,6 +1451,9 @@ export function Prompt(props: PromptProps) {
    }
  
    function clearPrompt() {
@@ -2109,7 +2373,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
      if (store.prompt.input.trim().length >= DRAFT_RETENTION_MIN_CHARS || store.prompt.parts.length > 0) {
        history.append({
          ...store.prompt,
-@@ -1421,7 +1589,11 @@ export function Prompt(props: PromptProps) {
+@@ -1421,7 +1605,11 @@ export function Prompt(props: PromptProps) {
                ref={(r: TextareaRenderable) => {
                  input = r
                  Object.assign(r, {
@@ -2122,7 +2386,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
                  })
                  setInputTarget(r)
                  if (promptPartTypeId === 0) {
-@@ -1512,7 +1684,7 @@ export function Prompt(props: PromptProps) {
+@@ -1512,7 +1700,7 @@ export function Prompt(props: PromptProps) {
          </box>
          <box width="100%" flexDirection="row" justifyContent="space-between">
            <Switch>
@@ -2131,7 +2395,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
                <box
                  flexDirection="row"
                  gap={1}
-@@ -1584,10 +1756,10 @@ export function Prompt(props: PromptProps) {
+@@ -1584,10 +1772,10 @@ export function Prompt(props: PromptProps) {
                      })()}
                    </box>
                  </box>
@@ -2145,7 +2409,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..a3ce79e9523d860a7568ccbc557bca4f
                    </span>
                  </text>
                </box>
-@@ -1714,3 +1886,11 @@ export function Prompt(props: PromptProps) {
+@@ -1714,3 +1902,11 @@ export function Prompt(props: PromptProps) {
      </>
    )
  }
@@ -2172,6 +2436,31 @@ index f3f5a94bf243a55d81f505302c8bada4fc268b28..cad5f6c639cde27a8fccd37a91dc0810
      setProgress(undefined)
      setCreating(false)
    }
+diff --git c/packages/tui/src/component/use-connected.tsx i/packages/tui/src/component/use-connected.tsx
+index f59e95c05ff69a52aeccab2bb3770d8ce6a3b4d2..8156c2c46d7376cfe4ab1e9c74be9a24e0ae580f 100644
+--- c/packages/tui/src/component/use-connected.tsx
++++ i/packages/tui/src/component/use-connected.tsx
+@@ -1,12 +1,16 @@
+ import { createMemo } from "solid-js"
++import { useLocal } from "../context/local"
+ import { useSync } from "../context/sync"
+ 
+ export function useConnected() {
+   const sync = useSync()
++  const { model } = useLocal()
+   return createMemo(() =>
+-    sync.data.provider.some(
+-      (provider) =>
+-        provider.id !== "opencode" || Object.values(provider.models).some((model) => model.cost?.input !== 0),
+-    ),
++    model.catalogReady()
++      ? model.list().some((item) => item.providerID !== "opencode" || item.cost[0]?.input !== 0)
++      : sync.data.provider.some(
++          (provider) =>
++            provider.id !== "opencode" || Object.values(provider.models).some((model) => model.cost?.input !== 0),
++        ),
+   )
+ }
 diff --git c/packages/tui/src/config/index.tsx i/packages/tui/src/config/index.tsx
 index bde0bfb0718ad3752d4ae199b1028eb2047a254e..112e67de621354e0a17f2d8eeb52bef0a2c0b9b2 100644
 --- c/packages/tui/src/config/index.tsx
@@ -2253,10 +2542,28 @@ index 5dd7e4b5aafe91a13d033839025b3be836f5e448..d16ac524136b1127d0b338436fe501be
    which_key_layout_toggle: "which-key.layout.toggle",
    which_key_pending_toggle: "which-key.pending.toggle",
 diff --git c/packages/tui/src/context/data.tsx i/packages/tui/src/context/data.tsx
-index 9b2e58907ad92b6b83b6c18a6de9667812fbec7c..372be8b4f7d52743723ac117a76fbee85baa2056 100644
+index 9b2e58907ad92b6b83b6c18a6de9667812fbec7c..d2022b701622421325e06ecbccd2d1c80c2227e0 100644
 --- c/packages/tui/src/context/data.tsx
 +++ i/packages/tui/src/context/data.tsx
-@@ -73,10 +73,64 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
+@@ -18,7 +18,7 @@ import type {
+   SkillV2Info,
+   V2Event,
+ } from "@opencode-ai/sdk/v2"
+-import { createStore, produce } from "solid-js/store"
++import { createStore, produce, reconcile } from "solid-js/store"
+ import { createSimpleContext } from "./helper"
+ import { useSDK } from "./sdk"
+ import { useEvent } from "./event"
+@@ -36,7 +36,7 @@ type LocationData = {
+ 
+ type Data = {
+   session: {
+-    info: Record<string, SessionV2Info>
++    info: Record<string, SessionV2Info | undefined>
+     message: Record<string, SessionMessage[]>
+     permission: Record<string, PermissionV2Request[]>
+     question: Record<string, QuestionV2Request[]>
+@@ -73,10 +73,61 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
  
      const sdk = useSDK()
      const events = useEvent()
@@ -2264,11 +2571,8 @@ index 9b2e58907ad92b6b83b6c18a6de9667812fbec7c..372be8b4f7d52743723ac117a76fbee8
 +    const locationRevisions = new Map<string, number>()
 +    const locationLoaded = new Set<string>()
 +    const locationRefs = new Map<string, LocationRef>()
-+    const sessionRequests = new Map<string, number>()
-+    const sessionRefreshes = new Map<string, Promise<void>>()
-+    const sessionModels = new Map<string, SessionV2Info["model"]>()
-+    const sessionModelRevisions = new Map<string, number>()
-+    const [loadingSessions, setLoadingSessions] = createStore<Record<string, boolean>>({})
++    const sessionRefreshes = new Map<string, { dirty: boolean; task: Promise<void> }>()
++    const deletedSessions = new Set<string>()
      const [defaultLocation, setDefaultLocation] = createSignal<LocationRef>({
        directory: sdk.directory ?? process.cwd(),
      })
@@ -2321,7 +2625,7 @@ index 9b2e58907ad92b6b83b6c18a6de9667812fbec7c..372be8b4f7d52743723ac117a76fbee8
      const message = {
        update(sessionID: string, fn: (messages: SessionMessage[]) => void) {
          setStore(
-@@ -125,8 +179,12 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
+@@ -125,11 +176,20 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
        switch (event.type) {
          case "catalog.updated":
            void Promise.all([
@@ -2335,23 +2639,24 @@ index 9b2e58907ad92b6b83b6c18a6de9667812fbec7c..372be8b4f7d52743723ac117a76fbee8
 +            ),
            ])
            break
++        case "session.next.moved":
++        case "session.next.placement.changed":
++          refreshObservedSession(event.data.sessionID)
++          break
          case "session.next.agent.switched":
-@@ -140,6 +198,14 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
-           })
-           break
-         case "session.next.model.switched":
-+          sessionModels.set(event.data.sessionID, event.data.model)
-+          sessionModelRevisions.set(
-+            event.data.sessionID,
-+            (sessionModelRevisions.get(event.data.sessionID) ?? 0) + 1,
-+          )
-+          if (store.session.info[event.data.sessionID])
-+            setStore("session", "info", event.data.sessionID, "model", event.data.model)
-+          setLoadingSessions(event.data.sessionID, false)
++          refreshObservedSession(event.data.sessionID)
            message.update(event.data.sessionID, (draft) => {
              message.prepend(draft, {
                id: event.data.messageID,
-@@ -164,6 +230,17 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
+@@ -140,6 +200,7 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
+           })
+           break
+         case "session.next.model.switched":
++          refreshObservedSession(event.data.sessionID)
+           message.update(event.data.sessionID, (draft) => {
+             message.prepend(draft, {
+               id: event.data.messageID,
+@@ -164,6 +225,17 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
          }
          case "session.next.prompt.admitted":
            break
@@ -2369,7 +2674,7 @@ index 9b2e58907ad92b6b83b6c18a6de9667812fbec7c..372be8b4f7d52743723ac117a76fbee8
          case "session.next.context.updated":
            message.update(event.data.sessionID, (draft) => {
              message.prepend(draft, {
-@@ -390,13 +467,23 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
+@@ -390,20 +462,50 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
            })
            break
          case "reference.updated":
@@ -2397,50 +2702,71 @@ index 9b2e58907ad92b6b83b6c18a6de9667812fbec7c..372be8b4f7d52743723ac117a76fbee8
            ])
            break
        }
-@@ -416,11 +503,38 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
-     const result = {
-       session: {
+     }
+ 
++    function refreshObservedSession(sessionID: string) {
++      if (!store.session.info[sessionID] && !sessionRefreshes.has(sessionID)) return
++      void result.session.refresh(sessionID, true).catch(() => undefined)
++    }
++
+     onMount(() => {
+       const unsub = events.subscribe((event, metadata) => {
++        if (event.type === "session.deleted") {
++          const id = event.properties.info.id
++          if (store.session.info[id] || sessionRefreshes.has(id)) {
++            deletedSessions.add(id)
++            setStore("session", "info", id, undefined)
++          }
++          return
++        }
++        if (event.type === "session.updated") {
++          const info = event.properties.info
++          const current = store.session.info[info.id]
++          if (current && locationKey(current.location) !== locationKey({ directory: info.directory, workspaceID: info.workspaceID })) {
++            refreshObservedSession(info.id)
++          }
++        }
+         handleEvent({
+           ...event,
+           data: event.properties,
+@@ -418,9 +520,33 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
          get(sessionID: string) {
--          return store.session.info[sessionID]
-+          return loadingSessions[sessionID] ? undefined : store.session.info[sessionID]
+           return store.session.info[sessionID]
          },
 -        async refresh(sessionID: string) {
 -          const result = await sdk.client.v2.session.get({ sessionID }, { throwOnError: true })
 -          setStore("session", "info", sessionID, result.data.data)
-+        setModel(sessionID: string, model: SessionV2Info["model"]) {
-+          sessionModels.set(sessionID, model)
-+          sessionModelRevisions.set(sessionID, (sessionModelRevisions.get(sessionID) ?? 0) + 1)
-+          if (store.session.info[sessionID]) setStore("session", "info", sessionID, "model", model)
-+        },
-+        refresh(sessionID: string) {
++        refresh(sessionID: string, invalidate = false) {
++          if (deletedSessions.has(sessionID)) return Promise.resolve()
 +          const pending = sessionRefreshes.get(sessionID)
-+          if (pending) return pending
-+          const request = (sessionRequests.get(sessionID) ?? 0) + 1
-+          const modelRevision = sessionModelRevisions.get(sessionID) ?? 0
-+          sessionRequests.set(sessionID, request)
-+          setLoadingSessions(sessionID, true)
-+          const task = (async () => {
-+            const result = await sdk.client.v2.session.get({ sessionID }, { throwOnError: true })
-+            const history = await sdk.client.v2.session.history({ sessionID, limit: 100 }).catch(() => undefined)
-+            const switched = history?.data?.data.findLast((event) => event.type === "session.next.model.switched")
-+            const model =
-+              (sessionModelRevisions.get(sessionID) ?? 0) !== modelRevision
-+                ? sessionModels.get(sessionID)
-+                : (switched?.data.model ?? result.data.data.model)
-+            if (switched) sessionModels.set(sessionID, switched.data.model)
-+            if (sessionRequests.get(sessionID) !== request) return
-+            setStore("session", "info", sessionID, result.data.data)
-+            if (model) setStore("session", "info", sessionID, "model", model)
-+          })().finally(() => {
-+            if (sessionRequests.get(sessionID) === request) setLoadingSessions(sessionID, false)
-+            if (sessionRefreshes.get(sessionID) === task) sessionRefreshes.delete(sessionID)
-+          })
-+          sessionRefreshes.set(sessionID, task)
-+          return task
++          if (pending) {
++            pending.dirty ||= invalidate
++            return pending.task
++          }
++          const refresh = { dirty: false, task: Promise.resolve() }
++          refresh.task = Promise.resolve().then(async () => {
++            do {
++              refresh.dirty = false
++              const signal = sdk.readSignal()
++              const response = await sdk.client.v2.session.get(
++                { sessionID },
++                { throwOnError: true, signal },
++              ).catch((error) => {
++                if (!refresh.dirty && !deletedSessions.has(sessionID)) throw error
++              })
++              if (deletedSessions.has(sessionID) || sdk.signal.aborted) return
++              if (refresh.dirty || !response) continue
++              signal.throwIfAborted()
++              // Replace the snapshot so removed selections and workspace IDs are cleared.
++              setStore("session", "info", sessionID, reconcile(response.data.data))
++            } while (refresh.dirty)
++          }).finally(() => sessionRefreshes.delete(sessionID))
++          sessionRefreshes.set(sessionID, refresh)
++          return refresh.task
          },
          message: {
            list(sessionID: string) {
-@@ -476,91 +590,128 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
+@@ -476,91 +602,129 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
            list(location?: LocationRef) {
              return store.location[locationKey(location ?? defaultLocation())]?.agent
            },
@@ -2448,7 +2774,7 @@ index 9b2e58907ad92b6b83b6c18a6de9667812fbec7c..372be8b4f7d52743723ac117a76fbee8
 -            const result = await sdk.client.v2.agent.list({ location: locationQuery(ref) }, { throwOnError: true })
 -            const key = locationKey(result.data.location)
 -            setStore("location", key, "agent", result.data.data)
-+          refresh(ref?: LocationRef) {
++          refresh(ref?: LocationRef, force = false) {
 +            return refreshLocation(
 +              "agent",
 +              ref,
@@ -2458,6 +2784,7 @@ index 9b2e58907ad92b6b83b6c18a6de9667812fbec7c..372be8b4f7d52743723ac117a76fbee8
 +                  location: result.data.location,
 +                })),
 +              (key, value) => setStore("location", key, "agent", value),
++              force,
 +            )
            },
          },
@@ -2634,15 +2961,24 @@ index b107a40b81640f778c114e1af9bcaac36765780e..5de0629f51b803149a30d2bd9bd19833
      const directory = project.instance.path().directory || paths.cwd
      const result = abbreviateHome(directory, paths.home)
 diff --git c/packages/tui/src/context/local.tsx i/packages/tui/src/context/local.tsx
-index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..629dd3127fe0864e3a7472989e2a6c507ea13a88 100644
+index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8d1f6aab49a89570c07c06c1af68375f4af3bada 100644
 --- c/packages/tui/src/context/local.tsx
 +++ i/packages/tui/src/context/local.tsx
-@@ -13,6 +13,13 @@ import { useTheme } from "./theme"
+@@ -1,6 +1,6 @@
+ import { createStore } from "solid-js/store"
+ import { createSimpleContext } from "./helper"
+-import { batch, createEffect, createMemo } from "solid-js"
++import { batch, createEffect, createMemo, on } from "solid-js"
+ import { useSync } from "./sync"
+ import { useEvent } from "./event"
+ import path from "path"
+@@ -13,6 +13,14 @@ import { useTheme } from "./theme"
  import { useToast } from "../ui/toast"
  import { useRoute } from "./route"
  import { usePermission } from "./permission"
 +import { useData } from "./data"
 +import { ModelV2 } from "@opencode-ai/core/model"
++import type { LocationRef } from "@opencode-ai/sdk/v2"
 +import { useHomeSessionDestination } from "../routes/home/session-destination"
 +
 +export function eligibleLocationModels<T extends { api: { type: string; package?: string; url?: string }; enabled: boolean; status: string }>(items: T[]) {
@@ -2651,17 +2987,27 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..629dd3127fe0864e3a7472989e2a6c50
  
  export type LocalTheme = {
    secondary: RGBA
-@@ -60,10 +67,37 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -60,10 +68,85 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
      const args = useArgs()
      const event = useEvent()
      const permission = usePermission()
 +    const data = useData()
 +    const destination = useHomeSessionDestination()
 +
-+    createEffect(() => {
-+      if (route.data.type !== "session") return
-+      void data.session.refresh(route.data.sessionID).catch(() => {})
-+    })
++    const sessionID = () => route.data.type === "session" ? route.data.sessionID : undefined
++    const projectedSession = () => {
++      const id = sessionID()
++      return id ? data.session.get(id) : undefined
++    }
++    const lastUser = () => {
++      const id = sessionID()
++      return id ? sync.data.message[id]?.findLast((item) => item.role === "user") : undefined
++    }
++
++    createEffect(on([sessionID, sdk.connection], ([id, connection], previous) => {
++      if (!id || connection === "reconnecting") return
++      void data.session.refresh(id, previous?.[1] === "reconnecting").catch(() => undefined)
++    }))
 +
 +    const location = createMemo(() => {
 +      if (route.data.type !== "session") {
@@ -2674,11 +3020,49 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..629dd3127fe0864e3a7472989e2a6c50
 +      const session = sync.session.get(route.data.sessionID)
 +      return session ? { directory: session.directory, workspaceID: session.workspaceID } : undefined
 +    })
-+    createEffect(() => {
-+      const current = location()
-+      if (!current) return
-+      void Promise.allSettled([data.location.model.refresh(current), data.location.provider.refresh(current)])
-+    })
++    createEffect(on(
++      [() => location()?.directory, () => location()?.workspaceID, sdk.connection],
++      ([directory, workspaceID, connection], previous) => {
++        if (!directory || connection === "reconnecting") return
++        const scope = { directory, workspaceID }
++        const force = previous?.[2] === "reconnecting"
++        void Promise.allSettled([
++          data.location.agent.refresh(scope, force),
++          data.location.model.refresh(scope, force),
++          data.location.provider.refresh(scope, force),
++        ])
++      },
++    ))
++
++    function sameLocation(a?: LocationRef, b?: LocationRef) {
++      return a?.directory === b?.directory && a?.workspaceID === b?.workspaceID
++    }
++
++    async function changeSessionSelection(kind: "agent" | "model", payload: object) {
++      const id = sessionID()
++      const scope = location()
++      if (!id || !scope) return false
++      const query = new URLSearchParams({ directory: scope.directory })
++      if (scope.workspaceID) query.set("workspace", scope.workspaceID)
++      try {
++        const response = await sdk.request(`/api/session/${encodeURIComponent(id)}/${kind}?${query}`, {
++          method: "POST",
++          signal: AbortSignal.any([sdk.signal, AbortSignal.timeout(15_000)]),
++          headers: { "content-type": "application/json" },
++          body: JSON.stringify(payload),
++        })
++        if (!response.ok) throw new Error(`HTTP ${response.status}`)
++        await data.session.refresh(id, true)
++        return sessionID() === id && sameLocation(scope, location())
++      } catch (error) {
++        toast.show({
++          title: `Unable to confirm session ${kind}`,
++          message: error instanceof Error ? error.message : String(error),
++          variant: "error",
++        })
++        return false
++      }
++    }
 +    const models = createMemo(() => {
 +      const current = location()
 +      return current ? eligibleLocationModels(data.location.model.list(current) ?? []) : []
@@ -2691,7 +3075,73 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..629dd3127fe0864e3a7472989e2a6c50
      }
  
      function getFirstValidModel(...modelFns: (() => { providerID: string; modelID: string } | undefined)[]) {
-@@ -221,19 +255,22 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -75,11 +158,19 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+     }
+ 
+     function createAgent() {
+-      const agents = createMemo(() => sync.data.agent.filter((agent) => agent.mode !== "subagent" && !agent.hidden))
+-      const visibleAgents = createMemo(() => sync.data.agent.filter((agent) => !agent.hidden))
+-      const [agentStore, setAgentStore] = createStore({
+-        current: undefined as string | undefined,
++      const visibleAgents = createMemo(() => {
++        const scope = location()
++        const catalog = scope && data.location.agent.list(scope)
++        if (!catalog?.length) return sync.data.agent.filter((agent) => !agent.hidden)
++        return catalog.filter((agent) => !agent.hidden).map((agent) => ({
++          ...agent,
++          name: agent.id,
++          native: sync.data.agent.find((item) => item.name === agent.id)?.native,
++          model: agent.model && { providerID: agent.model.providerID, modelID: agent.model.id },
++        }))
+       })
++      const agents = createMemo(() => visibleAgents().filter((agent) => agent.mode !== "subagent"))
++      const [agentStore, setAgentStore] = createStore({ current: args.agent })
+       const colors = createMemo(() => [
+         theme.secondary,
+         theme.accent,
+@@ -94,27 +185,24 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+           return agents()
+         },
+         current() {
+-          return agents().find((x) => x.name === agentStore.current) ?? agents().at(0)
++          const selected = projectedSession()?.agent ?? (sessionID() && !args.agent ? lastUser()?.agent : undefined)
++          return agents().find((item) => item.name === (selected ?? agentStore.current)) ?? agents().at(0)
+         },
+-        set(name: string) {
+-          if (!agents().some((x) => x.name === name))
+-            return toast.show({
+-              variant: "warning",
+-              message: `Agent not found: ${name}`,
+-              duration: 3000,
+-            })
++        async set(name: string) {
++          if (!agents().some((item) => item.name === name)) {
++            toast.show({ variant: "warning", message: `Agent not found: ${name}`, duration: 3000 })
++            return false
++          }
++          if (sessionID()) return changeSessionSelection("agent", { agent: name })
+           setAgentStore("current", name)
++          return true
+         },
+         move(direction: 1 | -1) {
+-          batch(() => {
+-            const current = this.current()
+-            if (!current) return
+-            let next = agents().findIndex((x) => x.name === current.name) + direction
+-            if (next < 0) next = agents().length - 1
+-            if (next >= agents().length) next = 0
+-            const value = agents()[next]
+-            setAgentStore("current", value.name)
+-          })
++          const current = this.current()
++          if (!current) return
++          const index = agents().findIndex((item) => item.name === current.name)
++          const next = agents()[(index + direction + agents().length) % agents().length]
++          if (next) void this.set(next.name)
+         },
+         color(name: string) {
+           const index = visibleAgents().findIndex((x) => x.name === name)
+@@ -221,19 +309,22 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
            }
          }
  
@@ -2723,69 +3173,27 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..629dd3127fe0864e3a7472989e2a6c50
          const a = agent.current()
          return (
            getFirstValidModel(
-@@ -244,8 +281,61 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
-         )
-       })
+@@ -246,6 +337,19 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
  
-+      let restoredSessionSelection: string | undefined
-+      createEffect(() => {
-+        if (route.data.type !== "session") {
-+          restoredSessionSelection = undefined
-+          return
-+        }
-+        const sessionID = route.data.sessionID
-+        const session = data.session.get(sessionID)
-+        if (session?.model) {
-+          const selected = session.model
-+          const key = JSON.stringify([sessionID, selected.providerID, selected.id, selected.variant])
-+          if (restoredSessionSelection === key) return
-+          restoredSessionSelection = key
-+          const currentAgent = agent.current()?.name
-+          if (currentAgent)
-+            setModelStore("model", currentAgent, { providerID: selected.providerID, modelID: selected.id })
-+          setModelStore("variant", `${selected.providerID}/${selected.id}`, selected.variant ?? "default")
-+          return
-+        }
-+        if (!session || restoredSessionSelection === `${sessionID}:legacy`) return
-+        const messages = sync.data.message[sessionID]
-+        const currentLocation = location()
-+        if (!messages || !currentLocation || !data.location.model.list(currentLocation)) return
-+        const last = messages.findLast((item) => item.role === "user")
-+        if (!last) return
-+        const selected = last.model
-+        const currentAgent = !args.agent && agent.list().some((item) => item.name === last.agent)
-+          ? last.agent
-+          : agent.current()?.name
-+        if (!currentAgent) return
-+        restoredSessionSelection = `${sessionID}:legacy`
-+        if (!selected || !isModelValid(selected)) return
-+        setModelStore("model", currentAgent, { providerID: selected.providerID, modelID: selected.modelID })
-+        setModelStore("variant", `${selected.providerID}/${selected.modelID}`, selected.variant ?? "default")
-+      })
-+
        return {
          current: currentModel,
 +        fallback: fallbackModel,
 +        async refreshSession() {
-+          if (route.data.type !== "session") return currentModel()
-+          const sessionID = route.data.sessionID
-+          const result = await sdk.client.v2.session.get({ sessionID }, { throwOnError: true })
-+          const selected = result.data.data.model
-+          if (!selected) return currentModel()
-+          if (route.data.type === "session" && route.data.sessionID === sessionID) {
-+            data.session.setModel(sessionID, selected)
-+            const currentAgent = agent.current()
-+            if (currentAgent) setModelStore("model", currentAgent.name, { providerID: selected.providerID, modelID: selected.id })
-+          }
-+          return { providerID: selected.providerID, modelID: selected.id }
++          const id = sessionID()
++          if (id) await data.session.refresh(id, true)
++          return currentModel()
 +        },
 +        list: models,
++        catalogReady: () => {
++          const scope = location()
++          return scope !== undefined && data.location.model.list(scope) !== undefined
++        },
 +        isValid: isModelValid,
 +        location,
          get ready() {
            return modelStore.ready
          },
-@@ -264,18 +354,18 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -264,18 +368,18 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
                reasoning: false,
              }
            }
@@ -2809,7 +3217,7 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..629dd3127fe0864e3a7472989e2a6c50
            const index = recent.findIndex((x) => x.providerID === current.providerID && x.modelID === current.modelID)
            if (index === -1) return
            let next = index + direction
-@@ -283,11 +373,9 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -283,11 +387,9 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
            if (next >= recent.length) next = 0
            const val = recent[next]
            if (!val) return
@@ -2823,7 +3231,7 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..629dd3127fe0864e3a7472989e2a6c50
            const favorites = modelStore.favorite.filter((item) => isModelValid(item))
            if (!favorites.length) {
              toast.show({
-@@ -311,11 +399,28 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -311,11 +413,23 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
            }
            const next = favorites[index]
            if (!next) return
@@ -2835,40 +3243,35 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..629dd3127fe0864e3a7472989e2a6c50
 +          await this.select(next, { recent: true })
 +        },
 +        async select(model: { providerID: string; modelID: string }, options?: { recent?: boolean; variant?: string }) {
-+          if (!isModelValid(model)) return false
-+          const sessionID = route.data.type === "session" ? route.data.sessionID : undefined
-+          if (sessionID) {
-+            try {
-+              const response = await sdk.request(`/api/session/${encodeURIComponent(sessionID)}/model`, {
-+                method: "POST",
-+                headers: { "content-type": "application/json" },
-+                body: JSON.stringify({ model: { providerID: model.providerID, id: model.modelID, variant: options?.variant } }),
-+              })
-+              if (!response.ok) throw new Error(`model switch failed (${response.status})`)
-+            } catch (error) {
-+              toast.show({ title: "Failed to switch model", message: error instanceof Error ? error.message : String(error), variant: "error" })
-+              return false
++          const info = models().find((item) => item.providerID === model.providerID && item.id === model.modelID)
++          if (!info || (options?.variant && !info.variants.some((variant) => variant.id === options.variant))) return false
++          if (sessionID()) {
++            if (!await changeSessionSelection("model", {
++              model: { providerID: model.providerID, id: model.modelID, variant: options?.variant },
++            })) return false
++            if (options?.recent) {
++              setModelStore("recent", recentModels(model, modelStore.recent))
++              save()
 +            }
-+            if (route.data.type !== "session" || route.data.sessionID !== sessionID) return false
-+            data.session.setModel(sessionID, { providerID: model.providerID, id: model.modelID, variant: options?.variant })
++            return true
 +          }
 +          this.set(model, options)
 +          return true
          },
          set(model: { providerID: string; modelID: string }, options?: { recent?: boolean }) {
            batch(() => {
-@@ -361,6 +466,10 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -361,6 +475,10 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
          },
          variant: {
            selected() {
-+            if (route.data.type === "session") {
-+              const model = data.session.get(route.data.sessionID)?.model
-+              if (model) return model.variant
++            if (sessionID()) {
++              const model = projectedSession()?.model
++              return model ? model.variant : lastUser()?.model?.variant
 +            }
              const m = currentModel()
              if (!m) return undefined
              const key = `${m.providerID}/${m.modelID}`
-@@ -375,10 +484,8 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -375,32 +493,22 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
            list() {
              const m = currentModel()
              if (!m) return []
@@ -2879,30 +3282,35 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..629dd3127fe0864e3a7472989e2a6c50
 +            const info = models().find((item) => item.providerID === m.providerID && item.id === m.modelID)
 +            return info?.variants.map((variant) => variant.id) ?? []
            },
-           set(value: string | undefined) {
+-          set(value: string | undefined) {
++          async set(value: string | undefined) {
              const m = currentModel()
-@@ -387,20 +494,20 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
-             setModelStore("variant", key, value ?? "default")
+-            if (!m) return
+-            const key = `${m.providerID}/${m.modelID}`
+-            setModelStore("variant", key, value ?? "default")
++            if (!m || (value && !this.list().includes(value))) return false
++            if (sessionID()) return model.select(m, { variant: value })
++            setModelStore("variant", `${m.providerID}/${m.modelID}`, value ?? "default")
              save()
++            return true
            },
 -          cycle() {
 +          async cycle() {
              const variants = this.list()
-             if (variants.length === 0) return
+-            if (variants.length === 0) return
++            if (!variants.length) return
              const current = this.current()
-             if (!current) {
+-            if (!current) {
 -              this.set(variants[0])
-+              if (await model.select(currentModel()!, { variant: variants[0] })) this.set(variants[0])
-               return
-             }
-             const index = variants.indexOf(current)
-             if (index === -1 || index === variants.length - 1) {
+-              return
+-            }
+-            const index = variants.indexOf(current)
+-            if (index === -1 || index === variants.length - 1) {
 -              this.set(undefined)
-+              if (await model.select(currentModel()!)) this.set(undefined)
-               return
-             }
+-              return
+-            }
 -            this.set(variants[index + 1])
-+            if (await model.select(currentModel()!, { variant: variants[index + 1] })) this.set(variants[index + 1])
++            await this.set(variants[current ? variants.indexOf(current) + 1 : 0])
            },
          },
        }
@@ -6146,10 +6554,62 @@ index 4c22942ea897cf3ace1857fe2135e176d0ce594f..4af046dab7688c9b04275b05add53a26
    return width
  }
 diff --git c/packages/tui/src/prompt/history.tsx i/packages/tui/src/prompt/history.tsx
-index e795d11da48bd767705391db8bb93f08cbc780b0..fc7d3c569564fb4c0a2b192a7bea20d6c7e9fedb 100644
+index e795d11da48bd767705391db8bb93f08cbc780b0..a0155ef23b6b798fee49b5df877f2ae4c15cf634 100644
 --- c/packages/tui/src/prompt/history.tsx
 +++ i/packages/tui/src/prompt/history.tsx
-@@ -46,6 +46,34 @@ export function isDuplicateEntry(previous: PromptInfo | undefined, next: PromptI
+@@ -1,10 +1,11 @@
+ import path from "path"
+ import { onMount } from "solid-js"
+-import { createStore, produce, unwrap } from "solid-js/store"
++import { createStore, unwrap } from "solid-js/store"
+ import type { AgentPart, FilePart, TextPart } from "@opencode-ai/sdk/v2"
+ import { createSimpleContext } from "../context/helper"
+ import { useTuiPaths } from "../context/runtime"
+-import { appendText, readText, writeText } from "../util/persistence"
++import { parseJsonl, updateJsonl } from "../util/persistence"
++import { isRecord } from "../util/record"
+ 
+ export type PromptInfo = {
+   input: string
+@@ -26,19 +27,25 @@ export type PromptInfo = {
+ 
+ export const MAX_HISTORY_ENTRIES = 50
+ 
+-export function parsePromptHistory(text: string) {
+-  return text
+-    .split("\n")
+-    .filter(Boolean)
+-    .map((line) => {
+-      try {
+-        return JSON.parse(line) as PromptInfo
+-      } catch {
+-        return undefined
+-      }
++export function isPromptInfo(record: unknown): record is PromptInfo {
++  return isRecord(record) && typeof record.input === "string" && Array.isArray(record.parts) &&
++    (record.mode === undefined || record.mode === "normal" || record.mode === "shell") &&
++    record.parts.every((part: unknown) => {
++      if (!isRecord(part)) return false
++      if (part.type === "file" && (typeof part.url !== "string" || typeof part.mime !== "string")) return false
++      if (part.type === "agent" && typeof part.name !== "string") return false
++      if (part.type === "text" && typeof part.text !== "string") return false
++      if (part.type !== "file" && part.type !== "agent" && part.type !== "text") return false
++      if (part.source === undefined) return true
++      if (!isRecord(part.source)) return false
++      const range = part.type === "agent" ? part.source : part.source.text
++      return isRecord(range) && typeof range.value === "string" &&
++        Number.isSafeInteger(range.start) && Number.isSafeInteger(range.end)
+     })
+-    .filter((line): line is PromptInfo => line !== undefined)
+-    .slice(-MAX_HISTORY_ENTRIES)
++}
++
++export function parsePromptHistory(text: string) {
++  return mergePromptHistory([], parseJsonl(text, isPromptInfo))
+ }
+ 
+ export function isDuplicateEntry(previous: PromptInfo | undefined, next: PromptInfo): boolean {
+@@ -46,65 +53,64 @@ export function isDuplicateEntry(previous: PromptInfo | undefined, next: PromptI
    return JSON.stringify(previous) === JSON.stringify(next)
  }
  
@@ -6184,28 +6644,39 @@ index e795d11da48bd767705391db8bb93f08cbc780b0..fc7d3c569564fb4c0a2b192a7bea20d6
  export const { use: usePromptHistory, provider: PromptHistoryProvider } = createSimpleContext({
    name: "PromptHistory",
    init: () => {
-@@ -53,39 +81,26 @@ export const { use: usePromptHistory, provider: PromptHistoryProvider } = create
+     const paths = useTuiPaths()
      const historyPath = path.join(paths.state, "prompt-history.jsonl")
-     onMount(async () => {
-       const lines = parsePromptHistory(await readText(historyPath).catch(() => ""))
+-    onMount(async () => {
+-      const lines = parsePromptHistory(await readText(historyPath).catch(() => ""))
 -      setStore("history", lines)
-+      // A prompt can be submitted while the initial read is in flight. Keep
-+      // those entries instead of replacing the in-memory history with the
-+      // older file snapshot when it completes.
-+      const history = mergePromptHistory(lines, store.history)
-+      setStore("history", history)
++    const [store, setStore] = createStore({ history: [] as PromptInfo[] })
++    const pending: PromptInfo[] = []
++    let confirmed: PromptInfo[] = []
++    let write = Promise.resolve()
  
-       // Rewrite valid retained entries to self-heal corruption and enforce the limit.
+-      // Rewrite valid retained entries to self-heal corruption and enforce the limit.
 -      if (lines.length > 0)
 -        writeText(historyPath, lines.map((line) => JSON.stringify(line)).join("\n") + "\n").catch(() => {})
-+      if (history.length > 0)
-+        writeText(historyPath, history.map((line) => JSON.stringify(line)).join("\n") + "\n").catch(() => {})
-     })
+-    })
++    function persist(entry?: PromptInfo) {
++      if (entry) pending.push(entry)
++      setStore("history", mergePromptHistory(confirmed, pending))
++      write = write.then(() => updateJsonl(historyPath, parsePromptHistory, (rows) => {
++        const count = pending.length
++        rows.splice(0, rows.length, ...mergePromptHistory(rows, pending))
++        return count
++      })).then(({ rows, result }) => {
++        confirmed = rows
++        pending.splice(0, result)
++        setStore("history", mergePromptHistory(confirmed, pending))
++      }).catch((error) => console.error("Failed to persist prompt history", error))
++    }
  
-     const [store, setStore] = createStore({
+-    const [store, setStore] = createStore({
 -      index: 0,
-       history: [] as PromptInfo[],
-     })
+-      history: [] as PromptInfo[],
+-    })
++    onMount(() => persist())
  
      return {
 -      move(direction: 1 | -1, input: string) {
@@ -6226,20 +6697,32 @@ index e795d11da48bd767705391db8bb93f08cbc780b0..fc7d3c569564fb4c0a2b192a7bea20d6
 -      },
 +      entries: () => store.history,
        append(item: PromptInfo) {
-         const entry = structuredClone(unwrap(item))
-         if (isDuplicateEntry(store.history.at(-1), entry)) {
+-        const entry = structuredClone(unwrap(item))
+-        if (isDuplicateEntry(store.history.at(-1), entry)) {
 -          setStore("index", 0)
-           return
-         }
-         let trimmed = false
-@@ -96,7 +111,6 @@ export const { use: usePromptHistory, provider: PromptHistoryProvider } = create
-               draft.history = draft.history.slice(-MAX_HISTORY_ENTRIES)
-               trimmed = true
-             }
+-          return
+-        }
+-        let trimmed = false
+-        setStore(
+-          produce((draft) => {
+-            draft.history.push(entry)
+-            if (draft.history.length > MAX_HISTORY_ENTRIES) {
+-              draft.history = draft.history.slice(-MAX_HISTORY_ENTRIES)
+-              trimmed = true
+-            }
 -            draft.index = 0
-           }),
-         )
- 
+-          }),
+-        )
+-
+-        if (trimmed) {
+-          writeText(historyPath, store.history.map((line) => JSON.stringify(line)).join("\n") + "\n").catch(() => {})
+-          return
+-        }
+-        appendText(historyPath, JSON.stringify(entry) + "\n").catch(() => {})
++        persist(structuredClone(unwrap(item)))
+       },
+     }
+   },
 diff --git c/packages/tui/src/prompt/part.ts i/packages/tui/src/prompt/part.ts
 index 0027b9aaed778d46aa34b77a20c096299289534e..26c37d4716593a73578df49eaf77141b9627aca1 100644
 --- c/packages/tui/src/prompt/part.ts
@@ -6365,6 +6848,139 @@ index 0027b9aaed778d46aa34b77a20c096299289534e..26c37d4716593a73578df49eaf77141b
      .sort((a, b) => b.start - a.start)
      .reduce((result, part) => displaySlice(result, 0, part.start) + part.text + displaySlice(result, part.end), text)
  }
+diff --git c/packages/tui/src/prompt/stash.tsx i/packages/tui/src/prompt/stash.tsx
+index d43ee0eb4230708fd8ba7d2441b9fe402fab0f43..98428ee8fbb4db3306bbcba180e4f9444d2775db 100644
+--- c/packages/tui/src/prompt/stash.tsx
++++ i/packages/tui/src/prompt/stash.tsx
+@@ -1,32 +1,29 @@
+ import path from "path"
+ import { onMount } from "solid-js"
+-import { createStore, produce, unwrap } from "solid-js/store"
++import { createStore, unwrap } from "solid-js/store"
+ import { createSimpleContext } from "../context/helper"
+ import { useTuiPaths } from "../context/runtime"
+-import { appendText, readText, writeText } from "../util/persistence"
+-import type { PromptInfo } from "./history"
++import { parseJsonl, updateJsonl } from "../util/persistence"
++import { isPromptInfo, type PromptInfo } from "./history"
+ 
+ export type StashEntry = {
+   input: string
+   parts: PromptInfo["parts"]
+   timestamp: number
++  id?: string
+ }
+ 
+ export const MAX_STASH_ENTRIES = 50
+ 
+ export function parsePromptStash(text: string) {
+-  return text
+-    .split("\n")
+-    .filter(Boolean)
+-    .map((line) => {
+-      try {
+-        return JSON.parse(line) as StashEntry
+-      } catch {
+-        return undefined
+-      }
+-    })
+-    .filter((line): line is StashEntry => line !== undefined)
+-    .slice(-MAX_STASH_ENTRIES)
++  return parseJsonl(text, (record): record is StashEntry =>
++    isPromptInfo(record) && "timestamp" in record && typeof record.timestamp === "number" &&
++    Number.isFinite(record.timestamp) && (!("id" in record) || typeof record.id === "string"),
++  ).slice(-MAX_STASH_ENTRIES)
++}
++
++export function stashKey(entry: StashEntry) {
++  return entry.id ?? JSON.stringify(entry)
+ }
+ 
+ export const { use: usePromptStash, provider: PromptStashProvider } = createSimpleContext({
+@@ -34,56 +31,39 @@ export const { use: usePromptStash, provider: PromptStashProvider } = createSimp
+   init: () => {
+     const paths = useTuiPaths()
+     const stashPath = path.join(paths.state, "prompt-stash.jsonl")
+-    onMount(async () => {
+-      const lines = parsePromptStash(await readText(stashPath).catch(() => ""))
+-      setStore("entries", lines)
+-      if (lines.length > 0)
+-        writeText(stashPath, lines.map((line) => JSON.stringify(line)).join("\n") + "\n").catch(() => {})
+-    })
+-
+     const [store, setStore] = createStore({ entries: [] as StashEntry[] })
+ 
+-    return {
+-      list() {
+-        return store.entries
+-      },
+-      push(entry: Omit<StashEntry, "timestamp">) {
+-        const stash = structuredClone(unwrap({ ...entry, timestamp: Date.now() }))
+-        let trimmed = false
+-        setStore(
+-          produce((draft) => {
+-            draft.entries.push(stash)
+-            if (draft.entries.length > MAX_STASH_ENTRIES) {
+-              draft.entries = draft.entries.slice(-MAX_STASH_ENTRIES)
+-              trimmed = true
+-            }
+-          }),
+-        )
++    async function change<T>(update: (rows: StashEntry[]) => T) {
++      const { rows, result } = await updateJsonl(stashPath, parsePromptStash, update)
++      setStore("entries", rows)
++      return result
++    }
+ 
+-        if (trimmed) {
+-          writeText(stashPath, store.entries.map((line) => JSON.stringify(line)).join("\n") + "\n").catch(() => {})
+-          return
+-        }
+-        appendText(stashPath, JSON.stringify(stash) + "\n").catch(() => {})
++    function remove(key: string) {
++      return change((rows) => {
++        const index = rows.findLastIndex((entry) => stashKey(entry) === key)
++        if (index >= 0) return rows.splice(index, 1)[0]
++      })
++    }
++
++    onMount(() => void change(() => {}).catch((error) => console.error("Failed to read prompt stash", error)))
++
++    return {
++      list: () => store.entries,
++      refresh: () => change(() => {}),
++      push(entry: Pick<StashEntry, "input" | "parts">) {
++        const item = { ...structuredClone(unwrap(entry)), timestamp: Date.now(), id: crypto.randomUUID() }
++        return change((rows) => {
++          rows.push(item)
++          if (rows.length > MAX_STASH_ENTRIES) rows.shift()
++        })
+       },
+       pop() {
+-        if (store.entries.length === 0) return undefined
+-        const entry = store.entries[store.entries.length - 1]
+-        setStore(produce((draft) => void draft.entries.pop()))
+-        writeText(
+-          stashPath,
+-          store.entries.length > 0 ? store.entries.map((line) => JSON.stringify(line)).join("\n") + "\n" : "",
+-        ).catch(() => {})
+-        return entry
+-      },
+-      remove(index: number) {
+-        if (index < 0 || index >= store.entries.length) return
+-        setStore(produce((draft) => void draft.entries.splice(index, 1)))
+-        writeText(
+-          stashPath,
+-          store.entries.length > 0 ? store.entries.map((line) => JSON.stringify(line)).join("\n") + "\n" : "",
+-        ).catch(() => {})
++        const entry = store.entries.at(-1)
++        if (!entry) return change((rows) => rows.pop())
++        return remove(stashKey(entry))
+       },
++      remove,
+     }
+   },
+ })
 diff --git c/packages/tui/src/routes/home.tsx i/packages/tui/src/routes/home.tsx
 index d4145e2d87be4d36a645e18226824b7bbcf321a6..b8540dcc4a1144093b3057e600665d2306c57a5f 100644
 --- c/packages/tui/src/routes/home.tsx
@@ -8047,6 +8663,84 @@ index df2913ede08c1ffc04078d10f61031001b088ee7..e84ac1ee6e0a45db73475afd9fefd111
          <box flexDirection="row" justifyContent="space-between">
            {props.titleView ?? (
              <text fg={theme.text} attributes={TextAttributes.BOLD}>
+diff --git c/packages/tui/src/util/persistence.ts i/packages/tui/src/util/persistence.ts
+index 1f7c283ca19f28df8dc5295c9525a601f6a4bd1b..28b8dcbce5740314c6b84a08ef80ad7e40336564 100644
+--- c/packages/tui/src/util/persistence.ts
++++ i/packages/tui/src/util/persistence.ts
+@@ -1,5 +1,6 @@
+ import path from "path"
+-import { appendFile, mkdir, rename, rm } from "fs/promises"
++import { appendFile, mkdir, realpath, rename, rm, writeFile } from "fs/promises"
++import { Flock } from "@opencode-ai/core/util/flock"
+ 
+ export function readText(filePath: string) {
+   return Bun.file(filePath).text()
+@@ -19,15 +20,59 @@ export async function appendText(filePath: string, content: string) {
+   await appendFile(filePath, content)
+ }
+ 
+-export async function writeJsonAtomic(filePath: string, value: unknown) {
++export function writeJsonAtomic(filePath: string, value: unknown) {
++  return writeTextAtomic(filePath, JSON.stringify(value))
++}
++
++async function writeTextAtomic(filePath: string, content: string) {
+   await mkdir(path.dirname(filePath), { recursive: true })
+-  const temporary = `${filePath}.${process.pid}.${crypto.randomUUID()}.tmp`
+-  await Bun.write(temporary, JSON.stringify(value)).catch(async (error) => {
+-    await rm(temporary, { force: true }).catch(() => undefined)
+-    throw error
+-  })
++  const temporary = `${filePath}.${crypto.randomUUID()}.tmp`
++  await writeFile(temporary, content, { flag: "wx", mode: 0o600 })
++    .catch(async (error: NodeJS.ErrnoException) => {
++      if (error.code !== "EEXIST") await rm(temporary, { force: true }).catch(() => undefined)
++      throw error
++    })
+   await rename(temporary, filePath).catch(async (error) => {
+     await rm(temporary, { force: true }).catch(() => undefined)
+     throw error
+   })
+ }
++
++const writes = new Map<string, Promise<unknown>>()
++
++export function updateJsonl<T, R>(file: string, parse: (text: string) => T[], update: (rows: T[]) => R) {
++  const requested = path.resolve(file)
++  const previous = writes.get(requested)
++  const task = (previous ?? Promise.resolve()).catch(() => undefined).then(async () => {
++    await mkdir(path.dirname(requested), { recursive: true })
++    const dir = await realpath(path.dirname(requested))
++    const filePath = path.join(dir, path.basename(requested))
++    return Flock.withLock(filePath, async () => {
++      const text = await readText(filePath).catch((error: NodeJS.ErrnoException) => {
++        if (error.code === "ENOENT") return ""
++        throw error
++      })
++      const rows = parse(text)
++      const result = update(rows)
++      const output = rows.map((row) => JSON.stringify(row) + "\n").join("")
++      if (output !== text) await writeTextAtomic(filePath, output)
++      return { rows, result }
++    }, { dir: path.join(dir, "locks") })
++  })
++  writes.set(requested, task)
++  return task.finally(() => {
++    if (writes.get(requested) === task) writes.delete(requested)
++  })
++}
++
++export function parseJsonl<T>(text: string, valid: (record: unknown) => record is T) {
++  return text.split("\n").flatMap((line) => {
++    if (!line.trim()) return []
++    try {
++      const record: unknown = JSON.parse(line)
++      return valid(record) ? [record] : []
++    } catch {
++      return []
++    }
++  })
++}
 diff --git c/packages/tui/src/util/renderer.ts i/packages/tui/src/util/renderer.ts
 index a0c16faa7bf557bd4691a526a3d36d37d97ba5df..0f5b879adbb598d945dfa20d65444e975373cc95 100644
 --- c/packages/tui/src/util/renderer.ts
@@ -9481,81 +10175,21 @@ index 46c48ef325f5eddbb7cf3c012930936a7e691a64..81a83df091eccc87f1b508a81c7e424d
     ✓ Explore Task — Inspect active task spacing
       ↳ 1 toolcall · 501ms"
 diff --git c/packages/tui/test/cli/tui/data.test.tsx i/packages/tui/test/cli/tui/data.test.tsx
-index 279ba4d065c48c63451abbc3aeda99166f9ec795..f9b9276ab7277b57444d2d927a10157a65af461f 100644
+index 279ba4d065c48c63451abbc3aeda99166f9ec795..6ec16ffb2a2d9a9a4de8c2d8138e1749da2990c0 100644
 --- c/packages/tui/test/cli/tui/data.test.tsx
 +++ i/packages/tui/test/cli/tui/data.test.tsx
-@@ -92,6 +92,98 @@ test("refreshes resources into reactive getters", async () => {
+@@ -92,6 +92,56 @@ test("refreshes resources into reactive getters", async () => {
    }
  })
  
-+test("keeps a live session model switch when session hydration finishes later", async () => {
++test("reconciles selection in the new Location after an obsolete session read", async () => {
 +  const events = createEventSource()
-+  let resolveSession!: (response: Response) => void
-+  const calls = createFetch((url) => {
-+    if (url.pathname !== "/api/session/ses_test") return
-+    return new Promise<Response>((resolve) => {
-+      resolveSession = resolve
-+    })
-+  }, events)
-+  let data!: ReturnType<typeof useData>
-+  let ready!: () => void
-+  const mounted = new Promise<void>((resolve) => {
-+    ready = resolve
-+  })
-+
-+  function Probe() {
-+    data = useData()
-+    onMount(ready)
-+    return <box />
-+  }
-+
-+  const app = await testRender(() => (
-+    <TestTuiContexts>
-+      <SDKProvider url="http://test" directory={directory} events={events.source} fetch={calls.fetch}>
-+        <ProjectProvider><DataProvider><Probe /></DataProvider></ProjectProvider>
-+      </SDKProvider>
-+    </TestTuiContexts>
-+  ))
-+
-+  try {
-+    await mounted
-+    const refresh = data.session.refresh("ses_test")
-+    await wait(() => resolveSession !== undefined)
-+    data.session.setModel("ses_test", { providerID: "beta", id: "beta-model", variant: "default" })
-+    expect(data.session.get("ses_test")).toBeUndefined()
-+    resolveSession(json({
-+      data: {
-+        id: "ses_test",
-+        projectID: "proj_test",
-+        cost: 0,
-+        tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-+        time: { created: 0, updated: 0 },
-+        title: "Test session",
-+        location: { directory },
-+        model: { providerID: "alpha", id: "alpha-model", variant: "default" },
-+      },
-+    }))
-+    await refresh
-+    expect(data.session.get("ses_test")?.model).toEqual({ providerID: "beta", id: "beta-model", variant: "default" })
-+  } finally {
-+    app.renderer.destroy()
-+  }
-+})
-+
-+test("hydrates a durable session model switch when the session projection is stale", async () => {
-+  const events = createEventSource()
++  const reads: ((response: Response) => void)[] = []
++  const moved = { directory: "/tmp/moved" }
++  const selection = { agent: "plan", model: { providerID: "beta", id: "beta-model", variant: "careful" } }
 +  const calls = createFetch((url) => {
 +    if (url.pathname === "/api/session/ses_test")
-+      return json({ data: { id: "ses_test", model: { providerID: "alpha", id: "alpha-model" } } })
-+    if (url.pathname === "/api/session/ses_test/history")
-+      return json({
-+        data: [{
-+          type: "session.next.model.switched",
-+          data: { sessionID: "ses_test", messageID: "msg_switch", timestamp: 1, model: { providerID: "beta", id: "beta-model" } },
-+        }],
-+        hasMore: false,
-+      })
-+    return undefined
++      return new Promise<Response>((resolve) => reads.push(resolve))
 +  }, events)
 +  let data!: ReturnType<typeof useData>
 +
@@ -9573,8 +10207,26 @@ index 279ba4d065c48c63451abbc3aeda99166f9ec795..f9b9276ab7277b57444d2d927a10157a
 +  ))
 +
 +  try {
-+    await data.session.refresh("ses_test")
-+    expect(data.session.get("ses_test")?.model).toEqual({ providerID: "beta", id: "beta-model" })
++    const refresh = data.session.refresh("ses_test")
++    await wait(() => reads.length === 1)
++    emitEvent(events, {
++      id: "evt_switch",
++      type: "session.next.model.switched",
++      properties: { sessionID: "ses_test", messageID: "msg_switch", timestamp: 1, model: selection.model },
++    })
++    emitEvent(events, {
++      id: "evt_move",
++      type: "session.next.moved",
++      properties: { sessionID: "ses_test", timestamp: 2, location: moved },
++    })
++    // Let the SDK flush the queued events before releasing the captured GET.
++    await wait(() => data.session.message.list("ses_test")?.length === 1)
++    reads[0]!(json({ data: { id: "ses_test", location: { directory }, agent: "build", model: { id: "alpha" } } }))
++    await wait(() => reads.length === 2)
++    expect(data.session.get("ses_test")).toBeUndefined()
++    reads[1]!(json({ data: { id: "ses_test", location: moved, ...selection } }))
++    await refresh
++    expect(data.session.get("ses_test")).toMatchObject({ location: moved, ...selection })
 +  } finally {
 +    app.renderer.destroy()
 +  }
@@ -9583,7 +10235,7 @@ index 279ba4d065c48c63451abbc3aeda99166f9ec795..f9b9276ab7277b57444d2d927a10157a
  test("refreshes integrations after integration updates", async () => {
    const events = createEventSource()
    const requests = { integration: 0, model: 0, provider: 0 }
-@@ -146,6 +238,11 @@ test("refreshes integrations after integration updates", async () => {
+@@ -146,6 +196,11 @@ test("refreshes integrations after integration updates", async () => {
  
    try {
      await mounted
@@ -9595,7 +10247,7 @@ index 279ba4d065c48c63451abbc3aeda99166f9ec795..f9b9276ab7277b57444d2d927a10157a
      await wait(() => data.location.integration.list() !== undefined)
      expect(data.location.integration.list()).toEqual([])
      const before = { ...requests }
-@@ -159,9 +256,48 @@ test("refreshes integrations after integration updates", async () => {
+@@ -159,9 +214,48 @@ test("refreshes integrations after integration updates", async () => {
    }
  })
  
@@ -9644,7 +10296,7 @@ index 279ba4d065c48c63451abbc3aeda99166f9ec795..f9b9276ab7277b57444d2d927a10157a
    const calls = createFetch((url) => {
      if (url.pathname === "/api/model") {
        requests.model++
-@@ -172,13 +308,17 @@ test("refreshes effective catalog data after catalog updates", async () => {
+@@ -172,13 +266,17 @@ test("refreshes effective catalog data after catalog updates", async () => {
        return json({ location: { directory, project: { id: "proj_test", directory } }, data: [] })
      }
    }, events)
@@ -9663,7 +10315,7 @@ index 279ba4d065c48c63451abbc3aeda99166f9ec795..f9b9276ab7277b57444d2d927a10157a
            </DataProvider>
          </ProjectProvider>
        </SDKProvider>
-@@ -186,6 +326,7 @@ test("refreshes effective catalog data after catalog updates", async () => {
+@@ -186,6 +284,7 @@ test("refreshes effective catalog data after catalog updates", async () => {
    ))
  
    try {
@@ -9671,7 +10323,7 @@ index 279ba4d065c48c63451abbc3aeda99166f9ec795..f9b9276ab7277b57444d2d927a10157a
      await wait(() => requests.model > 0 && requests.provider > 0)
      const before = { ...requests }
      emitEvent(events, { id: "evt_catalog", type: "catalog.updated", properties: {} })
-@@ -232,6 +373,7 @@ test("refreshes references after updates", async () => {
+@@ -232,6 +331,7 @@ test("refreshes references after updates", async () => {
  
    try {
      await mounted
@@ -9679,7 +10331,7 @@ index 279ba4d065c48c63451abbc3aeda99166f9ec795..f9b9276ab7277b57444d2d927a10157a
      await wait(() => requests === 1)
      emitEvent(events, { id: "evt_reference_1", type: "reference.updated", properties: {} })
      await wait(() => data.location.reference.list()?.length === 1)
-@@ -480,6 +622,19 @@ test("projects live context updates with their message ID", async () => {
+@@ -480,6 +580,19 @@ test("projects live context updates with their message ID", async () => {
        type: "system",
        text: "Updated context",
      })
@@ -10457,6 +11109,88 @@ index 2d5605ac0c49a7772566f825cbd81e1cf97f0e2e..6d017d5cbbaa0dedf4285c6f3b2ae363
 +    expect(trackedPastedTextRanges([part], "before [Edited] after")).toEqual([])
 +  })
  })
+diff --git c/packages/tui/test/prompt/persistence.test.ts i/packages/tui/test/prompt/persistence.test.ts
+index 82999db744ede667e9e87b34d229251bd84d5c46..6a36178058e64de50ca3aa18a459c2dea2826361 100644
+--- c/packages/tui/test/prompt/persistence.test.ts
++++ i/packages/tui/test/prompt/persistence.test.ts
+@@ -1,8 +1,11 @@
+ import { expect, test } from "bun:test"
+ import path from "path"
+-import { mkdtemp, rm } from "fs/promises"
++import { mkdirSync } from "fs"
++import { mkdtemp, rm, readdir, rmdir } from "fs/promises"
+ import { tmpdir } from "os"
+-import { appendText, readJson, readText, writeJsonAtomic, writeText } from "../../src/util/persistence"
++import { appendText, readJson, readText, updateJsonl, writeJsonAtomic, writeText } from "../../src/util/persistence"
++import { Flock } from "@opencode-ai/core/util/flock"
++import { MAX_HISTORY_ENTRIES, parsePromptHistory } from "../../src/prompt/history"
+ 
+ test("persistence creates parent directories and supports text, append, and JSON", async () => {
+   const root = await mkdtemp(path.join(tmpdir(), "opencode-tui-persistence-"))
+@@ -21,3 +24,63 @@ test("persistence creates parent directories and supports text, append, and JSON
+     await rm(root, { recursive: true, force: true })
+   }
+ })
++
++test("serializes JSONL repair, append and retention across processes", async () => {
++  const root = await mkdtemp(path.join(tmpdir(), "opencode-tui-jsonl-"))
++  try {
++    const file = path.join(root, "prompt-history.jsonl")
++    const initial = Array.from({ length: 48 }, (_, index) => ({ input: `initial-${index}`, parts: [] }))
++    await Bun.write(file, initial.map((row) => JSON.stringify(row)).join("\n") + '\ncorrupt\nnull\n{"input":1}\n')
++    const lease = await Flock.acquire(file, { dir: path.join(root, "locks") })
++    const repair = updateJsonl(file, parsePromptHistory, () => {})
++    const script = `
++      import { updateJsonl } from "./src/util/persistence";
++      import { mergePromptHistory, parsePromptHistory } from "./src/prompt/history";
++      const [file, name] = Bun.argv.slice(1);
++      for (let index = 0; index < 6; index++) {
++        const entry = { input: name + "-" + index, parts: [] };
++        await updateJsonl(file, parsePromptHistory, (rows) =>
++          rows.splice(0, rows.length, ...mergePromptHistory(rows, [entry, entry])));
++      }
++    `
++    const children = ["left", "right"].map((name) => Bun.spawn([process.execPath, "-e", script, file, name], {
++      stdout: "ignore", stderr: "inherit",
++    }))
++    await lease.release()
++    await repair
++    expect(await Promise.all(children.map((process) => process.exited))).toEqual([0, 0])
++
++    const raw = await readText(file)
++    const inputs = parsePromptHistory(raw).map((row) => row.input)
++    expect(raw.trim().split("\n")).toHaveLength(MAX_HISTORY_ENTRIES)
++    expect(inputs.slice(0, 38)).toEqual(initial.slice(10).map((row) => row.input))
++    for (const name of ["left", "right"]) {
++      expect(inputs.filter((input) => input.startsWith(name))).toEqual(
++        Array.from({ length: 6 }, (_, index) => `${name}-${index}`),
++      )
++    }
++  } finally {
++    await rm(root, { recursive: true, force: true })
++  }
++})
++
++test("a failed atomic replacement cleans its temporary and the next transaction can commit", async () => {
++  const root = await mkdtemp(path.join(tmpdir(), "opencode-tui-jsonl-"))
++  try {
++    const file = path.join(root, "prompt-history.jsonl")
++    const blocked = updateJsonl(file, parsePromptHistory, (rows) => {
++      mkdirSync(file)
++      rows.push({ input: "failed", parts: [] })
++    })
++    const recovered = blocked.catch(async () => {
++      expect((await readdir(root)).sort()).toEqual(["locks", "prompt-history.jsonl"])
++      await rmdir(file)
++      return updateJsonl(file, parsePromptHistory, (rows) => rows.push({ input: "saved", parts: [] }))
++    })
++    await expect(blocked).rejects.toThrow()
++    await recovered
++    expect(parsePromptHistory(await readText(file))).toEqual([{ input: "saved", parts: [] }])
++  } finally {
++    await rm(root, { recursive: true, force: true })
++  }
++})
 diff --git c/packages/tui/test/util/renderer.test.ts i/packages/tui/test/util/renderer.test.ts
 index a5c4e7b54eb8a344a8d209d1a1323b38ebac1c56..04af6a48baf89395e5166e453c66c7bdedf87b67 100644
 --- c/packages/tui/test/util/renderer.test.ts

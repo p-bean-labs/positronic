@@ -1,10 +1,11 @@
 import path from "path"
 import { onMount } from "solid-js"
-import { createStore, produce, unwrap } from "solid-js/store"
+import { createStore, unwrap } from "solid-js/store"
 import type { AgentPart, FilePart, TextPart } from "@opencode-ai/sdk/v2"
 import { createSimpleContext } from "../context/helper"
 import { useTuiPaths } from "../context/runtime"
-import { appendText, readText, writeText } from "../util/persistence"
+import { parseJsonl, updateJsonl } from "../util/persistence"
+import { isRecord } from "../util/record"
 
 export type PromptInfo = {
   input: string
@@ -26,19 +27,25 @@ export type PromptInfo = {
 
 export const MAX_HISTORY_ENTRIES = 50
 
-export function parsePromptHistory(text: string) {
-  return text
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => {
-      try {
-        return JSON.parse(line) as PromptInfo
-      } catch {
-        return undefined
-      }
+export function isPromptInfo(record: unknown): record is PromptInfo {
+  return isRecord(record) && typeof record.input === "string" && Array.isArray(record.parts) &&
+    (record.mode === undefined || record.mode === "normal" || record.mode === "shell") &&
+    record.parts.every((part: unknown) => {
+      if (!isRecord(part)) return false
+      if (part.type === "file" && (typeof part.url !== "string" || typeof part.mime !== "string")) return false
+      if (part.type === "agent" && typeof part.name !== "string") return false
+      if (part.type === "text" && typeof part.text !== "string") return false
+      if (part.type !== "file" && part.type !== "agent" && part.type !== "text") return false
+      if (part.source === undefined) return true
+      if (!isRecord(part.source)) return false
+      const range = part.type === "agent" ? part.source : part.source.text
+      return isRecord(range) && typeof range.value === "string" &&
+        Number.isSafeInteger(range.start) && Number.isSafeInteger(range.end)
     })
-    .filter((line): line is PromptInfo => line !== undefined)
-    .slice(-MAX_HISTORY_ENTRIES)
+}
+
+export function parsePromptHistory(text: string) {
+  return mergePromptHistory([], parseJsonl(text, isPromptInfo))
 }
 
 export function isDuplicateEntry(previous: PromptInfo | undefined, next: PromptInfo): boolean {
@@ -79,46 +86,31 @@ export const { use: usePromptHistory, provider: PromptHistoryProvider } = create
   init: () => {
     const paths = useTuiPaths()
     const historyPath = path.join(paths.state, "prompt-history.jsonl")
-    onMount(async () => {
-      const lines = parsePromptHistory(await readText(historyPath).catch(() => ""))
-      // A prompt can be submitted while the initial read is in flight. Keep
-      // those entries instead of replacing the in-memory history with the
-      // older file snapshot when it completes.
-      const history = mergePromptHistory(lines, store.history)
-      setStore("history", history)
+    const [store, setStore] = createStore({ history: [] as PromptInfo[] })
+    const pending: PromptInfo[] = []
+    let confirmed: PromptInfo[] = []
+    let write = Promise.resolve()
 
-      // Rewrite valid retained entries to self-heal corruption and enforce the limit.
-      if (history.length > 0)
-        writeText(historyPath, history.map((line) => JSON.stringify(line)).join("\n") + "\n").catch(() => {})
-    })
+    function persist(entry?: PromptInfo) {
+      if (entry) pending.push(entry)
+      setStore("history", mergePromptHistory(confirmed, pending))
+      write = write.then(() => updateJsonl(historyPath, parsePromptHistory, (rows) => {
+        const count = pending.length
+        rows.splice(0, rows.length, ...mergePromptHistory(rows, pending))
+        return count
+      })).then(({ rows, result }) => {
+        confirmed = rows
+        pending.splice(0, result)
+        setStore("history", mergePromptHistory(confirmed, pending))
+      }).catch((error) => console.error("Failed to persist prompt history", error))
+    }
 
-    const [store, setStore] = createStore({
-      history: [] as PromptInfo[],
-    })
+    onMount(() => persist())
 
     return {
       entries: () => store.history,
       append(item: PromptInfo) {
-        const entry = structuredClone(unwrap(item))
-        if (isDuplicateEntry(store.history.at(-1), entry)) {
-          return
-        }
-        let trimmed = false
-        setStore(
-          produce((draft) => {
-            draft.history.push(entry)
-            if (draft.history.length > MAX_HISTORY_ENTRIES) {
-              draft.history = draft.history.slice(-MAX_HISTORY_ENTRIES)
-              trimmed = true
-            }
-          }),
-        )
-
-        if (trimmed) {
-          writeText(historyPath, store.history.map((line) => JSON.stringify(line)).join("\n") + "\n").catch(() => {})
-          return
-        }
-        appendText(historyPath, JSON.stringify(entry) + "\n").catch(() => {})
+        persist(structuredClone(unwrap(item)))
       },
     }
   },

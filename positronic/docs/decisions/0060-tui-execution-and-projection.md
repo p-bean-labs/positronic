@@ -72,3 +72,23 @@ enquanto o processo está aberto. Exclusão, arquivamento, envio confirmado
 e limpeza explícita controlam sua remoção. Fechar ou expulsar uma aba,
 ocultar a barra ou limpar o cache preserva os rascunhos acessíveis.
 [Plano 29, Fase 3](../plans/29-POSITRONIC_TUI_HARMONIZATION_PLAN.md#fase-3--histórico-navegação-e-retenção)
+
+## Estado compartilhado do compositor e seleção de sessão
+
+Histórico e stash continuam em JSONL no diretório de estado da TUI. Cada
+mutação lê, compacta e publica sob o `Flock` do caminho do arquivo. A
+fila por caminho preserva a ordem no processo e o rename publica o
+snapshot completo. As duas listas retêm até 50 entradas. O histórico
+deduplica repetições consecutivas. Novas entradas de stash têm um campo
+opcional `id` para que remoção e restauração alcancem a entrada escolhida
+mesmo depois de uma gravação concorrente. O leitor continua aceitando
+entradas antigas sem ID. Processos de releases anteriores que ainda
+sobrescrevem o JSONL diretamente ficam fora dessa garantia concorrente.
+
+Em sessão aberta, agente, modelo e variante vêm da projeção V2. Os
+seletores usam as operações de troca existentes do servidor. Eventos e
+reconexão invalidam leituras anteriores e levam a uma nova leitura da
+sessão. O catálogo elegível acompanha a Location confirmada. A
+preferência do compositor para novas sessões permanece local. O runner
+continua validando a seleção efetiva antes de chamar o provider.
+[Plano 29, Fase 4](../plans/29-POSITRONIC_TUI_HARMONIZATION_PLAN.md#fase-4--persistência-e-seleção-entre-clientes)

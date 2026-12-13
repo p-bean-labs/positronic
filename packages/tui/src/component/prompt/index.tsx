@@ -37,7 +37,7 @@ import { createPromptAdmission } from "../../prompt/admission"
 import { expandSelectedPastedText, expandTrackedPastedText, pastedTextPart, preparePromptPayload, reconcilePromptParts, restoreEditedMentions, trackedPastedTextRanges } from "../../prompt/part"
 import { parseProjectClose, parseProjectOpen, parseSlashCommandInput } from "./commands"
 import { usePlacement } from "../../context/placement"
-import { usePromptStash } from "../../prompt/stash"
+import { usePromptStash, type StashEntry } from "../../prompt/stash"
 import { usePromptDraft } from "../../prompt/draft"
 import { DialogStash } from "../dialog-stash"
 import { type AutocompleteRef, Autocomplete } from "./autocomplete"
@@ -55,7 +55,6 @@ import { useKV } from "../../context/kv"
 import { createFadeIn } from "../../util/signal"
 import { DialogSkill } from "../dialog-skill"
 import { DialogWorkspaceUnavailable } from "../dialog-workspace-unavailable"
-import { useArgs } from "../../context/args"
 import {
   OPENCODE_BASE_MODE,
   matchCommandSlash,
@@ -169,7 +168,6 @@ export function Prompt(props: PromptProps) {
   const commandSlashes = useCommandSlashes()
   const leader = useLeaderActive()
   const local = useLocal()
-  const args = useArgs()
   const paths = useTuiPaths()
   const location = useLocation()
   const terminalEnvironment = useTuiTerminalEnvironment()
@@ -267,6 +265,14 @@ export function Prompt(props: PromptProps) {
   let promptPartTypeId = 0
   const removedParts = new Map<number, PromptInfo["parts"][number]>()
   const event = useEvent()
+  let lastSelectionFailure: string | undefined
+  onCleanup(event.on("session.next.preparation.failed", (evt) => {
+    const failure = evt.properties
+    if (failure.sessionID !== props.sessionID || failure.messageID === lastSelectionFailure) return
+    if (failure.code !== "model-unavailable" && failure.code !== "variant-unavailable" && failure.code !== "unsupported-api") return
+    lastSelectionFailure = failure.messageID
+    toast.show({ variant: "warning", message: failure.message })
+  }))
 
   event.on("tui.prompt.append", (evt, { workspace }) => {
     if (workspace !== project.workspace.current()) return
@@ -365,26 +371,6 @@ export function Prompt(props: PromptProps) {
       { defer: true },
     ),
   )
-
-  // Initialize agent/model/variant from last user message when session changes
-  let syncedSessionID: string | undefined
-  createEffect(() => {
-    const sessionID = props.sessionID
-    const msg = lastUserMessage()
-
-    if (sessionID !== syncedSessionID) {
-      if (!sessionID || !msg || !data.session.get(sessionID)) return
-
-      syncedSessionID = sessionID
-
-      // Only set agent if it's a primary agent (not a subagent)
-      const isPrimaryAgent = local.agent.list().some((x) => x.name === msg.agent)
-      if (msg.agent && isPrimaryAgent) {
-        // Keep command line --agent if specified.
-        if (!args.agent) local.agent.set(msg.agent)
-      }
-    }
-  })
 
   const promptCommands = createMemo(() =>
     [
@@ -694,59 +680,76 @@ export function Prompt(props: PromptProps) {
     setStore("extmarkToPartIndex", result.indexes)
   }
 
+  const [stashBusy, setStashBusy] = createSignal(false)
+
+  async function stashAction(action: "save" | (() => Promise<StashEntry | undefined>)) {
+    if (stashBusy()) return false
+    const target = input
+    const sessionID = props.sessionID
+    const prompt = structuredClone(unwrap(store.prompt))
+    const current = () => !target.isDestroyed && target === input && props.sessionID === sessionID &&
+      target.plainText === prompt.input && JSON.stringify(store.prompt) === JSON.stringify(prompt)
+    setStashBusy(true)
+    try {
+      if (action === "save") {
+        if (!prompt.input) return false
+        await stash.push({ input: prompt.input, parts: prompt.parts })
+        if (current()) {
+          input.extmarks.clear()
+          input.clear()
+          setStore("prompt", { input: "", parts: [] })
+          setStore("extmarkToPartIndex", new Map())
+        }
+        return true
+      }
+      const entry = await action()
+      if (!entry) {
+        toast.show({ message: "Stash entry is no longer available", variant: "info" })
+        return false
+      }
+      if (!current()) {
+        await stash.push(entry)
+        return false
+      }
+      input.setText(entry.input)
+      setStore("prompt", { input: entry.input, parts: entry.parts })
+      restoreExtmarksFromParts(entry.parts)
+      input.gotoBufferEnd()
+      return true
+    } catch (error) {
+      toast.show({ title: "Unable to update stash", message: errorMessage(error), variant: "error" })
+      return false
+    } finally {
+      setStashBusy(false)
+    }
+  }
+
   const stashCommands = createMemo(() =>
     [
       {
         title: "Stash prompt",
         name: "prompt.stash",
         category: "Prompt",
-        enabled: !!store.prompt.input,
-        run: () => {
-          if (!store.prompt.input) return
-          stash.push({
-            input: store.prompt.input,
-            parts: store.prompt.parts,
-          })
-          input.extmarks.clear()
-          input.clear()
-          setStore("prompt", { input: "", parts: [] })
-          setStore("extmarkToPartIndex", new Map())
-          dialog.clear()
+        enabled: !!store.prompt.input && !stashBusy(),
+        run: async () => {
+          if (await stashAction("save")) dialog.clear()
         },
       },
       {
         title: "Stash pop",
         name: "prompt.stash.pop",
         category: "Prompt",
-        enabled: stash.list().length > 0,
-        run: () => {
-          const entry = stash.pop()
-          if (entry) {
-            input.setText(entry.input)
-            setStore("prompt", { input: entry.input, parts: entry.parts })
-            restoreExtmarksFromParts(entry.parts)
-            input.gotoBufferEnd()
-          }
-          dialog.clear()
+        enabled: !stashBusy(),
+        run: async () => {
+          if (await stashAction(stash.pop)) dialog.clear()
         },
       },
       {
         title: "Stash list",
         name: "prompt.stash.list",
         category: "Prompt",
-        enabled: stash.list().length > 0,
-        run: () => {
-          dialog.replace(() => (
-            <DialogStash
-              onSelect={(entry) => {
-                input.setText(entry.input)
-                setStore("prompt", { input: entry.input, parts: entry.parts })
-                restoreExtmarksFromParts(entry.parts)
-                input.gotoBufferEnd()
-              }}
-            />
-          ))
-        },
+        enabled: !stashBusy(),
+        run: () => dialog.replace(() => <DialogStash onSelect={(key) => stashAction(() => stash.remove(key))} />),
       },
     ].map((entry) => ({
       namespace: "palette",
@@ -1009,8 +1012,6 @@ export function Prompt(props: PromptProps) {
       }
       return true
     }
-    const agent = local.agent.current()
-    if (!agent) return false
     const trimmed = store.prompt.input.trim()
     if (trimmed === "exit" || trimmed === "quit" || trimmed === ":q") {
       void exit()
@@ -1041,7 +1042,12 @@ export function Prompt(props: PromptProps) {
       destinationCurrent() && !input.isDestroyed && input.plainText === capturedPromptInput &&
       input.cursorOffset === capturedCursor &&
       JSON.stringify({ input: store.prompt.input, parts: unwrap(store.prompt.parts), mode: store.mode }) === capturedFingerprint
-    const selectedModel = capturedSession ? await local.model.refreshSession() : local.model.current()
+    const selectedModel = capturedSession
+      ? await local.model.refreshSession().catch((error) => {
+          toast.show({ title: "Unable to verify session selection", message: errorMessage(error), variant: "error" })
+          return undefined
+        })
+      : local.model.current()
     if (!destinationCurrent()) return false
     if (!selectedModel) {
       if (props.sessionID) {
@@ -1052,6 +1058,8 @@ export function Prompt(props: PromptProps) {
       return false
     }
 
+    const agent = local.agent.current()
+    if (!agent) return false
     const workspaceSession = props.sessionID ? sync.session.get(props.sessionID) : undefined
     const workspaceID = workspaceSession?.workspaceID
     const workspaceStatus = workspaceID ? (project.workspace.status(workspaceID) ?? "error") : undefined
@@ -1089,7 +1097,7 @@ export function Prompt(props: PromptProps) {
             (model) =>
               model.providerID === selectedModel.providerID &&
               model.id === selectedModel.modelID &&
-              ModelV2.supportedChatApi(model.api),
+              model.enabled && model.status !== "deprecated" && ModelV2.supportedChatApi(model.api),
           )
         ) {
           if (finishMoveProgress) move.finishSubmit()
@@ -1198,6 +1206,14 @@ export function Prompt(props: PromptProps) {
       move.finishSubmit()
       return false
     }
+    if (serverCommand && capturedSession && !local.model.isValid(selectedModel)) {
+      toast.show({
+        message: `Model ${selectedModel.providerID}/${selectedModel.modelID} is unavailable in this location`,
+        variant: "warning",
+      })
+      return false
+    }
+
     move.startSubmit()
     if (currentMode === "shell" || serverCommand) {
       const model = { providerID: selectedModel.providerID, modelID: selectedModel.modelID }

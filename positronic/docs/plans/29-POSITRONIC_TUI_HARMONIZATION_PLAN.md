@@ -1,6 +1,6 @@
 # Plano 29 — Harmonização da TUI do Positronic com o OpenCode
 
-**Fases 0 a 3 concluídas em 2026-12-13.** Corrigir divergências da TUI principal que afetam a execução de sessões, a atualidade da interface e a preservação do trabalho digitado. Usar o comportamento do OpenCode como referência para cada correção que se aplique aos contratos do Positronic. O diagnóstico de origem é a [comparação de 13 de dezembro](../reports/POSITRONIC_OPENCODE_TUI_COMPARISON_2026-12-13.md#achados).
+**Fases 0 a 4 concluídas em 2026-12-13.** Corrigir divergências da TUI principal que afetam a execução de sessões, a atualidade da interface e a preservação do trabalho digitado. Usar o comportamento do OpenCode como referência para cada correção que se aplique aos contratos do Positronic. O diagnóstico de origem é a [comparação de 13 de dezembro](../reports/POSITRONIC_OPENCODE_TUI_COMPARISON_2026-12-13.md#achados).
 
 ## Escopo e dependências
 
@@ -92,14 +92,14 @@ Executar as fases em ordem. Na Fase 0, registrar cada sintoma como observado, re
 
 ### 4.1 Histórico do compositor e stash — achado 6
 
-- [ ] Reproduzir append durante reescrita inicial, compactação ou remoção. Portar a ordem de gravação por caminho e a troca atômica por arquivo temporário para a infraestrutura existente, preservando JSONL, deduplicação, limites e leitura de dados antigos. Reusar o helper ou o lock existente onde o contrato for equivalente. Permitir recuperação da fila após erro e limpar temporários criados pela própria operação.
-- [ ] Testar duas instâncias usando o mesmo estado. Se o problema cruzar processos, proteger o read-modify-write, incluindo a releitura sob lock e a publicação da nova versão. Uma fila em memória dá ordem no processo e um rename atômico dá visibilidade consistente a leitores. A combinação ainda precisa de coordenação quando os dois processos alteram o mesmo arquivo a partir de snapshots diferentes.
-- [ ] Confirmar antes e depois a ordem das entradas, a ausência de perda sob concorrência, remoção correta, leitura de histórico parcialmente inválido, falha de gravação e reabertura. Conferir que a política de retenção remove apenas as entradas previstas. [Persistência](../../../packages/tui/src/util/persistence.ts) · [Testes de persistência](../../../packages/tui/test/prompt/persistence.test.ts) · [OpenCode #63056](https://github.com/anomalyco/opencode/pull/63056)
+- [x] Reproduzir append durante reescrita inicial, compactação ou remoção. Portar a ordem de gravação por caminho e a troca atômica por arquivo temporário para a infraestrutura existente, preservando JSONL, deduplicação, limites e leitura de dados antigos. Reusar o helper ou o lock existente onde o contrato for equivalente. Permitir recuperação da fila após erro e limpar temporários criados pela própria operação.
+- [x] Testar duas instâncias usando o mesmo estado. Se o problema cruzar processos, proteger o read-modify-write, incluindo a releitura sob lock e a publicação da nova versão. Uma fila em memória dá ordem no processo e um rename atômico dá visibilidade consistente a leitores. A combinação ainda precisa de coordenação quando os dois processos alteram o mesmo arquivo a partir de snapshots diferentes.
+- [x] Confirmar antes e depois a ordem das entradas, a ausência de perda sob concorrência, remoção correta, leitura de histórico parcialmente inválido, falha de gravação e reabertura. Conferir que a política de retenção remove apenas as entradas previstas. [Persistência](../../../packages/tui/src/util/persistence.ts) · [Testes de persistência](../../../packages/tui/test/prompt/persistence.test.ts) · [OpenCode #63056](https://github.com/anomalyco/opencode/pull/63056)
 
 ### 4.2 Agente, modelo e variante — achado 9
 
-- [ ] Em duas TUIs contra o mesmo servidor, alternar agente, modelo e variante na mesma sessão. Comparar seleção renderizada, seleção armazenada e modelo/variante observados no pedido ao provider controlado. Repetir após mover a sessão, após reconexão e com inventário legado vazio e catálogo V2 elegível.
-- [ ] Se houver divergência, ajustar a transição com os eventos e stores já existentes. Vincular atualização à sessão e à Location que a originaram. Preservar preferência local para novos destinos e rejeitar seleção explícita inelegível antes da chamada ao provider. Testar catálogo atrasado, resposta antiga de outra Location e modelo desativado ou deprecado. [Eventos de seleção](../../../packages/tui/src/context/data.tsx#L190) · [Elegibilidade](../../../packages/tui/test/context/model-eligibility.test.tsx) · [OpenCode #69482](https://github.com/anomalyco/opencode/pull/69482)
+- [x] Em duas TUIs contra o mesmo servidor, alternar agente, modelo e variante na mesma sessão. Comparar seleção renderizada, seleção armazenada e modelo/variante observados no pedido ao provider controlado. Repetir após mover a sessão, após reconexão e com inventário legado vazio e catálogo V2 elegível.
+- [x] Se houver divergência, ajustar a transição com os eventos e stores já existentes. Vincular atualização à sessão e à Location que a originaram. Preservar preferência local para novos destinos e rejeitar seleção explícita inelegível antes da chamada ao provider. Testar catálogo atrasado, resposta antiga de outra Location e modelo desativado ou deprecado. [Eventos de seleção](../../../packages/tui/src/context/data.tsx#L190) · [Elegibilidade](../../../packages/tui/test/context/model-eligibility.test.tsx) · [OpenCode #69482](https://github.com/anomalyco/opencode/pull/69482)
 
 **Conclusão da fase.** Histórico e stash sobrevivem aos casos de concorrência e reabertura qualificados. A seleção observada nas duas TUIs corresponde à autoridade para a Location usada. Caso a hipótese do achado 9 não se reproduza, registrar o roteiro e os limites antes de decidir se existe alguma mudança de código a portar.
 
@@ -442,3 +442,83 @@ manuais. A checagem das referências geradas também passou.
 
 A evidência vale para o checkout e as autoridades descartáveis.
 A qualificação da release nativa empacotada pertence à Fase 6.
+
+### Fase 4 — Execução em 2026-12-13
+
+Bill autorizou a fase e seu commit. A implementação parte de
+`bbc3f53fab` e foi exercitada em Linux x86-64 com Bun 1.4.2 e OpenTUI
+0.9.9. O contrato local está na
+[ADR 0060](../decisions/0060-tui-execution-and-projection.md#estado-compartilhado-do-compositor-e-seleção-de-sessão).
+
+**Persistência.** A Fase 0 registrou o stash vazio depois que o segundo
+processo retirou uma entrada de seu snapshot antigo. Agora, histórico
+e stash usam uma fila por caminho, o `Flock` já adotado pelo repositório
+e uma substituição atômica. A leitura e a compactação ocorrem sob o
+mesmo lock da gravação. A retirada por ID preserva entradas concorrentes
+e só entrega a entrada ao compositor depois da gravação confirmada.
+O leitor aceita JSONL histórico, ignora registros inválidos e mantém
+as 50 entradas mais recentes. O ensaio multiprocesso semeou 48 entradas
+válidas e linhas corrompidas, gravou mais seis entradas por processo
+e reabriu com as 38 entradas iniciais esperadas e as 12 novas em
+ordem por produtor. A falha injetada de rename limpou o temporário e
+permitiu a gravação seguinte. No attach, a entrada concorrente sobreviveu
+à retirada do item antigo e pôde ser recuperada depois de reabrir.
+[Regressões de persistência](../../../packages/tui/test/prompt/persistence.test.ts)
+
+**Seleção.** A ação `/variants` podia alterar só a preferência local
+quando aberta diretamente. A troca de agente também era local. Os
+três seletores de sessão agora usam as operações existentes da autoridade
+e reconciliam o snapshot resultante. Eventos de troca e de movimentação
+invalidam GETs anteriores. Ao reconectar, a sessão e o catálogo ativo são
+relidos. O seletor e a configuração inicial de providers usam o catálogo
+V2 elegível da Location, inclusive quando o inventário legado está vazio.
+Sessões antigas sem seleção projetada conservam a leitura do último
+prompt legado. Trocas em sessões existentes preservam as escolhas locais
+de agente, modelo e variante usadas nos destinos novos.
+
+**Referências upstream.** O merge
+[`68e00d8c` da #63056](https://github.com/anomalyco/opencode/commit/68e00d8ca84940237aeed073969a071ca47ba3ee)
+contém a fila por caminho e o rename na referência local. O PR reúne
+também o visualizador de mídia e a fila upstream só coordena um processo.
+O delta Positronic adapta o comportamento ao `Flock` e ao JSONL local.
+A [#69482, `e9adac82`](https://github.com/anomalyco/opencode/commit/e9adac82d7dc85f4c9f2bc794eebfcf0b51d768e)
+trata eventos e preferências no composer web. O attach reaproveita as
+rotas e a projeção V2 existentes, sem incorporar a máquina de estados
+da web ou mudar o Protocol e o SDK.
+
+A fixture injeta um inventário legado vazio, segura uma resposta da
+sessão na Location original e atrasa o catálogo da Location de destino.
+A configuração inicial de providers no Home deixa o compositor da
+sessão acessível enquanto o catálogo da nova Location carrega. As
+trocas feitas na nova Location usam esse diretório nas requisições.
+Depois de suprimir os eventos de troca e fechar o SSE do segundo
+cliente, a fixture confere o agente e o modelo na tela antes de
+enviar o próximo prompt. Para a escolha deprecada, verifica a mensagem
+de preparação, o desfecho durável `model-unavailable` e zero chamadas
+ao provider. A TUI exibe um aviso quando a preparação rejeita a
+seleção na sessão aberta.
+
+A reprodução completa passou com
+`python3 positronic/tests/tui-harmonization-baseline.py --phase4 --bun /caminho/para/bun-1.4.2`.
+Na sessão `ses_d8ee127f2ffe5avQwB7kHbD4U7`, o primeiro turno enviou
+`beta/beta-model` com o agente `phasefour` e a variante `careful`.
+O provider recebeu o campo sintético da variante. Depois da mudança
+para `project/moved` e da reconexão, o segundo turno enviou
+`alpha/alpha-model` com `build` e a variante padrão. O arquivo de
+histórico reteve os dois prompts e o prompt rejeitado, nessa ordem.
+O SHA-256 de `/tmp/positronic-plan29-d4qczlu_/result.json` é
+`2cc2a6a8dd270f54c76727c489f1491e468910cb8b2369139bc96a554ccd0344`.
+[Fixture de dois attaches](../../tests/tui_harmonization_phase4.py)
+
+A suíte da TUI passou com **975 aprovados, 1 pulado e 0 falhas**, incluindo
+os slots e plugins exercitados pela suíte. Passaram também os 3 testes
+de worker e attach, os 35 testes direcionados de criação e resolução
+no Core e os typechecks de `packages/tui` e `packages/opencode`. A
+checagem das referências de capabilities e a de arquitetura passaram.
+O replay dos 28 patches do catálogo
+`2585ffe916782779410fa656caebedabf407df9383ee93668bccfdb6033a45d3`
+reconstruiu as fontes gerenciadas sem conflito ou ajuste manual.
+
+A evidência vale para o checkout com servidor, estado e projetos
+descartáveis. A candidata nativa empacotada e sua recuperação seguem
+na Fase 6.

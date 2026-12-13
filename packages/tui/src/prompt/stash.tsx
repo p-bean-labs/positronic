@@ -1,32 +1,29 @@
 import path from "path"
 import { onMount } from "solid-js"
-import { createStore, produce, unwrap } from "solid-js/store"
+import { createStore, unwrap } from "solid-js/store"
 import { createSimpleContext } from "../context/helper"
 import { useTuiPaths } from "../context/runtime"
-import { appendText, readText, writeText } from "../util/persistence"
-import type { PromptInfo } from "./history"
+import { parseJsonl, updateJsonl } from "../util/persistence"
+import { isPromptInfo, type PromptInfo } from "./history"
 
 export type StashEntry = {
   input: string
   parts: PromptInfo["parts"]
   timestamp: number
+  id?: string
 }
 
 export const MAX_STASH_ENTRIES = 50
 
 export function parsePromptStash(text: string) {
-  return text
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => {
-      try {
-        return JSON.parse(line) as StashEntry
-      } catch {
-        return undefined
-      }
-    })
-    .filter((line): line is StashEntry => line !== undefined)
-    .slice(-MAX_STASH_ENTRIES)
+  return parseJsonl(text, (record): record is StashEntry =>
+    isPromptInfo(record) && "timestamp" in record && typeof record.timestamp === "number" &&
+    Number.isFinite(record.timestamp) && (!("id" in record) || typeof record.id === "string"),
+  ).slice(-MAX_STASH_ENTRIES)
+}
+
+export function stashKey(entry: StashEntry) {
+  return entry.id ?? JSON.stringify(entry)
 }
 
 export const { use: usePromptStash, provider: PromptStashProvider } = createSimpleContext({
@@ -34,56 +31,39 @@ export const { use: usePromptStash, provider: PromptStashProvider } = createSimp
   init: () => {
     const paths = useTuiPaths()
     const stashPath = path.join(paths.state, "prompt-stash.jsonl")
-    onMount(async () => {
-      const lines = parsePromptStash(await readText(stashPath).catch(() => ""))
-      setStore("entries", lines)
-      if (lines.length > 0)
-        writeText(stashPath, lines.map((line) => JSON.stringify(line)).join("\n") + "\n").catch(() => {})
-    })
-
     const [store, setStore] = createStore({ entries: [] as StashEntry[] })
 
-    return {
-      list() {
-        return store.entries
-      },
-      push(entry: Omit<StashEntry, "timestamp">) {
-        const stash = structuredClone(unwrap({ ...entry, timestamp: Date.now() }))
-        let trimmed = false
-        setStore(
-          produce((draft) => {
-            draft.entries.push(stash)
-            if (draft.entries.length > MAX_STASH_ENTRIES) {
-              draft.entries = draft.entries.slice(-MAX_STASH_ENTRIES)
-              trimmed = true
-            }
-          }),
-        )
+    async function change<T>(update: (rows: StashEntry[]) => T) {
+      const { rows, result } = await updateJsonl(stashPath, parsePromptStash, update)
+      setStore("entries", rows)
+      return result
+    }
 
-        if (trimmed) {
-          writeText(stashPath, store.entries.map((line) => JSON.stringify(line)).join("\n") + "\n").catch(() => {})
-          return
-        }
-        appendText(stashPath, JSON.stringify(stash) + "\n").catch(() => {})
+    function remove(key: string) {
+      return change((rows) => {
+        const index = rows.findLastIndex((entry) => stashKey(entry) === key)
+        if (index >= 0) return rows.splice(index, 1)[0]
+      })
+    }
+
+    onMount(() => void change(() => {}).catch((error) => console.error("Failed to read prompt stash", error)))
+
+    return {
+      list: () => store.entries,
+      refresh: () => change(() => {}),
+      push(entry: Pick<StashEntry, "input" | "parts">) {
+        const item = { ...structuredClone(unwrap(entry)), timestamp: Date.now(), id: crypto.randomUUID() }
+        return change((rows) => {
+          rows.push(item)
+          if (rows.length > MAX_STASH_ENTRIES) rows.shift()
+        })
       },
       pop() {
-        if (store.entries.length === 0) return undefined
-        const entry = store.entries[store.entries.length - 1]
-        setStore(produce((draft) => void draft.entries.pop()))
-        writeText(
-          stashPath,
-          store.entries.length > 0 ? store.entries.map((line) => JSON.stringify(line)).join("\n") + "\n" : "",
-        ).catch(() => {})
-        return entry
+        const entry = store.entries.at(-1)
+        if (!entry) return change((rows) => rows.pop())
+        return remove(stashKey(entry))
       },
-      remove(index: number) {
-        if (index < 0 || index >= store.entries.length) return
-        setStore(produce((draft) => void draft.entries.splice(index, 1)))
-        writeText(
-          stashPath,
-          store.entries.length > 0 ? store.entries.map((line) => JSON.stringify(line)).join("\n") + "\n" : "",
-        ).catch(() => {})
-      },
+      remove,
     }
   },
 })

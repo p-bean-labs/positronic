@@ -1,4 +1,4 @@
-import { createMemo, createSignal } from "solid-js"
+import { createMemo, createSignal, onCleanup } from "solid-js"
 import { useLocal } from "../context/local"
 import { map, pipe, sortBy, take } from "remeda"
 import { DialogSelect } from "../ui/dialog-select"
@@ -6,30 +6,22 @@ import { useDialog } from "../ui/dialog"
 import { createDialogProviderOptions, DialogProvider } from "./dialog-provider"
 import { DialogVariant } from "./dialog-variant"
 import * as fuzzysort from "fuzzysort"
-import { useRoute } from "../context/route"
 import { useData } from "../context/data"
-import { eligibleLocationModels } from "../context/local"
 import { useTheme } from "../context/theme"
 
 export function DialogModel(props: { providerID?: string }) {
   const local = useLocal()
   const dialog = useDialog()
-  const route = useRoute()
   const data = useData()
   const { theme } = useTheme()
   const providerList = () => data.location.provider.list(local.model.location()) ?? []
   const [query, setQuery] = createSignal("")
 
   const providers = createDialogProviderOptions()
-  const locationModels = createMemo(() => {
-    const location = local.model.location()
-    return location ? eligibleLocationModels(data.location.model.list(location) ?? []) : []
-  })
-  const catalogLoaded = createMemo(() => {
-    const location = local.model.location()
-    return location !== undefined && data.location.model.list(location) !== undefined
-  })
-  const hasEligibleModels = createMemo(() => locationModels().length > 0)
+  const catalogLoaded = local.model.catalogReady
+  const hasEligibleModels = () => local.model.list().length > 0
+  let active = true
+  onCleanup(() => { active = false })
 
   const showExtra = createMemo(() => catalogLoaded() && hasEligibleModels() && !props.providerID)
 
@@ -89,7 +81,7 @@ export function DialogModel(props: { providerID?: string }) {
       props.providerID !== undefined,
     )
 
-    const popularProviders = !catalogLoaded() || !hasEligibleModels()
+    const popularProviders = catalogLoaded() && !hasEligibleModels()
       ? pipe(
           providers(),
           map((option) => ({
@@ -124,8 +116,7 @@ export function DialogModel(props: { providerID?: string }) {
   })
 
   async function onSelect(providerID: string, modelID: string) {
-    const sessionID = route.data.type === "session" ? route.data.sessionID : undefined
-    if (!(await local.model.select({ providerID, modelID }, { recent: true }))) return
+    if (!(await local.model.select({ providerID, modelID }, { recent: true })) || !active) return
     const list = local.model.variant.list()
     const cur = local.model.variant.selected()
     if (cur === "default" || (cur && list.includes(cur))) {
@@ -133,7 +124,7 @@ export function DialogModel(props: { providerID?: string }) {
       return
     }
     if (list.length > 0) {
-      dialog.replace(() => <DialogVariant sessionID={sessionID} />)
+      dialog.replace(() => <DialogVariant />)
       return
     }
     dialog.clear()
