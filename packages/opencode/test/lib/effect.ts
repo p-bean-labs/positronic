@@ -74,6 +74,12 @@ const make = <R, E>(testLayer: Layer.Layer<R, E>, liveLayer: Layer.Layer<R, E>, 
   effect.skip = <A, E2>(name: string, value: Body<A, E2, R | Scope.Scope>, opts?: number | TestOptions) =>
     test.skip(name, () => run(value, testLayer), opts)
 
+  // Asserts the behavior a defect currently breaks. The test passes while the
+  // defect is present and fails once the fix lands, asking for the marker to
+  // be removed.
+  effect.failing = <A, E2>(name: string, value: Body<A, E2, R | Scope.Scope>, opts?: number | TestOptions) =>
+    test.failing(name, () => run(value, testLayer), opts)
+
   const live = <A, E2>(name: string, value: Body<A, E2, R | Scope.Scope>, opts?: number | TestOptions) =>
     test(name, () => run(value, liveLayer), opts)
 
@@ -82,6 +88,9 @@ const make = <R, E>(testLayer: Layer.Layer<R, E>, liveLayer: Layer.Layer<R, E>, 
 
   live.skip = <A, E2>(name: string, value: Body<A, E2, R | Scope.Scope>, opts?: number | TestOptions) =>
     test.skip(name, () => run(value, liveLayer), opts)
+
+  live.failing = <A, E2>(name: string, value: Body<A, E2, R | Scope.Scope>, opts?: number | TestOptions) =>
+    test.failing(name, () => run(value, liveLayer), opts)
 
   const instance = <A, E2, E3 = never>(
     name: string,
@@ -119,6 +128,23 @@ const make = <R, E>(testLayer: Layer.Layer<R, E>, liveLayer: Layer.Layer<R, E>, 
   ) => {
     const args = instanceArgs(options, opts)
     return test.skip(
+      name,
+      () => run(body(value).pipe(withTmpdirInstance(args.instanceOptions)), liveLayer),
+      args.testOptions,
+    )
+  }
+
+  // Asserts the behavior a defect currently breaks. The test passes while the
+  // defect is present and fails once the fix lands, asking for the marker to
+  // be removed.
+  instance.failing = <A, E2, E3 = never>(
+    name: string,
+    value: Body<A, E2, R | InstanceStore.Service | TestInstance | Scope.Scope>,
+    options?: InstanceOptions<E3, R | Scope.Scope> | number | TestOptions,
+    opts?: number | TestOptions,
+  ) => {
+    const args = instanceArgs(options, opts)
+    return test.failing(
       name,
       () => run(body(value).pipe(withTmpdirInstance(args.instanceOptions)), liveLayer),
       args.testOptions,

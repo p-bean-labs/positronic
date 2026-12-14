@@ -4701,6 +4701,57 @@ index a4d3b36c1dae2fc5742c97b13d80803e934d0f11..eb62f8487546002e3121946b937ffe56
              cwd: opts?.cwd ?? home,
              env: { ...process.env, ...env, ...opts?.env },
              stdin: "pipe",
+diff --git c/packages/opencode/test/lib/effect.ts i/packages/opencode/test/lib/effect.ts
+index 255d4b3947502b971ffb4ab3ab15cfb184c2db4f..6ffd631e2c944120f5b8ed8d86d3f3ece074d4c4 100644
+--- c/packages/opencode/test/lib/effect.ts
++++ i/packages/opencode/test/lib/effect.ts
+@@ -74,6 +74,12 @@ const make = <R, E>(testLayer: Layer.Layer<R, E>, liveLayer: Layer.Layer<R, E>,
+   effect.skip = <A, E2>(name: string, value: Body<A, E2, R | Scope.Scope>, opts?: number | TestOptions) =>
+     test.skip(name, () => run(value, testLayer), opts)
+ 
++  // Asserts the behavior a defect currently breaks. The test passes while the
++  // defect is present and fails once the fix lands, asking for the marker to
++  // be removed.
++  effect.failing = <A, E2>(name: string, value: Body<A, E2, R | Scope.Scope>, opts?: number | TestOptions) =>
++    test.failing(name, () => run(value, testLayer), opts)
++
+   const live = <A, E2>(name: string, value: Body<A, E2, R | Scope.Scope>, opts?: number | TestOptions) =>
+     test(name, () => run(value, liveLayer), opts)
+ 
+@@ -83,6 +89,9 @@ const make = <R, E>(testLayer: Layer.Layer<R, E>, liveLayer: Layer.Layer<R, E>,
+   live.skip = <A, E2>(name: string, value: Body<A, E2, R | Scope.Scope>, opts?: number | TestOptions) =>
+     test.skip(name, () => run(value, liveLayer), opts)
+ 
++  live.failing = <A, E2>(name: string, value: Body<A, E2, R | Scope.Scope>, opts?: number | TestOptions) =>
++    test.failing(name, () => run(value, liveLayer), opts)
++
+   const instance = <A, E2, E3 = never>(
+     name: string,
+     value: Body<A, E2, R | InstanceStore.Service | TestInstance | Scope.Scope>,
+@@ -125,6 +134,23 @@ const make = <R, E>(testLayer: Layer.Layer<R, E>, liveLayer: Layer.Layer<R, E>,
+     )
+   }
+ 
++  // Asserts the behavior a defect currently breaks. The test passes while the
++  // defect is present and fails once the fix lands, asking for the marker to
++  // be removed.
++  instance.failing = <A, E2, E3 = never>(
++    name: string,
++    value: Body<A, E2, R | InstanceStore.Service | TestInstance | Scope.Scope>,
++    options?: InstanceOptions<E3, R | Scope.Scope> | number | TestOptions,
++    opts?: number | TestOptions,
++  ) => {
++    const args = instanceArgs(options, opts)
++    return test.failing(
++      name,
++      () => run(body(value).pipe(withTmpdirInstance(args.instanceOptions)), liveLayer),
++      args.testOptions,
++    )
++  }
++
+   return { effect, live, instance }
+ }
+ 
 diff --git c/packages/opencode/test/preload.ts i/packages/opencode/test/preload.ts
 index 16b4789b0725b50cd9056f0ff9b9885bcb9139b3..2b597e9a3f22b53da281c81a5eb0f98a7e74688a 100644
 --- c/packages/opencode/test/preload.ts

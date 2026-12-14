@@ -1879,6 +1879,7 @@
     "packages/core/test/repository-cache.test.ts",
     "packages/core/test/repository.test.ts",
     "packages/core/test/ripgrep.test.ts",
+    "packages/core/test/session-compaction-budget-0052.test.ts",
     "packages/core/test/session-compaction.test.ts",
     "packages/core/test/session-create.test.ts",
     "packages/core/test/session-delegation-tool.test.ts",
@@ -1895,6 +1896,7 @@
     "packages/core/test/session-runner-failure.test.ts",
     "packages/core/test/session-runner-message.test.ts",
     "packages/core/test/session-runner-model.test.ts",
+    "packages/core/test/session-runner-permission-0050.test.ts",
     "packages/core/test/session-runner-recorded.test.ts",
     "packages/core/test/session-runner-tool-events.test.ts",
     "packages/core/test/session-runner-tool-output.test.ts",
@@ -3522,6 +3524,7 @@
     "packages/opencode/test/server/httpapi-reference.test.ts",
     "packages/opencode/test/server/httpapi-schema-error-body.test.ts",
     "packages/opencode/test/server/httpapi-sdk.test.ts",
+    "packages/opencode/test/server/httpapi-session-compaction-0049.test.ts",
     "packages/opencode/test/server/httpapi-session.test.ts",
     "packages/opencode/test/server/httpapi-sync.test.ts",
     "packages/opencode/test/server/httpapi-ui.test.ts",
@@ -4889,6 +4892,7 @@
     "packages/tui/test/fixture/plan22-window-baseline.test.tsx",
     "packages/tui/test/fixture/sync-mock.ts",
     "packages/tui/test/fixture/tui-environment.tsx",
+    "packages/tui/test/fixture/tui-home.tsx",
     "packages/tui/test/fixture/tui-plugin.ts",
     "packages/tui/test/fixture/tui-runtime.ts",
     "packages/tui/test/fixture/tui-sdk.ts",
@@ -4904,6 +4908,7 @@
     "packages/tui/test/prompt/part.test.ts",
     "packages/tui/test/prompt/persistence.test.ts",
     "packages/tui/test/prompt/traits.test.ts",
+    "packages/tui/test/routes/home-connect-0051.test.tsx",
     "packages/tui/test/routes/session-permissions.test.ts",
     "packages/tui/test/routes/session-submit-scroll.test.tsx",
     "packages/tui/test/runtime.test.tsx",
@@ -7694,7 +7699,7 @@
       "adr": "positronic/docs/decisions/0032-context-extension.md",
       "kind": "upstream",
       "path": "patches/0032-context-extension-upstream.patch",
-      "sha256": "1c1fac4b0195bf8e3b4fdd292f159d8e202607b9113b00f07d0a332c1d8631f1",
+      "sha256": "1b1111273caa0c5d0e177389c8faa0309569c620e19814c9da8a00fd8aacf075",
       "files": [
         {
           "path": "packages/core/package.json",
@@ -7883,6 +7888,12 @@
           "mode": "100644"
         },
         {
+          "path": "packages/core/test/lib/effect.ts",
+          "status": "M",
+          "sha256": "cdac3b2ec66500bf344eda09c16edfa5cba1b379327a7c40c662035b2cfeb29e",
+          "mode": "100644"
+        },
+        {
           "path": "packages/core/test/process/process.test.ts",
           "status": "M",
           "sha256": "a137a664d36346545c830b4c3e599746db69d6296a59ecb4aa9373cb0e12c977",
@@ -7925,7 +7936,7 @@
       "adr": "positronic/docs/decisions/0033-session-context.md",
       "kind": "owned",
       "path": "patches/0033-session-context-owned.patch",
-      "sha256": "a786dba967eb95d4a831bfd9f65305e3bc55b23e2169678896c7b9b61e0003d5",
+      "sha256": "5b483ee934a98984df8c5b58484746f54a454ca8cd49c30a2f62fdb2c239e0ec",
       "files": [
         {
           "path": "packages/core/src/database/migration/20261114000000_session_placement.ts",
@@ -8018,6 +8029,12 @@
           "mode": "100644"
         },
         {
+          "path": "packages/core/test/session-compaction-budget-0052.test.ts",
+          "status": "A",
+          "sha256": "a840b8ac40855d86f082fe21b5f26f2c68e8bd1025b15f964f82e5f5ea62b1a6",
+          "mode": "100644"
+        },
+        {
           "path": "packages/core/test/session-delegation-tool.test.ts",
           "status": "A",
           "sha256": "120df71ebb2160ea8465819b5af4a25a4424c36a6ee53cb1064ea982af8e995e",
@@ -8063,6 +8080,12 @@
           "path": "packages/core/test/session-runner-failure.test.ts",
           "status": "A",
           "sha256": "8201c28ba71bdf253866494447484316ce0d206fb97edb5cecb00ca80326218d",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/core/test/session-runner-permission-0050.test.ts",
+          "status": "A",
+          "sha256": "ef137d2bad5845661311e2c38e07ebd02b6e9e105426eb418c398e33aa5c0fee",
           "mode": "100644"
         },
         {
@@ -10199,7 +10222,7 @@
       "adr": "positronic/docs/decisions/0038-http-sdk.md",
       "kind": "owned",
       "path": "patches/0038-http-sdk-owned.patch",
-      "sha256": "c30573a969e19d149ce0ceec83da6f729a7f4760de9960549ad0f1b33435d4ce",
+      "sha256": "5e5ceda9a25cd347b487814bcbf436c24f9e3c2d857090e66a08c9d2e382354f",
       "files": [
         {
           "path": "packages/opencode/src/positronic/agent-stats/cgroup.ts",
@@ -10343,6 +10366,12 @@
           "path": "packages/opencode/test/server/httpapi-project-slash.test.ts",
           "status": "A",
           "sha256": "90c41500c4f8a6031e174e85da88067752789a8de0af840c0eb9d6e8b819ec90",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/opencode/test/server/httpapi-session-compaction-0049.test.ts",
+          "status": "A",
+          "sha256": "75159418c0a490fe42064129018071a667b007856afd013873a23678cf15b6ec",
           "mode": "100644"
         },
         {
@@ -10727,7 +10756,7 @@
       "adr": "positronic/docs/decisions/0040-tui-capabilities.md",
       "kind": "owned",
       "path": "patches/0040-tui-capabilities-owned.patch",
-      "sha256": "33ae79dc5334ac6248a0827a2304a616893e67e674841d41b008cdf3a2188867",
+      "sha256": "8b5d44e2a5f76b97dccc17696f06b949f247b26ed03843b55e564de38f12891b",
       "files": [
         {
           "path": "packages/tui/src/component/prompt/commands.ts",
@@ -12164,9 +12193,21 @@
           "mode": "100644"
         },
         {
+          "path": "packages/tui/test/fixture/tui-home.tsx",
+          "status": "A",
+          "sha256": "253b58b3f87a7d7940088acb4411df88626ac8c163306a119d1f78005ef9d0a5",
+          "mode": "100644"
+        },
+        {
           "path": "packages/tui/test/prompt/admission.test.ts",
           "status": "A",
           "sha256": "799fe37ff8cf06fd549146e3dbd8ab58525681988711882d521b7bd59e50d2f2",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/tui/test/routes/home-connect-0051.test.tsx",
+          "status": "A",
+          "sha256": "9a5c75a5f4286461a4e408b9109d3aa52b3f33c86c26e852f64bc8dd2ca235ca",
           "mode": "100644"
         },
         {
@@ -14375,7 +14416,7 @@
       "adr": "positronic/docs/decisions/0044-build-support.md",
       "kind": "upstream",
       "path": "patches/0044-build-support-upstream.patch",
-      "sha256": "adba9afef621627f061df07ddd60df9919cb400881baeec918bd83de0d24efd5",
+      "sha256": "97997848979bdf0379bbb26e95efd32f0f7dc2ec36e79795f3e07dbe783730e7",
       "files": [
         {
           "path": ".gitignore",
@@ -14531,6 +14572,12 @@
           "path": "packages/opencode/test/lib/cli-process.ts",
           "status": "M",
           "sha256": "cd07aac997a2269d16a54bc8e94226aa040afdc1e3553349a421c95a2709cc15",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/opencode/test/lib/effect.ts",
+          "status": "M",
+          "sha256": "b8ec903bbf75726fa8b951d6236a18ea8b5a08782660239fdc4bbcf1a7c5d2ed",
           "mode": "100644"
         },
         {
