@@ -1176,7 +1176,7 @@ index 099fa9d83eb71edda0af9907a783233216affdab..e809eda7a2d68d5226485e99f4daae3d
          onSelect: () => {
            const newText = "/" + serverCommand.name + " "
 diff --git c/packages/tui/src/component/prompt/index.tsx i/packages/tui/src/component/prompt/index.tsx
-index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..060d513de18d4cc632dfd0ac7d807e15a82fdc70 100644
+index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d259ce3e7 100644
 --- c/packages/tui/src/component/prompt/index.tsx
 +++ i/packages/tui/src/component/prompt/index.tsx
 @@ -24,16 +24,21 @@ import { useSDK } from "../../context/sdk"
@@ -1950,7 +1950,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..060d513de18d4cc632dfd0ac7d807e15
      const workspaceSession = props.sessionID ? sync.session.get(props.sessionID) : undefined
      const workspaceID = workspaceSession?.workspaceID
      const workspaceStatus = workspaceID ? (project.workspace.status(workspaceID) ?? "error") : undefined
-@@ -987,162 +1082,270 @@ export function Prompt(props: PromptProps) {
+@@ -987,162 +1082,265 @@ export function Prompt(props: PromptProps) {
      }
  
      const variant = local.model.variant.current()
@@ -2197,12 +2197,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..060d513de18d4cc632dfd0ac7d807e15
 +      const model = { providerID: selectedModel.providerID, modelID: selectedModel.modelID }
 +      const label = currentMode === "shell" ? "Shell command" : "Server command"
 +      try {
-+        const loaded = capturedLocation
-+          ? undefined
-+          : (await sdk.client.v2.session.get({ sessionID }, { throwOnError: true })).data?.data
-+        const source = capturedLocation ?? (loaded
-+          ? { directory: loaded.directory, workspaceID: loaded.workspaceID }
-+          : undefined)
++        const source = capturedLocation ?? (await sdk.client.v2.session.get({ sessionID }, { throwOnError: true })).data?.data.location
 +        if (!source?.directory) throw new Error("Unable to confirm the command's location")
 +        if (!destinationCurrent()) {
 +          move.finishSubmit()
@@ -2347,7 +2342,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..060d513de18d4cc632dfd0ac7d807e15
      return true
    }
  
-@@ -1164,17 +1367,7 @@ export function Prompt(props: PromptProps) {
+@@ -1164,17 +1362,7 @@ export function Prompt(props: PromptProps) {
      setStore(
        produce((draft) => {
          const partIndex = draft.prompt.parts.length
@@ -2366,7 +2361,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..060d513de18d4cc632dfd0ac7d807e15
          draft.extmarkToPartIndex.set(extmarkId, partIndex)
        }),
      )
-@@ -1216,7 +1409,6 @@ export function Prompt(props: PromptProps) {
+@@ -1216,7 +1404,6 @@ export function Prompt(props: PromptProps) {
  
      setTimeout(() => {
        if (!input || input.isDestroyed) return
@@ -2374,7 +2369,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..060d513de18d4cc632dfd0ac7d807e15
        renderer.requestRender()
      }, 0)
    }
-@@ -1270,6 +1462,9 @@ export function Prompt(props: PromptProps) {
+@@ -1270,6 +1457,9 @@ export function Prompt(props: PromptProps) {
    }
  
    function clearPrompt() {
@@ -2384,7 +2379,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..060d513de18d4cc632dfd0ac7d807e15
      if (store.prompt.input.trim().length >= DRAFT_RETENTION_MIN_CHARS || store.prompt.parts.length > 0) {
        history.append({
          ...store.prompt,
-@@ -1421,7 +1616,11 @@ export function Prompt(props: PromptProps) {
+@@ -1421,7 +1611,11 @@ export function Prompt(props: PromptProps) {
                ref={(r: TextareaRenderable) => {
                  input = r
                  Object.assign(r, {
@@ -2397,7 +2392,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..060d513de18d4cc632dfd0ac7d807e15
                  })
                  setInputTarget(r)
                  if (promptPartTypeId === 0) {
-@@ -1512,7 +1711,7 @@ export function Prompt(props: PromptProps) {
+@@ -1512,7 +1706,7 @@ export function Prompt(props: PromptProps) {
          </box>
          <box width="100%" flexDirection="row" justifyContent="space-between">
            <Switch>
@@ -2406,7 +2401,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..060d513de18d4cc632dfd0ac7d807e15
                <box
                  flexDirection="row"
                  gap={1}
-@@ -1584,10 +1783,10 @@ export function Prompt(props: PromptProps) {
+@@ -1584,10 +1778,10 @@ export function Prompt(props: PromptProps) {
                      })()}
                    </box>
                  </box>
@@ -2420,7 +2415,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..060d513de18d4cc632dfd0ac7d807e15
                    </span>
                  </text>
                </box>
-@@ -1714,3 +1913,11 @@ export function Prompt(props: PromptProps) {
+@@ -1714,3 +1908,11 @@ export function Prompt(props: PromptProps) {
      </>
    )
  }
