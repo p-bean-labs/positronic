@@ -74,8 +74,10 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
     onCleanup(
       event.on("session.updated", (event) => {
         const { id, time } = event.properties.info
-        changed(id)
+        // Title and timestamp updates arrive throughout a turn. Only an
+        // archival invalidates an open that is already in flight.
         if (time.archived !== undefined) {
+          changed(id)
           invalidate(id)
           return
         }

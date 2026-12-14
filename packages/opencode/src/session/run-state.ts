@@ -135,7 +135,11 @@ const layer = Layer.effect(
 
     const cancelOperation = Effect.fn("SessionRunState.cancelOperation")(function* (sessionID: SessionID, operationID: string) {
       const data = yield* InstanceState.get(state)
-      return yield* data.runners.get(sessionID)?.cancelOperation(operationID) ?? Effect.succeed(false)
+      const runner = data.runners.get(sessionID)
+      if (!runner) return false
+      const stopped = yield* runner.cancelOperation(operationID)
+      if (stopped) yield* cancelBackgroundJobs(background, sessionID)
+      return stopped
     })
 
     return Service.of({ assertNotBusy, operations, cancelOperation, cancel, ensureRunning, runIfIdle, startShell })

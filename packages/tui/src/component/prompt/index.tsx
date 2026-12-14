@@ -1225,7 +1225,12 @@ export function Prompt(props: PromptProps) {
       const model = { providerID: selectedModel.providerID, modelID: selectedModel.modelID }
       const label = currentMode === "shell" ? "Shell command" : "Server command"
       try {
-        const source = capturedLocation ?? (await sdk.client.v2.session.get({ sessionID }, { throwOnError: true })).data?.data.location
+        const loaded = capturedLocation
+          ? undefined
+          : (await sdk.client.v2.session.get({ sessionID }, { throwOnError: true })).data?.data
+        const source = capturedLocation ?? (loaded
+          ? { directory: loaded.directory, workspaceID: loaded.workspaceID }
+          : undefined)
         if (!source?.directory) throw new Error("Unable to confirm the command's location")
         if (!destinationCurrent()) {
           move.finishSubmit()

@@ -1732,13 +1732,21 @@ export const {
               for (const sessionID of Object.keys(v2?.data?.data ?? {})) {
                 statuses[sessionID] ??= { type: "busy" }
               }
-              return { revision, statuses, complete: !!v2?.data?.data }
+              // Legacy status is a full snapshot and omits idle sessions. A failed
+              // v2 read must not keep those sessions busy. A newer status event is
+              // protected by execution_revision.
+              return { revision, statuses }
             },
-            ({ revision, statuses, complete }) => {
-              for (const sessionID of new Set([...Object.keys(store.session_status), ...Object.keys(statuses)])) {
-                if (revision[sessionID] !== store.execution_revision[sessionID]) continue
-                if (complete || statuses[sessionID]) setStore("session_status", sessionID, statuses[sessionID])
-              }
+            ({ revision, statuses }) => {
+              setStore(produce((draft) => {
+                const ids = new Set([...Object.keys(draft.session_status), ...Object.keys(statuses)])
+                for (const sessionID of ids) {
+                  if (revision[sessionID] !== draft.execution_revision[sessionID]) continue
+                  const next = statuses[sessionID]
+                  if (next) draft.session_status[sessionID] = next
+                  else delete draft.session_status[sessionID]
+                }
+              }))
             },
             force,
           )

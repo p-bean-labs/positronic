@@ -317,14 +317,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         return first ? { providerID: first.providerID, modelID: first.id } : undefined
       })
 
-      const currentModel = createMemo(() => {
-        if (route.data.type === "session") {
-          const session = data.session.get(route.data.sessionID)
-          if (session?.model) return { providerID: session.model.providerID, modelID: session.model.id }
-          const previous = sync.data.message[route.data.sessionID]?.findLast((item) => item.role === "user")?.model
-          if (previous) return { providerID: previous.providerID, modelID: previous.modelID }
-          return
-        }
+      const preferredModel = () => {
         const a = agent.current()
         return (
           getFirstValidModel(
@@ -333,6 +326,21 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
             fallbackModel,
           ) ?? undefined
         )
+      }
+
+      const currentModel = createMemo(() => {
+        if (route.data.type === "session") {
+          const session = data.session.get(route.data.sessionID)
+          if (session?.model) return { providerID: session.model.providerID, modelID: session.model.id }
+          const messages = sync.data.message[route.data.sessionID]
+          const previous = messages?.findLast((item) => item.role === "user")?.model
+          if (previous) return { providerID: previous.providerID, modelID: previous.modelID }
+          // Wait until the transcript is loaded. An empty session has no
+          // authority yet, so the prompt uses the same preference as Home.
+          if (session && messages) return preferredModel()
+          return
+        }
+        return preferredModel()
       })
 
       return {

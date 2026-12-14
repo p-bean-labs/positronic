@@ -5036,7 +5036,7 @@ index 0f85d44f209ba792065aeb951f0bd2e12b59fae8..709d69a6b1c6c679224c0f02453d30c8
  })
  
 diff --git c/packages/opencode/src/session/run-state.ts i/packages/opencode/src/session/run-state.ts
-index 5cefdd04a3f3bb712c67c1f89687644a633509d0..1b3eca89bb91b004643be9c180f24c18408a516d 100644
+index 5cefdd04a3f3bb712c67c1f89687644a633509d0..1feb18443a2c09c74ccc51612caa078e8af4f7a3 100644
 --- c/packages/opencode/src/session/run-state.ts
 +++ i/packages/opencode/src/session/run-state.ts
 @@ -7,21 +7,29 @@ import { Effect, Latch, Layer, Scope, Context } from "effect"
@@ -5122,7 +5122,7 @@ index 5cefdd04a3f3bb712c67c1f89687644a633509d0..1b3eca89bb91b004643be9c180f24c18
        ready?: Latch.Latch,
      ) {
        return yield* (yield* runner(sessionID, onInterrupt))
-@@ -104,7 +115,30 @@ const layer = Layer.effect(
+@@ -104,7 +115,34 @@ const layer = Layer.effect(
          .pipe(Effect.catchTag("RunnerBusy", () => Effect.fail(busyError(sessionID))))
      })
  
@@ -5147,14 +5147,18 @@ index 5cefdd04a3f3bb712c67c1f89687644a633509d0..1b3eca89bb91b004643be9c180f24c18
 +
 +    const cancelOperation = Effect.fn("SessionRunState.cancelOperation")(function* (sessionID: SessionID, operationID: string) {
 +      const data = yield* InstanceState.get(state)
-+      return yield* data.runners.get(sessionID)?.cancelOperation(operationID) ?? Effect.succeed(false)
++      const runner = data.runners.get(sessionID)
++      if (!runner) return false
++      const stopped = yield* runner.cancelOperation(operationID)
++      if (stopped) yield* cancelBackgroundJobs(background, sessionID)
++      return stopped
 +    })
 +
 +    return Service.of({ assertNotBusy, operations, cancelOperation, cancel, ensureRunning, runIfIdle, startShell })
    }),
  )
  
-@@ -146,6 +180,6 @@ function busyError(sessionID: SessionID) {
+@@ -146,6 +184,6 @@ function busyError(sessionID: SessionID) {
    return new Session.BusyError({ sessionID })
  }
  

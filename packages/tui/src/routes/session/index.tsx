@@ -877,10 +877,17 @@ export function Session() {
         interruptRequest = interruptRequest.then(async () => {
           if (!current()) return
           const previous = armed
+          // The arming timer must not clear this confirmation while the
+          // execution lookup is still in flight.
+          clearTimeout(interruptTimer)
+          interruptTimer = undefined
           try {
             const execution = await sessionExecution(sdk, target)
-            if (!current() || !execution) return
-            if (previous && previous === armed && previous.revision === revision && previous.operationID === execution.operationID) {
+            if (!current() || !execution) {
+              disarmInterrupt()
+              return
+            }
+            if (previous && previous.revision === revision && previous.operationID === execution.operationID) {
               disarmInterrupt()
               await stopSessionExecution(sdk, target, execution, current)
               toast.show({ message: "Session execution stopped", variant: "success" })

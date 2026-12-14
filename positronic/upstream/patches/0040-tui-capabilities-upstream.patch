@@ -1176,7 +1176,7 @@ index 099fa9d83eb71edda0af9907a783233216affdab..e809eda7a2d68d5226485e99f4daae3d
          onSelect: () => {
            const newText = "/" + serverCommand.name + " "
 diff --git c/packages/tui/src/component/prompt/index.tsx i/packages/tui/src/component/prompt/index.tsx
-index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d259ce3e7 100644
+index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..060d513de18d4cc632dfd0ac7d807e15a82fdc70 100644
 --- c/packages/tui/src/component/prompt/index.tsx
 +++ i/packages/tui/src/component/prompt/index.tsx
 @@ -24,16 +24,21 @@ import { useSDK } from "../../context/sdk"
@@ -1950,7 +1950,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
      const workspaceSession = props.sessionID ? sync.session.get(props.sessionID) : undefined
      const workspaceID = workspaceSession?.workspaceID
      const workspaceStatus = workspaceID ? (project.workspace.status(workspaceID) ?? "error") : undefined
-@@ -987,162 +1082,265 @@ export function Prompt(props: PromptProps) {
+@@ -987,162 +1082,270 @@ export function Prompt(props: PromptProps) {
      }
  
      const variant = local.model.variant.current()
@@ -2197,7 +2197,12 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
 +      const model = { providerID: selectedModel.providerID, modelID: selectedModel.modelID }
 +      const label = currentMode === "shell" ? "Shell command" : "Server command"
 +      try {
-+        const source = capturedLocation ?? (await sdk.client.v2.session.get({ sessionID }, { throwOnError: true })).data?.data.location
++        const loaded = capturedLocation
++          ? undefined
++          : (await sdk.client.v2.session.get({ sessionID }, { throwOnError: true })).data?.data
++        const source = capturedLocation ?? (loaded
++          ? { directory: loaded.directory, workspaceID: loaded.workspaceID }
++          : undefined)
 +        if (!source?.directory) throw new Error("Unable to confirm the command's location")
 +        if (!destinationCurrent()) {
 +          move.finishSubmit()
@@ -2342,7 +2347,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
      return true
    }
  
-@@ -1164,17 +1362,7 @@ export function Prompt(props: PromptProps) {
+@@ -1164,17 +1367,7 @@ export function Prompt(props: PromptProps) {
      setStore(
        produce((draft) => {
          const partIndex = draft.prompt.parts.length
@@ -2361,7 +2366,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
          draft.extmarkToPartIndex.set(extmarkId, partIndex)
        }),
      )
-@@ -1216,7 +1404,6 @@ export function Prompt(props: PromptProps) {
+@@ -1216,7 +1409,6 @@ export function Prompt(props: PromptProps) {
  
      setTimeout(() => {
        if (!input || input.isDestroyed) return
@@ -2369,7 +2374,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
        renderer.requestRender()
      }, 0)
    }
-@@ -1270,6 +1457,9 @@ export function Prompt(props: PromptProps) {
+@@ -1270,6 +1462,9 @@ export function Prompt(props: PromptProps) {
    }
  
    function clearPrompt() {
@@ -2379,7 +2384,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
      if (store.prompt.input.trim().length >= DRAFT_RETENTION_MIN_CHARS || store.prompt.parts.length > 0) {
        history.append({
          ...store.prompt,
-@@ -1421,7 +1611,11 @@ export function Prompt(props: PromptProps) {
+@@ -1421,7 +1616,11 @@ export function Prompt(props: PromptProps) {
                ref={(r: TextareaRenderable) => {
                  input = r
                  Object.assign(r, {
@@ -2392,7 +2397,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
                  })
                  setInputTarget(r)
                  if (promptPartTypeId === 0) {
-@@ -1512,7 +1706,7 @@ export function Prompt(props: PromptProps) {
+@@ -1512,7 +1711,7 @@ export function Prompt(props: PromptProps) {
          </box>
          <box width="100%" flexDirection="row" justifyContent="space-between">
            <Switch>
@@ -2401,7 +2406,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
                <box
                  flexDirection="row"
                  gap={1}
-@@ -1584,10 +1778,10 @@ export function Prompt(props: PromptProps) {
+@@ -1584,10 +1783,10 @@ export function Prompt(props: PromptProps) {
                      })()}
                    </box>
                  </box>
@@ -2415,7 +2420,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
                    </span>
                  </text>
                </box>
-@@ -1714,3 +1908,11 @@ export function Prompt(props: PromptProps) {
+@@ -1714,3 +1913,11 @@ export function Prompt(props: PromptProps) {
      </>
    )
  }
@@ -2967,7 +2972,7 @@ index b107a40b81640f778c114e1af9bcaac36765780e..5de0629f51b803149a30d2bd9bd19833
      const directory = project.instance.path().directory || paths.cwd
      const result = abbreviateHome(directory, paths.home)
 diff --git c/packages/tui/src/context/local.tsx i/packages/tui/src/context/local.tsx
-index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8d1f6aab49a89570c07c06c1af68375f4af3bada 100644
+index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8c85f9e1f5e54b8ea37d0e6c19335248df7dc350 100644
 --- c/packages/tui/src/context/local.tsx
 +++ i/packages/tui/src/context/local.tsx
 @@ -1,6 +1,6 @@
@@ -3147,7 +3152,7 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8d1f6aab49a89570c07c06c1af68375f
          },
          color(name: string) {
            const index = visibleAgents().findIndex((x) => x.name === name)
-@@ -221,19 +309,22 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -221,19 +309,15 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
            }
          }
  
@@ -3168,18 +3173,31 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8d1f6aab49a89570c07c06c1af68375f
 +        return first ? { providerID: first.providerID, modelID: first.id } : undefined
        })
  
-       const currentModel = createMemo(() => {
-+        if (route.data.type === "session") {
-+          const session = data.session.get(route.data.sessionID)
-+          if (session?.model) return { providerID: session.model.providerID, modelID: session.model.id }
-+          const previous = sync.data.message[route.data.sessionID]?.findLast((item) => item.role === "user")?.model
-+          if (previous) return { providerID: previous.providerID, modelID: previous.modelID }
-+          return
-+        }
+-      const currentModel = createMemo(() => {
++      const preferredModel = () => {
          const a = agent.current()
          return (
            getFirstValidModel(
-@@ -246,6 +337,19 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -242,10 +326,38 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+             fallbackModel,
+           ) ?? undefined
+         )
++      }
++
++      const currentModel = createMemo(() => {
++        if (route.data.type === "session") {
++          const session = data.session.get(route.data.sessionID)
++          if (session?.model) return { providerID: session.model.providerID, modelID: session.model.id }
++          const messages = sync.data.message[route.data.sessionID]
++          const previous = messages?.findLast((item) => item.role === "user")?.model
++          if (previous) return { providerID: previous.providerID, modelID: previous.modelID }
++          // Wait until the transcript is loaded. An empty session has no
++          // authority yet, so the prompt uses the same preference as Home.
++          if (session && messages) return preferredModel()
++          return
++        }
++        return preferredModel()
+       })
  
        return {
          current: currentModel,
@@ -3199,7 +3217,7 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8d1f6aab49a89570c07c06c1af68375f
          get ready() {
            return modelStore.ready
          },
-@@ -264,18 +368,18 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -264,18 +376,18 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
                reasoning: false,
              }
            }
@@ -3223,7 +3241,7 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8d1f6aab49a89570c07c06c1af68375f
            const index = recent.findIndex((x) => x.providerID === current.providerID && x.modelID === current.modelID)
            if (index === -1) return
            let next = index + direction
-@@ -283,11 +387,9 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -283,11 +395,9 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
            if (next >= recent.length) next = 0
            const val = recent[next]
            if (!val) return
@@ -3237,7 +3255,7 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8d1f6aab49a89570c07c06c1af68375f
            const favorites = modelStore.favorite.filter((item) => isModelValid(item))
            if (!favorites.length) {
              toast.show({
-@@ -311,11 +413,23 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -311,11 +421,23 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
            }
            const next = favorites[index]
            if (!next) return
@@ -3266,7 +3284,7 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8d1f6aab49a89570c07c06c1af68375f
          },
          set(model: { providerID: string; modelID: string }, options?: { recent?: boolean }) {
            batch(() => {
-@@ -361,6 +475,10 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -361,6 +483,10 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
          },
          variant: {
            selected() {
@@ -3277,7 +3295,7 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8d1f6aab49a89570c07c06c1af68375f
              const m = currentModel()
              if (!m) return undefined
              const key = `${m.providerID}/${m.modelID}`
-@@ -375,32 +493,22 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -375,32 +501,22 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
            list() {
              const m = currentModel()
              if (!m) return []
@@ -3696,7 +3714,7 @@ index 93180c6e21da227c1a5b8bd326a11999ed9df140..0ab71a422152b6245982b0c275680fe2
        event: emitter,
        fetch: props.fetch ?? fetch,
 diff --git c/packages/tui/src/context/sync.tsx i/packages/tui/src/context/sync.tsx
-index 71e050d11e68cc87df3dda585a2f0503ef02b189..e8f887c695f9415c122446e61d960e662299accd 100644
+index 71e050d11e68cc87df3dda585a2f0503ef02b189..3806abdd08b291dc9b79e38209e7f7ee69c6b566 100644
 --- c/packages/tui/src/context/sync.tsx
 +++ i/packages/tui/src/context/sync.tsx
 @@ -4,6 +4,8 @@ import type {
@@ -5397,7 +5415,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..e8f887c695f9415c122446e61d960e66
      }
  
      onMount(() => {
-@@ -557,7 +1658,108 @@ export const {
+@@ -557,7 +1658,116 @@ export const {
  
      const result = {
        data: store,
@@ -5475,13 +5493,21 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..e8f887c695f9415c122446e61d960e66
 +              for (const sessionID of Object.keys(v2?.data?.data ?? {})) {
 +                statuses[sessionID] ??= { type: "busy" }
 +              }
-+              return { revision, statuses, complete: !!v2?.data?.data }
++              // Legacy status is a full snapshot and omits idle sessions. A failed
++              // v2 read must not keep those sessions busy. A newer status event is
++              // protected by execution_revision.
++              return { revision, statuses }
 +            },
-+            ({ revision, statuses, complete }) => {
-+              for (const sessionID of new Set([...Object.keys(store.session_status), ...Object.keys(statuses)])) {
-+                if (revision[sessionID] !== store.execution_revision[sessionID]) continue
-+                if (complete || statuses[sessionID]) setStore("session_status", sessionID, statuses[sessionID])
-+              }
++            ({ revision, statuses }) => {
++              setStore(produce((draft) => {
++                const ids = new Set([...Object.keys(draft.session_status), ...Object.keys(statuses)])
++                for (const sessionID of ids) {
++                  if (revision[sessionID] !== draft.execution_revision[sessionID]) continue
++                  const next = statuses[sessionID]
++                  if (next) draft.session_status[sessionID] = next
++                  else delete draft.session_status[sessionID]
++                }
++              }))
 +            },
 +            force,
 +          )
@@ -5506,7 +5532,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..e8f887c695f9415c122446e61d960e66
        get status() {
          return store.status
        },
-@@ -577,9 +1779,19 @@ export const {
+@@ -577,9 +1787,19 @@ export const {
          query() {
            return sessionListQuery()
          },
@@ -5528,7 +5554,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..e8f887c695f9415c122446e61d960e66
          },
          status(sessionID: string) {
            const session = result.session.get(sessionID)
-@@ -591,27 +1803,94 @@ export const {
+@@ -591,27 +1811,94 @@ export const {
            if (last.role === "user") return "working"
            return last.time.completed ? "idle" : "working"
          },
@@ -5635,7 +5661,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..e8f887c695f9415c122446e61d960e66
                    if (!tracker.messages.has(message.info.id)) return [message.info]
                    const current = currentMessages.find((item) => item.id === message.info.id)
                    return current ? [current] : []
-@@ -622,10 +1901,10 @@ export const {
+@@ -622,10 +1909,10 @@ export const {
                    ),
                  )
                  infos.sort(compareMessage)
@@ -5649,7 +5675,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..e8f887c695f9415c122446e61d960e66
                    if (!visibleIDs.has(message.info.id)) {
                      delete draft.part[message.info.id]
                      continue
-@@ -652,22 +1931,189 @@ export const {
+@@ -652,22 +1939,189 @@ export const {
                    )
                    draft.part[message.info.id] = parts
                  }
@@ -7242,7 +7268,7 @@ index b7d01842060b31f4a6127b82d65ee22c3e45a6f4..b993001f913c885f3b1e377a7f41c5c7
                      if (part.type === "text") {
                        if (!part.synthetic) agg.input += part.text
 diff --git c/packages/tui/src/routes/session/index.tsx i/packages/tui/src/routes/session/index.tsx
-index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e863b55fc9f 100644
+index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..abb6463eb1be55d197bea4d268e69b5475902ebb 100644
 --- c/packages/tui/src/routes/session/index.tsx
 +++ i/packages/tui/src/routes/session/index.tsx
 @@ -73,6 +73,7 @@ import { setPreLayoutSiblingMargin } from "../../util/layout"
@@ -7702,7 +7728,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
    const local = useLocal()
  
    function enterChild(sessionID: string) {
-@@ -607,6 +863,40 @@ export function Session() {
+@@ -607,6 +863,47 @@ export function Session() {
          dialog.clear()
        },
      },
@@ -7720,10 +7746,17 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
 +        interruptRequest = interruptRequest.then(async () => {
 +          if (!current()) return
 +          const previous = armed
++          // The arming timer must not clear this confirmation while the
++          // execution lookup is still in flight.
++          clearTimeout(interruptTimer)
++          interruptTimer = undefined
 +          try {
 +            const execution = await sessionExecution(sdk, target)
-+            if (!current() || !execution) return
-+            if (previous && previous === armed && previous.revision === revision && previous.operationID === execution.operationID) {
++            if (!current() || !execution) {
++              disarmInterrupt()
++              return
++            }
++            if (previous && previous.revision === revision && previous.operationID === execution.operationID) {
 +              disarmInterrupt()
 +              await stopSessionExecution(sdk, target, execution, current)
 +              toast.show({ message: "Session execution stopped", variant: "success" })
@@ -7743,7 +7776,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
      {
        title: "Undo previous message",
        value: "session.undo",
-@@ -614,34 +904,7 @@ export function Session() {
+@@ -614,34 +911,7 @@ export function Session() {
        slash: {
          name: "undo",
        },
@@ -7779,7 +7812,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
      },
      {
        title: "Redo",
-@@ -651,23 +914,7 @@ export function Session() {
+@@ -651,23 +921,7 @@ export function Session() {
        slash: {
          name: "redo",
        },
@@ -7804,7 +7837,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
      },
      {
        title: sidebarVisible() ? "Hide sidebar" : "Show sidebar",
-@@ -730,6 +977,19 @@ export function Session() {
+@@ -730,6 +984,19 @@ export function Session() {
          dialog.clear()
        },
      },
@@ -7824,7 +7857,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
      {
        title: "Toggle session scrollbar",
        value: "session.toggle.scrollbar",
-@@ -754,7 +1014,7 @@ export function Session() {
+@@ -754,7 +1021,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -7833,7 +7866,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
          dialog.clear()
        },
      },
-@@ -764,7 +1024,7 @@ export function Session() {
+@@ -764,7 +1031,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -7842,7 +7875,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
          dialog.clear()
        },
      },
-@@ -774,7 +1034,7 @@ export function Session() {
+@@ -774,7 +1041,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -7851,7 +7884,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
          dialog.clear()
        },
      },
-@@ -784,7 +1044,7 @@ export function Session() {
+@@ -784,7 +1051,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -7860,7 +7893,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
          dialog.clear()
        },
      },
-@@ -794,7 +1054,7 @@ export function Session() {
+@@ -794,7 +1061,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -7869,7 +7902,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
          dialog.clear()
        },
      },
-@@ -804,7 +1064,7 @@ export function Session() {
+@@ -804,7 +1071,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -7878,7 +7911,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
          dialog.clear()
        },
      },
-@@ -813,8 +1073,8 @@ export function Session() {
+@@ -813,8 +1080,8 @@ export function Session() {
        value: "session.first",
        category: "Session",
        hidden: true,
@@ -7889,7 +7922,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
          dialog.clear()
        },
      },
-@@ -823,9 +1083,9 @@ export function Session() {
+@@ -823,9 +1090,9 @@ export function Session() {
        value: "session.last",
        category: "Session",
        hidden: true,
@@ -7901,7 +7934,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
        },
      },
      {
-@@ -833,7 +1093,8 @@ export function Session() {
+@@ -833,7 +1100,8 @@ export function Session() {
        value: "session.messages_last_user",
        category: "Session",
        hidden: true,
@@ -7911,7 +7944,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
          const messages = sync.data.message[route.sessionID]
          if (!messages || !messages.length) return
  
-@@ -850,10 +1111,13 @@ export function Session() {
+@@ -850,10 +1118,13 @@ export function Session() {
            )
  
            if (hasValidTextPart) {
@@ -7928,7 +7961,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
              break
            }
          }
-@@ -924,10 +1188,9 @@ export function Session() {
+@@ -924,10 +1195,9 @@ export function Session() {
          try {
            const sessionData = session()
            if (!sessionData) return
@@ -7940,7 +7973,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
              {
                thinking: showThinking(),
                toolDetails: showDetails(),
-@@ -954,7 +1217,6 @@ export function Session() {
+@@ -954,7 +1224,6 @@ export function Session() {
          try {
            const sessionData = session()
            if (!sessionData) return
@@ -7948,7 +7981,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
  
            const defaultFilename = `session-${sessionData.id.slice(0, 8)}.md`
  
-@@ -967,11 +1229,11 @@ export function Session() {
+@@ -967,11 +1236,11 @@ export function Session() {
              false,
            )
  
@@ -7962,7 +7995,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
              {
                thinking: options.thinking,
                toolDetails: options.toolDetails,
-@@ -982,7 +1244,7 @@ export function Session() {
+@@ -982,7 +1251,7 @@ export function Session() {
  
            if (options.openWithoutSaving) {
              // Just open in editor without saving
@@ -7971,7 +8004,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
                renderer,
                value: transcript,
                cwd:
-@@ -990,6 +1252,7 @@ export function Session() {
+@@ -990,6 +1259,7 @@ export function Session() {
                  project.instance.directory() ||
                  paths.cwd,
              })
@@ -7979,7 +8012,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
            } else {
              const exportDir = paths.cwd
              const filename = options.filename.trim()
-@@ -1006,8 +1269,9 @@ export function Session() {
+@@ -1006,8 +1276,9 @@ export function Session() {
                  project.instance.directory() ||
                  paths.cwd,
              })
@@ -7991,7 +8024,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
              }
  
              toast.show({ message: `Session exported to ${filename}`, variant: "success" })
-@@ -1169,6 +1433,10 @@ export function Session() {
+@@ -1169,6 +1440,10 @@ export function Session() {
            showDetails,
            showGenericToolOutput,
            diffWrapMode,
@@ -8002,7 +8035,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
            providers,
            sync,
            tui: tuiConfig,
-@@ -1185,12 +1453,13 @@ export function Session() {
+@@ -1185,12 +1460,13 @@ export function Session() {
                  verticalScrollbarOptions={{
                    paddingLeft: 1,
                    visible: showScrollbar(),
@@ -8017,7 +8050,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
                  stickyStart="bottom"
                  flexGrow={1}
                  scrollAcceleration={scrollAcceleration()}
-@@ -1278,15 +1547,19 @@ export function Session() {
+@@ -1278,15 +1554,19 @@ export function Session() {
                              ))
                            }}
                            message={message as UserMessage}
@@ -8039,7 +8072,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
                          />
                        </Match>
                      </Switch>
-@@ -1294,42 +1567,58 @@ export function Session() {
+@@ -1294,42 +1574,58 @@ export function Session() {
                  </For>
                </scrollbox>
                <box flexShrink={0}>
@@ -8127,7 +8160,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
                  </Show>
                </box>
              </Show>
-@@ -1466,12 +1755,27 @@ function UserMessage(props: {
+@@ -1466,12 +1762,27 @@ function UserMessage(props: {
    )
  }
  
@@ -8157,7 +8190,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
    const model = createMemo(() => Model.name(ctx.providers(), props.message.providerID, props.message.modelID))
  
    const final = createMemo(() => {
-@@ -1483,28 +1787,117 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
+@@ -1483,28 +1794,117 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
      if (!props.message.time.completed) return 0
      const user = messages().find((x) => x.role === "user" && x.id === props.message.parentID)
      if (!user || !user.time) return 0
@@ -8290,7 +8323,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
        </For>
        <Show when={props.parts.some((x) => x.type === "tool" && x.tool === "task")}>
          <box paddingTop={1} paddingLeft={3}>
-@@ -1564,6 +1957,9 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
+@@ -1564,6 +1964,9 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
                <Show when={duration()}>
                  <span style={{ fg: theme.textMuted }}> · {Locale.duration(duration())}</span>
                </Show>
@@ -8300,7 +8333,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
                <Show when={props.message.error?.name === "MessageAbortedError"}>
                  <span style={{ fg: theme.textMuted }}> · interrupted</span>
                </Show>
-@@ -1586,6 +1982,7 @@ const INLINE_TOOL_ICON_WIDTH = 2
+@@ -1586,6 +1989,7 @@ const INLINE_TOOL_ICON_WIDTH = 2
  function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: AssistantMessage }) {
    const { theme } = useTheme()
    const ctx = use()
@@ -8308,7 +8341,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
    // Collapsed by default in hide mode: a single line throughout, so the
    // layout never shifts. Click to open the full markdown block, click to close.
    const [expanded, setExpanded] = createSignal(false)
-@@ -1604,7 +2001,7 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
+@@ -1604,7 +2008,7 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
      return end === undefined ? 0 : Math.max(0, end - props.part.time.start)
    })
    const summary = createMemo(() => reasoningSummary(content()))
@@ -8317,7 +8350,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
  
    const toggle = () => {
      if (!inMinimal() || opaque()) return
-@@ -1632,10 +2029,8 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
+@@ -1632,10 +2036,8 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
          </box>
          <Show when={!opaque() && (!inMinimal() || expanded()) && summary().body}>
            <box paddingLeft={inMinimal() ? 2 : 0} marginTop={1}>
@@ -8330,7 +8363,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
                syntaxStyle={syntax()}
                content={summary().body}
                conceal={ctx.conceal()}
-@@ -1683,22 +2078,24 @@ function ReasoningHeader(props: {
+@@ -1683,22 +2085,24 @@ function ReasoningHeader(props: {
    )
  }
  
@@ -8367,7 +8400,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
        </box>
      </Show>
    )
-@@ -1725,7 +2122,10 @@ function ToolPart(props: { last: boolean; part: ToolPart; message: AssistantMess
+@@ -1725,7 +2129,10 @@ function ToolPart(props: { last: boolean; part: ToolPart; message: AssistantMess
        return props.part.state.input ?? {}
      },
      get output() {
@@ -8379,7 +8412,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..5c50b5a85a8b5e89ef8054f3a7899e86
      },
      get tool() {
        return props.part.tool
-@@ -2214,13 +2614,14 @@ function WebSearch(props: ToolProps) {
+@@ -2214,13 +2621,14 @@ function WebSearch(props: ToolProps) {
  
  function Task(props: ToolProps) {
    const { theme } = useTheme()

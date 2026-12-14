@@ -128,10 +128,10 @@ index 0000000000000000000000000000000000000000..1bf4dae6f611da2eb072ed41afe465ac
 +})
 diff --git c/packages/tui/src/context/session-tabs.tsx i/packages/tui/src/context/session-tabs.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..cd6e63bb0a6e522db6834e250253240c7201b9e0
+index 0000000000000000000000000000000000000000..c84332553114cf00dadfb2402ca4940bedfaf8bf
 --- /dev/null
 +++ i/packages/tui/src/context/session-tabs.tsx
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,138 @@
 +import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 +import { createStore } from "solid-js/store"
 +import { createSimpleContext } from "./helper"
@@ -208,8 +208,10 @@ index 0000000000000000000000000000000000000000..cd6e63bb0a6e522db6834e250253240c
 +    onCleanup(
 +      event.on("session.updated", (event) => {
 +        const { id, time } = event.properties.info
-+        changed(id)
++        // Title and timestamp updates arrive throughout a turn. Only an
++        // archival invalidates an open that is already in flight.
 +        if (time.archived !== undefined) {
++          changed(id)
 +          invalidate(id)
 +          return
 +        }
