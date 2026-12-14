@@ -1200,7 +1200,7 @@ index 873abd834938ac1a03d705600a823b3836e06926..9cbc8608ec1ced56365c906ea358e9a8
      const workspaceID = url.pathname.startsWith("/api/")
        ? selectedV2WorkspaceID(url, session?.workspaceID)
 diff --git c/packages/opencode/src/server/routes/instance/httpapi/server.ts i/packages/opencode/src/server/routes/instance/httpapi/server.ts
-index fb9d2db65621540a514786f2061714f16b6c766c..c56ef4e2ecc1d0209a79bda25cd2e0a9cf9647e4 100644
+index fb9d2db65621540a514786f2061714f16b6c766c..488bcde0e6cb17786265c768b59bc071f1ef9ef0 100644
 --- c/packages/opencode/src/server/routes/instance/httpapi/server.ts
 +++ i/packages/opencode/src/server/routes/instance/httpapi/server.ts
 @@ -1,3 +1,8 @@
@@ -1299,7 +1299,7 @@ index fb9d2db65621540a514786f2061714f16b6c766c..c56ef4e2ecc1d0209a79bda25cd2e0a9
      projectHandlers,
      projectCopyHandlers,
      ptyHandlers,
-@@ -266,12 +304,76 @@ const app = LayerNode.group([
+@@ -266,44 +304,130 @@ const app = LayerNode.group([
    ProjectV2.node,
    ProjectCopy.node,
    PtyTicket.node,
@@ -1327,7 +1327,7 @@ index fb9d2db65621540a514786f2061714f16b6c766c..c56ef4e2ecc1d0209a79bda25cd2e0a9
  
  export function createRoutes(
    corsOptions?: CorsOptions,
-+  watcherDemandLayer = Watcher.demandLayer,
++  embeddedTui = false,
  ): Layer.Layer<never, EffectConfig.ConfigError, RouteRequirements> {
 -  const locationServiceMapV2 = buildLocationServiceMap()
 +  // The Location map is built before its process-wide executor. Its nodes
@@ -1340,6 +1340,7 @@ index fb9d2db65621540a514786f2061714f16b6c766c..c56ef4e2ecc1d0209a79bda25cd2e0a9
 +    wake: (id) => Effect.suspend(() => executionV2!.wake(id)),
 +    interrupt: (id, operationID) => Effect.suspend(() => executionV2!.interrupt(id, operationID)),
 +  })
++  const watcherDemandLayer = embeddedTui ? Watcher.embeddedDemandLayer : Watcher.demandLayer
 +  const locationServiceMapV2 = Layer.unwrap(
 +    Effect.gen(function* () {
 +      const mcp = yield* MCP.Service
@@ -1374,49 +1375,100 @@ index fb9d2db65621540a514786f2061714f16b6c766c..c56ef4e2ecc1d0209a79bda25cd2e0a9
 +      )
 +    }),
 +  )
++  const appLayer = AppNodeBuilderV1.build(LayerNode.group([app, LocationServiceMap.node, Watcher.demandNode]), [
++    [LocationServiceMap.node, LayerNode.make({
++      service: LocationServiceMap.Service,
++      tag: LocationServiceMap.node.tag,
++      layer: locationServiceMapV2,
++      deps: [MCP.node, InstanceStore.node, Watcher.demandNode],
++    })],
++    [Watcher.demandNode, watcherDemandLayer],
++    [SessionExecution.node, Layer.succeed(SessionExecution.Service, executionProxy)],
++  ])
  
-   return Layer.mergeAll(
-     rootApiRoutes,
-@@ -281,6 +383,10 @@ export function createRoutes(
-     serverRoutes,
-     docRoute,
-     uiRoute,
-+    heartbeatRuntimeLayer,
-+    scheduleRuntimeLayer,
-+    goalV2UsageLayer,
-+    goalV2RecoveryLayer,
+-  return Layer.mergeAll(
+-    rootApiRoutes,
+-    eventApiRoutes,
+-    ptyConnectApiRoutes,
+-    instanceRoutes,
+-    serverRoutes,
+-    docRoute,
+-    uiRoute,
++  return Layer.unwrap(
++    Effect.gen(function* () {
++      // Legacy SystemPrompt and V2 routes use the same bound Location map.
++      const locations = yield* LocationServiceMap.Service
++      const locationLayerForRoutes = Layer.succeed(LocationServiceMap.Service, locations)
++      return Layer.mergeAll(
++        rootApiRoutes,
++        eventApiRoutes,
++        ptyConnectApiRoutes,
++        instanceRoutes,
++        serverRoutes,
++        docRoute,
++        uiRoute,
++        heartbeatRuntimeLayer,
++        scheduleRuntimeLayer,
++        goalV2UsageLayer,
++        goalV2RecoveryLayer,
++      ).pipe(
++        Layer.provide([
++          errorLayer,
++          compressionLayer,
++          corsVaryFix,
++          fenceLayer,
++          cors(corsOptions),
++          AppNodeBuilderV1.build(MoveSession.node, [[LocationServiceMap.node, locationLayerForRoutes]]),
++          HttpServer.layerServices,
++        ]),
++        Layer.provide(Layer.succeed(CorsConfig)(corsOptions)),
++        Layer.provide(sessionLocationLayer),
++        Layer.provide(locationLayer),
++        Layer.provide(PtyEnvironment.layer),
++        Layer.provide(
++          AppNodeBuilderV1.build(LayerNode.group([SessionV2.node, SessionDelegation.node, SessionExecution.node, ShellSupervisor.node]), [
++            [LocationServiceMap.node, locationLayerForRoutes],
++            [SessionExecution.node, SessionExecutionLocal.node],
++          ]).pipe(Layer.tap((context) => Effect.sync(() => { executionV2 = Context.get(context, SessionExecution.Service) }))),
++        ),
++        Layer.provide(locationLayerForRoutes),
++      )
++    }),
    ).pipe(
-     Layer.provide([
-       errorLayer,
-@@ -296,14 +402,17 @@ export function createRoutes(
-     Layer.provide(locationLayer),
-     Layer.provide(PtyEnvironment.layer),
-     Layer.provide(
+-    Layer.provide([
+-      errorLayer,
+-      compressionLayer,
+-      corsVaryFix,
+-      fenceLayer,
+-      cors(corsOptions),
+-      AppNodeBuilderV1.build(MoveSession.node, [[LocationServiceMap.node, locationServiceMapV2]]),
+-      HttpServer.layerServices,
+-    ]),
+-    Layer.provide(Layer.succeed(CorsConfig)(corsOptions)),
+-    Layer.provide(sessionLocationLayer),
+-    Layer.provide(locationLayer),
+-    Layer.provide(PtyEnvironment.layer),
+-    Layer.provide(
 -      AppNodeBuilderV1.build(SessionV2.node, [
-+      AppNodeBuilderV1.build(LayerNode.group([SessionV2.node, SessionDelegation.node, SessionExecution.node, ShellSupervisor.node]), [
-         [LocationServiceMap.node, locationServiceMapV2],
-         [SessionExecution.node, SessionExecutionLocal.node],
+-        [LocationServiceMap.node, locationServiceMapV2],
+-        [SessionExecution.node, SessionExecutionLocal.node],
 -      ]),
-+      ]).pipe(Layer.tap((context) => Effect.sync(() => { executionV2 = Context.get(context, SessionExecution.Service) }))),
-     ),
-     Layer.provide(locationServiceMapV2),
-+    Layer.provide(watcherDemandLayer),
- 
+-    ),
+-    Layer.provide(locationServiceMapV2),
+-
 -    Layer.provide(AppNodeBuilderV1.build(app)),
-+    Layer.provide(AppNodeBuilderV1.build(app, [
-+      [SessionExecution.node, Layer.succeed(SessionExecution.Service, executionProxy)],
-+    ])),
++    Layer.provide(appLayer),
      // Must stay last: layers provided later in this pipe build beneath earlier ones,
      // so Observability must come after every service graph. Otherwise eagerly forked
      // fibers (e.g. the ModelsDev background refresh) capture Effect's default stdout
-@@ -322,4 +431,14 @@ export const webHandler = lazy(() =>
+@@ -322,4 +446,14 @@ export const webHandler = lazy(() =>
    }),
  )
  
 +// The embedded TUI receives the global feed through its worker, without
 +// opening the HTTP subscription that normally supplies watcher demand.
 +export const tuiWebHandler = lazy(() =>
-+  HttpRouter.toWebHandler(createRoutes(undefined, Watcher.embeddedDemandLayer), {
++  HttpRouter.toWebHandler(createRoutes(undefined, true), {
 +    disableLogger: true,
 +    memoMap,
 +    middleware: disposeMiddleware,
@@ -1425,12 +1477,15 @@ index fb9d2db65621540a514786f2061714f16b6c766c..c56ef4e2ecc1d0209a79bda25cd2e0a9
 +
  export * as HttpApiApp from "./server"
 diff --git c/packages/opencode/src/server/server.ts i/packages/opencode/src/server/server.ts
-index 440b992c155774c9611dd01b3de2f400a522e71b..8703c828fed3f2657eeae3e888940641e2b4871c 100644
+index 440b992c155774c9611dd01b3de2f400a522e71b..45dc208acd7d96cd621bbabb219088117d853037 100644
 --- c/packages/opencode/src/server/server.ts
 +++ i/packages/opencode/src/server/server.ts
-@@ -5,7 +5,9 @@ import { AppNodeBuilder } from "@opencode-ai/core/effect/app-node-builder"
+@@ -3,9 +3,11 @@ import "./init-projectors"
+ import { NodeHttpServer } from "@effect/platform-node"
+ import { AppNodeBuilder } from "@opencode-ai/core/effect/app-node-builder"
  import { ConfigProvider, Context, Effect, Exit, Layer, Scope } from "effect"
- import { HttpRouter, HttpServer } from "effect/unstable/http"
+-import { HttpRouter, HttpServer } from "effect/unstable/http"
++import { HttpEffect, HttpRouter, HttpServer } from "effect/unstable/http"
  import { OpenApi } from "effect/unstable/httpapi"
 -import { createServer } from "node:http"
 +import { createServer as createHttpServer } from "node:http"
@@ -1448,7 +1503,39 @@ index 440b992c155774c9611dd01b3de2f400a522e71b..8703c828fed3f2657eeae3e888940641
  
  // @ts-ignore This global is needed to prevent ai-sdk from logging warnings to stdout https://github.com/vercel/ai/blob/2dc67e0ef538307f21368db32d5a12345d98831b/packages/ai/src/logger/log-warnings.ts#L85
  globalThis.AI_SDK_LOG_WARNINGS = false
-@@ -64,6 +68,12 @@ export const Default = lazy(() => {
+@@ -21,6 +25,7 @@ export type Listener = {
+   hostname: string
+   port: number
+   url: URL
++  fetchLocal: (request: Request) => Promise<Response>
+   stop: (close?: boolean) => Promise<void>
+ }
+ 
+@@ -34,12 +39,14 @@ type ListenOptions = CorsOptions & {
+   hostname: string
+   mdns?: boolean
+   mdnsDomain?: string
++  embeddedTui?: boolean
+ }
+ type ListenerState = {
+   scope: Scope.Scope
+   server: Context.Service.Shape<typeof HttpServer.HttpServer>
+   http: ListenerServer
+   websockets: WebSocketTracker.Interface
++  fetchLocal: Listener["fetchLocal"]
+ }
+ type EffectListener = Omit<Listener, "stop"> & {
+   stop: (close?: boolean) => Effect.Effect<void>
+@@ -53,6 +60,8 @@ class ListenerServerService extends Context.Service<ListenerServerService, Liste
+   "@opencode/ListenerServer",
+ ) {}
+ 
++class ListenerFetch extends Context.Service<ListenerFetch, Listener["fetchLocal"]>()("@opencode/ListenerFetch") {}
++
+ export const Default = lazy(() => {
+   const handler = HttpApiApp.webHandler().handler
+   const app: ServerApp = {
+@@ -64,6 +73,12 @@ export const Default = lazy(() => {
    return { app }
  })
  
@@ -1461,7 +1548,55 @@ index 440b992c155774c9611dd01b3de2f400a522e71b..8703c828fed3f2657eeae3e888940641
  export async function openapi() {
    return OpenApi.fromApi(PublicApi)
  }
-@@ -146,7 +156,8 @@ function tcpAddress(state: ListenerState) {
+@@ -76,6 +91,7 @@ export async function listen(opts: ListenOptions): Promise<Listener> {
+     hostname: listener.hostname,
+     port: listener.port,
+     url: listener.url,
++    fetchLocal: listener.fetchLocal,
+     stop: (close?: boolean) => Effect.runPromiseExit(listener.stop(close)).then(() => undefined),
+   }
+ }
+@@ -92,17 +108,26 @@ const listenEffect: (opts: ListenOptions) => Effect.Effect<EffectListener, unkno
+       hostname: opts.hostname,
+       port: address.port,
+       url: listenerUrl,
++      fetchLocal: state.fetchLocal,
+       stop: yield* makeStop(state, unpublishMdns, listenerUrl),
+     }
+   },
+ )
+ 
+ function listenerLayer(opts: ListenOptions, port: number) {
+-  return HttpRouter.serve(HttpApiApp.createRoutes(opts), {
+-    middleware: disposeMiddleware,
+-    disableLogger: true,
+-    disableListenLog: true,
+-  }).pipe(
++  return Layer.effect(
++    ListenerFetch,
++    Effect.gen(function* () {
++      const handler = yield* HttpRouter.toHttpEffect(HttpApiApp.createRoutes(opts, opts.embeddedTui))
++      yield* HttpServer.serveEffect(handler, disposeMiddleware)
++      // RPC and HTTP share the router. Only the in-process entrypoint grants local operator context.
++      const context = yield* Effect.context<unknown>()
++      return HttpEffect.toWebHandlerWith<unknown, unknown>(Context.add(context, ServerAuth.LocalOperator, true))(
++        handler,
++        disposeMiddleware,
++      )
++    }),
++  ).pipe(
+     Layer.provideMerge(AppNodeBuilder.build(WebSocketTracker.node)),
+     Layer.provideMerge(serverLayer({ port, hostname: opts.hostname })),
+     // Install a fresh `ConfigProvider` per listener so `Config.string(...)`
+@@ -132,6 +157,7 @@ function startListener(opts: ListenOptions, port: number) {
+         server: Context.get(ctx, HttpServer.HttpServer),
+         http: Context.get(ctx, ListenerServerService),
+         websockets: Context.get(ctx, WebSocketTracker.Service),
++        fetchLocal: Context.get(ctx, ListenerFetch),
+       }),
+     ),
+   )
+@@ -146,7 +172,8 @@ function tcpAddress(state: ListenerState) {
  }
  
  function makeURL(hostname: string, port: number) {
@@ -1471,7 +1606,7 @@ index 440b992c155774c9611dd01b3de2f400a522e71b..8703c828fed3f2657eeae3e888940641
    result.hostname = hostname
    result.port = String(port)
    return result
-@@ -197,7 +208,13 @@ function forceClose(state: ListenerState) {
+@@ -197,7 +224,13 @@ function forceClose(state: ListenerState) {
  }
  
  function serverLayer(opts: { port: number; hostname: string }) {

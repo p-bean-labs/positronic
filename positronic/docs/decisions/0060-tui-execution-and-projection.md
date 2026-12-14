@@ -39,6 +39,15 @@ sustentada. O worker local recebe eventos pelo barramento em RPC e
 reconcilia após o descarte da autoridade. A rota da sessão e `/status`
 expõem a conexão e a atualidade da leitura.
 
+Quando o worker oferece um listener HTTP, o RPC local e o listener
+usam a mesma instância do roteador e o mesmo mapa de Locations. Um
+cliente HTTP autenticado pode responder a uma permissão pendente
+iniciada pelo RPC. O contexto de operador local é atribuído na entrada
+em processo. O HTTP continua sujeito à autenticação e às regras de
+autorização das rotas. A preparação dos comandos legados usa o mapa
+de Locations ligado ao executor V2 tanto no worker quanto no servidor
+dedicado.
+
 Na reconexão, a TUI invalida leituras e cursores anteriores, preserva a
 última janela confirmada e revalida primeiro a sessão visível e suas
 solicitações pendentes. As demais sessões são revalidadas ao abrir.

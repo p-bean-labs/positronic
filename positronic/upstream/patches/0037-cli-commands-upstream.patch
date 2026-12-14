@@ -904,7 +904,7 @@ index 22040ed41015849f47dc39c0340e3e0986116e85..214a9de12133a5118178dc92654f6e0d
    const portExplicitlySet = hasArg("--port")
    const hostnameExplicitlySet = hasArg("--hostname")
 diff --git c/packages/opencode/src/cli/tui/worker.ts i/packages/opencode/src/cli/tui/worker.ts
-index 4cf6b2d446b3c842c18b8567a7485a6aa7ed8ae9..b8e932b9a36e6e09e36eda227d0e3b38ea07244e 100644
+index 4cf6b2d446b3c842c18b8567a7485a6aa7ed8ae9..bc44dc268b9744c4f0c1b3d19e6882036040fec4 100644
 --- c/packages/opencode/src/cli/tui/worker.ts
 +++ i/packages/opencode/src/cli/tui/worker.ts
 @@ -4,7 +4,6 @@ import { Rpc } from "@/util/rpc"
@@ -931,10 +931,19 @@ index 4cf6b2d446b3c842c18b8567a7485a6aa7ed8ae9..b8e932b9a36e6e09e36eda227d0e3b38
        body: input.body,
      })
 -    const response = await Server.Default().app.fetch(request)
-+    const response = await Server.fetchLocal(request, true)
++    const response = await (server ? server.fetchLocal(request) : Server.fetchLocal(request, true))
      const body = await response.text()
      return {
        status: response.status,
+@@ -53,7 +47,7 @@ export const rpc = {
+   },
+   async server(input: { port: number; hostname: string; mdns?: boolean; cors?: string[] }) {
+     if (server) await server.stop(true)
+-    server = await Server.listen(input)
++    server = await Server.listen({ ...input, embeddedTui: true })
+     return { url: server.url.toString() }
+   },
+   async checkUpgrade(input: { directory: string }) {
 diff --git c/packages/opencode/src/cli/ui.ts i/packages/opencode/src/cli/ui.ts
 index 6ad6495cf10bfe604bff172359d682b3fe9d4dee..c3ec3a597ed31057977e2df6657fc801c5683ee4 100644
 --- c/packages/opencode/src/cli/ui.ts

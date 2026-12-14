@@ -53,16 +53,15 @@ def qualify(stack, root, project, other, request, attach, record, proxy, peer, p
     running = [part for message in request(api + "/message")[0]["data"]
                for part in message.get("content", []) if part["type"] == "tool"]
     assert running[0]["state"]["status"] == "running", running
-    if worker:
-        # The optional HTTP listener and the embedded RPC handler have separate
-        # Location graphs. Keep the worker interaction on the embedded route.
-        assert left.visible("Permission required")
     for _ in range(3):
-        (left if worker else right).send(b"\r")
+        right.send(b"\r")
         if left.visible(chat.MARK["beta-restore-turn"][0], seconds=3):
             break
     else:
         raise AssertionError("peer permission did not resume the provider")
+    wait_for(lambda: any(call["method"] == "POST" and call["route"].startswith(api + "/permission/")
+                         and call["route"].endswith("/reply") and call.get("status") == 204 for call in peer.calls),
+             "peer did not receive HTTP 204 for its permission reply")
 
     parallel = request("/api/session", {"location": {"directory": str(other)}, "model": MODEL})[0]["data"]["id"]
     request(f"/session/{parallel}", {"title": "Phase6 other project"}, directory=other, method="PATCH")
@@ -72,25 +71,17 @@ def qualify(stack, root, project, other, request, attach, record, proxy, peer, p
     second.submit("phase6-parallel-prompt")
     assert second.visible(chat.MARK["alpha-turn"][0], seconds=20)
     assert active(parallel)
-    if not worker:
-        assert active()
-    durable = chat.Events(root / "fixture.db")
-    stack.callback(durable.stop.set)
+    assert active()
     offset = len(left.output)
     left.send(b"\x1b")
     assert left.visible("again to interrupt", offset)
     left.send(b"\x1b")
-    if worker:
-        wait_for(lambda: any("interrupt" in json.dumps(event["properties"]).lower()
-                             for event in durable.of_type("session.next.step.failed", session)),
-                 "embedded worker did not durably interrupt the provider")
-    else:
-        wait_for(lambda: not active(), "original drain remained active")
+    wait_for(lambda: not active(), "original drain remained active")
     assert active(parallel), "interrupt also stopped the parallel session"
     following["gate"].set()
     concurrent["gate"].set()
     wait_for(lambda: not active(parallel), "parallel session did not settle")
-    record("integrated-execution", {"liveTool": note.name, "permissionClient": "worker" if worker else "peer",
+    record("integrated-execution", {"liveTool": note.name, "permissionClient": "peer",
                                    "interruptedOnlyOriginal": True, "parallelLocation": str(other)})
 
     # The remote peer observes an EOF while the same authority keeps accepting work.
@@ -142,23 +133,12 @@ def qualify(stack, root, project, other, request, attach, record, proxy, peer, p
     remote["gate"].set()
     chat.Llm.next_scenario = remote
     left.submit("/baseline phase6-server-slash")
-    if worker:
-        worker_outcome = wait_for(lambda: next((marker for marker in (
-            chat.MARK["alpha-turn"][1], "Server command outcome uncertain (HTTP 500)"
-        ) if marker.encode() in left.output[offset:]), None), "worker did not report the server slash outcome", 25)
-        if worker_outcome != chat.MARK["alpha-turn"][1]:
-            retained = r"/baseline phase6-server-slash"
-            wait_for(lambda: viewport_markers(bytes(left.output), pattern=retained), "uncertain worker slash lost the draft")
-            left.send(b"\x03")
-            wait_for(lambda: not viewport_markers(bytes(left.output), pattern=retained), "worker slash draft did not clear")
-    else:
-        assert left.visible(chat.MARK["alpha-turn"][1], offset, seconds=20)
-        worker_outcome = None
+    assert left.visible(chat.MARK["alpha-turn"][1], offset, seconds=20)
     wait_for(lambda: any("baseline command" in json.dumps(row.get("parts"))
                          for row in request(legacy + "/message")[0]), "server command template missing")
     record("integrated-navigation", {"eofRecovered": True, "pageAndReturnToTail": True, "draftRestored": True,
                                     "shell": True, "localSlash": True,
-                                    "serverSlash": worker_outcome or "completed"})
+                                    "serverSlash": "completed"})
 
     left.send(b"phase6-stash-recovery")
     assert left.visible("phase6-stash-recovery")

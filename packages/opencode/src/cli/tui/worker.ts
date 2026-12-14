@@ -33,7 +33,7 @@ export const rpc = {
       headers: input.headers,
       body: input.body,
     })
-    const response = await Server.fetchLocal(request, true)
+    const response = await (server ? server.fetchLocal(request) : Server.fetchLocal(request, true))
     const body = await response.text()
     return {
       status: response.status,
@@ -47,7 +47,7 @@ export const rpc = {
   },
   async server(input: { port: number; hostname: string; mdns?: boolean; cors?: string[] }) {
     if (server) await server.stop(true)
-    server = await Server.listen(input)
+    server = await Server.listen({ ...input, embeddedTui: true })
     return { url: server.url.toString() }
   },
   async checkUpgrade(input: { directory: string }) {

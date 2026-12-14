@@ -42,7 +42,7 @@ O relatório de 25 de novembro registra a avaliação que deu origem aos Planos 
 | [22 — Histórico agrupado](22-POSITRONIC_TUI_GROUPED_HISTORY_PLAN.md) | Piloto optante sobre a projeção reconciliada após o Plano 20. Reusar o comportamento de âncora do Plano 21. |
 | [23 — Painel de atividades](23-POSITRONIC_TUI_ACTIVITY_PANEL_PLAN.md) | Piloto visual na base do Plano 20 com leitura de agenda e goal. Inbox, shell, delegação e ações entram conforme cada operação do servidor for qualificada. |
 | [24 — Abas de sessão](24-POSITRONIC_TUI_SESSION_TABS_PLAN.md) | Medir retenção e reidratação na base do Plano 20. Reusar navegação, identidade do compositor e permissões do Plano 21. Indicadores por fonte dependem dos sinais qualificados no Plano 23. |
-| [29 — Harmonização da TUI com o OpenCode](29-POSITRONIC_TUI_HARMONIZATION_PLAN.md) | Fases 0 a 6 concluídas em 2026-12-13. Checkout, candidata nativa e retorno qualificados em fixtures, com limites registrados para o worker. [Registro da Fase 6](29-POSITRONIC_TUI_HARMONIZATION_PLAN.md#fase-6--qualificação-em-2026-12-13) |
+| [29 — Harmonização da TUI com o OpenCode](29-POSITRONIC_TUI_HARMONIZATION_PLAN.md) | Fases 0 a 6 concluídas em 2026-12-13. Checkout, candidata nativa e retorno qualificados em fixtures. A qualificação do worker inclui slash de servidor e resposta de permissão por attach. [Registro da Fase 6](29-POSITRONIC_TUI_HARMONIZATION_PLAN.md#fase-6--qualificação-em-2026-12-13) |
 
 ### Ordem de execução e integração
 

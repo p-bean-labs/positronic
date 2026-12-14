@@ -120,7 +120,7 @@ Executar as fases em ordem. Na Fase 0, registrar cada sintoma como observado, re
 - [x] Qualificar recuperação proporcional às mudanças de configuração ou persistência. Em fixture, reabrir com a release anterior e dados representativos da candidata quando algum formato mudar. Registrar a versão de retorno, os arquivos necessários e a recuperação provada. Se houver cutover autorizado, identificar o runtime ativo, verificar atividade pendente, preservar HOME e backup consistente e seguir o procedimento correspondente, conferindo a versão servida, MCPs e uma TUI recém-aberta. [Procedimento nativo e OCI](../../../AGENTS.md)
 - [x] Percorrer a matriz dos dez achados. Para cada um, vincular evidência de correção, comportamento equivalente já existente, hipótese não reproduzida com os limites do ensaio ou bloqueio ainda aberto. Priorizar pendências que impeçam interromper, observar ou preservar trabalho. Registrar qualificação no checkout, na candidata e na instalação conforme o escopo efetivamente executado.
 
-**Conclusão da fase.** Checkout e candidata nativa passaram no fluxo principal por attach. A qualificação do worker identificou uma falha preexistente no slash do servidor e um limite do listener opcional para permissões do worker. O retorno à release anterior foi exercitado em HOME descartável. [Registro da qualificação](#fase-6--qualificação-em-2026-12-13)
+**Conclusão da fase.** Checkout e candidata nativa passaram no fluxo principal por attach. O complemento da qualificação cobre o slash de servidor no worker e a resposta de permissão pelo listener HTTP opcional. O retorno à release anterior foi exercitado em HOME descartável. [Registro da qualificação](#fase-6--qualificação-em-2026-12-13)
 
 ## Fluxo de incorporação e registro
 
@@ -665,7 +665,7 @@ turno, com `Unbound layer node: @opencode/v2/SessionExecution`.
 O mesmo erro foi reproduzido pelo comando padrão do worker, sem
 listener HTTP, na release anterior `0.1.0-native.ab9fa0556ada.47f79d2901a8`.
 Na candidata, o compositor exibiu HTTP 500 como resultado incerto e
-preservou o rascunho. Esses limites seguem abertos no worker. O
+preservou o rascunho. Os dois casos foram corrigidos no [complemento da qualificação](#correções-do-worker). O
 percurso principal por attach confirmou o slash e a permissão entre
 clientes no servidor dedicado.
 
@@ -720,12 +720,37 @@ padrão com RPC. As três probes nativas listadas na fase aceitam
 | Achado | Evidência final | Limite |
 | --- | --- | --- |
 | 1. Interrupção | [Fase 1.1](#11-interrupção-e-undo--achado-1) e attach integrado. V2 recebeu a interrupção com identidade de operação, preservou a sessão concorrente e manteve undo e redo consistentes. Shell legado usou abort. | O ensaio usou turnos controlados. |
-| 2. Ferramenta V2 | [Fase 1.2](#12-ferramentas-v2-na-timeline--achado-2), attach integrado e probes nativas. Nome e progresso ficaram visíveis durante o turno e o resultado reapareceu após reabertura. | As ferramentas foram read e bash sobre recursos descartáveis. A permissão iniciada via RPC foi respondida pela TUI local; o listener opcional devolveu 404 ao attach. |
+| 2. Ferramenta V2 | [Fase 1.2](#12-ferramentas-v2-na-timeline--achado-2), attach integrado e probes nativas. Nome e progresso ficaram visíveis durante o turno e o resultado reapareceu após reabertura. | As ferramentas foram read e bash sobre recursos descartáveis. A permissão iniciada via RPC também foi respondida pelo listener opcional no complemento do worker. |
 | 3. SSE silencioso | [Fase 2.1](#21-stream-aberto-mas-silencioso--achado-3) e attach integrado. Watchdog de cerca de 45 s, backoff após 503 e reconexão após EOF. | O watchdog cobre SSE. O worker recebe eventos por RPC. |
 | 4. Janela antiga | [Fase 3.1](#31-página-antiga-posição-de-leitura-e-fim-real--achado-4) e attach integrado. Âncora preservada e volta à cauda real após paginação. | Históricos mistos sem carga de produção. |
-| 5. Shell e slash | [Fase 1.3](#13-shell-comandos-slash-e-placement--achado-5) e attach integrado. Shell e slash do servidor chegaram à Location correta. O slash local só mudou o agrupamento. | A falha preexistente do slash de servidor via worker segue aberta. Por attach, rejeição e resposta perdida foram injetadas na Fase 1. |
+| 5. Shell e slash | [Fase 1.3](#13-shell-comandos-slash-e-placement--achado-5) e attach integrado. Shell e slash do servidor chegaram à Location correta. O slash local só mudou o agrupamento. | O complemento cobre a falha preexistente do slash de servidor via worker. Por attach, rejeição e resposta perdida foram injetadas na Fase 1. |
 | 6. Persistência | [Fase 4.1](#41-histórico-do-compositor-e-stash--achado-6) e volta pela release anterior. Stash entre processos, histórico, compactação e reabertura foram exercitados. | Concorrência em HOME descartável. |
 | 7. Resposta atrasada | [Fase 2.2](#22-reidratação-e-respostas-atrasadas--achado-7). Reidratação após falha transitória, resposta antiga retardada e detecção de exclusão. | As falhas de transporte foram injetadas. |
 | 8. Abas e cache | [Fase 3.2](#32-rascunho-abas-e-cache-de-sessões--achado-8) e attach integrado. Rascunho restaurado entre Locations, após expulsão da aba e com abas desativadas. | Retenção verificada no processo da TUI. |
 | 9. Seleção entre clientes | [Fase 4.2](#42-agente-modelo-e-variante--achado-9) e chat nativo. Agente, variante e modelo convergiram após mudar de Location. Modelo inelegível deu orientação sem chamada ao provedor. | Catálogo e credenciais de fixture. |
 | 10. Renderer, foco e entrada | [Fase 5](#fase-5--ensaio-do-renderer) e PTYs nativos. IME, extmarks, autocomplete, retorno de foco, resize e mouse foram exercitados. | A diferença de versão não explicou os sintomas ensaiados. A matriz de terminal gráfico foi Foot com Fcitx. |
+
+#### Correções do worker
+
+O worker com listener HTTP passou a despachar o RPC pelo mesmo roteador
+que recebe os attaches. Dessa forma, permissões pendentes e operações
+ativas pertencem ao mesmo grafo de serviços. O contexto de operador
+local continua restrito à entrada em processo e o listener mantém sua
+autenticação. A preparação do slash legado passou a usar o mesmo mapa
+de Locations que o executor V2 na composição das rotas.
+
+A [fixture integrada](../../tests/tui_harmonization_phase6.py) exige
+HTTP 204 da resposta à permissão pela segunda TUI no cenário do worker
+e exige resposta final do provedor para o slash. Na build de
+desenvolvimento com Bun 1.4.2, o peer confirmou a permissão via HTTP,
+o slash completou e as três TUIs saíram com código 0. O resultado está
+em `/tmp/positronic-plan29-fehdhqn3/result.json`. Em um PTY com o worker
+sem listener, o comando também completou e gravou a resposta do
+assistente no banco descartável em `/tmp/phase6-worker-slash-8b7u3yz3/`.
+O percurso por attach ao servidor dedicado também passou, com resultado
+em `/tmp/positronic-plan29-g5gftddy/result.json`.
+
+Passaram 44 testes de eventos, listener, autenticação, slash e
+worker, o typecheck de `packages/opencode` e a verificação dos
+28 patches do catálogo. O ensaio usou uma build de desenvolvimento
+em HOME descartável. A instalação operacional ficou fora do ensaio.

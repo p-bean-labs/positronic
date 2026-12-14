@@ -328,7 +328,7 @@ const app = LayerNode.group([
 
 export function createRoutes(
   corsOptions?: CorsOptions,
-  watcherDemandLayer = Watcher.demandLayer,
+  embeddedTui = false,
 ): Layer.Layer<never, EffectConfig.ConfigError, RouteRequirements> {
   // The Location map is built before its process-wide executor. Its nodes
   // must route back to that executor, not construct another coordinator.
@@ -340,6 +340,7 @@ export function createRoutes(
     wake: (id) => Effect.suspend(() => executionV2!.wake(id)),
     interrupt: (id, operationID) => Effect.suspend(() => executionV2!.interrupt(id, operationID)),
   })
+  const watcherDemandLayer = embeddedTui ? Watcher.embeddedDemandLayer : Watcher.demandLayer
   const locationServiceMapV2 = Layer.unwrap(
     Effect.gen(function* () {
       const mcp = yield* MCP.Service
@@ -374,45 +375,59 @@ export function createRoutes(
       )
     }),
   )
+  const appLayer = AppNodeBuilderV1.build(LayerNode.group([app, LocationServiceMap.node, Watcher.demandNode]), [
+    [LocationServiceMap.node, LayerNode.make({
+      service: LocationServiceMap.Service,
+      tag: LocationServiceMap.node.tag,
+      layer: locationServiceMapV2,
+      deps: [MCP.node, InstanceStore.node, Watcher.demandNode],
+    })],
+    [Watcher.demandNode, watcherDemandLayer],
+    [SessionExecution.node, Layer.succeed(SessionExecution.Service, executionProxy)],
+  ])
 
-  return Layer.mergeAll(
-    rootApiRoutes,
-    eventApiRoutes,
-    ptyConnectApiRoutes,
-    instanceRoutes,
-    serverRoutes,
-    docRoute,
-    uiRoute,
-    heartbeatRuntimeLayer,
-    scheduleRuntimeLayer,
-    goalV2UsageLayer,
-    goalV2RecoveryLayer,
+  return Layer.unwrap(
+    Effect.gen(function* () {
+      // Legacy SystemPrompt and V2 routes use the same bound Location map.
+      const locations = yield* LocationServiceMap.Service
+      const locationLayerForRoutes = Layer.succeed(LocationServiceMap.Service, locations)
+      return Layer.mergeAll(
+        rootApiRoutes,
+        eventApiRoutes,
+        ptyConnectApiRoutes,
+        instanceRoutes,
+        serverRoutes,
+        docRoute,
+        uiRoute,
+        heartbeatRuntimeLayer,
+        scheduleRuntimeLayer,
+        goalV2UsageLayer,
+        goalV2RecoveryLayer,
+      ).pipe(
+        Layer.provide([
+          errorLayer,
+          compressionLayer,
+          corsVaryFix,
+          fenceLayer,
+          cors(corsOptions),
+          AppNodeBuilderV1.build(MoveSession.node, [[LocationServiceMap.node, locationLayerForRoutes]]),
+          HttpServer.layerServices,
+        ]),
+        Layer.provide(Layer.succeed(CorsConfig)(corsOptions)),
+        Layer.provide(sessionLocationLayer),
+        Layer.provide(locationLayer),
+        Layer.provide(PtyEnvironment.layer),
+        Layer.provide(
+          AppNodeBuilderV1.build(LayerNode.group([SessionV2.node, SessionDelegation.node, SessionExecution.node, ShellSupervisor.node]), [
+            [LocationServiceMap.node, locationLayerForRoutes],
+            [SessionExecution.node, SessionExecutionLocal.node],
+          ]).pipe(Layer.tap((context) => Effect.sync(() => { executionV2 = Context.get(context, SessionExecution.Service) }))),
+        ),
+        Layer.provide(locationLayerForRoutes),
+      )
+    }),
   ).pipe(
-    Layer.provide([
-      errorLayer,
-      compressionLayer,
-      corsVaryFix,
-      fenceLayer,
-      cors(corsOptions),
-      AppNodeBuilderV1.build(MoveSession.node, [[LocationServiceMap.node, locationServiceMapV2]]),
-      HttpServer.layerServices,
-    ]),
-    Layer.provide(Layer.succeed(CorsConfig)(corsOptions)),
-    Layer.provide(sessionLocationLayer),
-    Layer.provide(locationLayer),
-    Layer.provide(PtyEnvironment.layer),
-    Layer.provide(
-      AppNodeBuilderV1.build(LayerNode.group([SessionV2.node, SessionDelegation.node, SessionExecution.node, ShellSupervisor.node]), [
-        [LocationServiceMap.node, locationServiceMapV2],
-        [SessionExecution.node, SessionExecutionLocal.node],
-      ]).pipe(Layer.tap((context) => Effect.sync(() => { executionV2 = Context.get(context, SessionExecution.Service) }))),
-    ),
-    Layer.provide(locationServiceMapV2),
-    Layer.provide(watcherDemandLayer),
-
-    Layer.provide(AppNodeBuilderV1.build(app, [
-      [SessionExecution.node, Layer.succeed(SessionExecution.Service, executionProxy)],
-    ])),
+    Layer.provide(appLayer),
     // Must stay last: layers provided later in this pipe build beneath earlier ones,
     // so Observability must come after every service graph. Otherwise eagerly forked
     // fibers (e.g. the ModelsDev background refresh) capture Effect's default stdout
@@ -434,7 +449,7 @@ export const webHandler = lazy(() =>
 // The embedded TUI receives the global feed through its worker, without
 // opening the HTTP subscription that normally supplies watcher demand.
 export const tuiWebHandler = lazy(() =>
-  HttpRouter.toWebHandler(createRoutes(undefined, Watcher.embeddedDemandLayer), {
+  HttpRouter.toWebHandler(createRoutes(undefined, true), {
     disableLogger: true,
     memoMap,
     middleware: disposeMiddleware,

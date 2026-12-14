@@ -3,7 +3,7 @@ import "./init-projectors"
 import { NodeHttpServer } from "@effect/platform-node"
 import { AppNodeBuilder } from "@opencode-ai/core/effect/app-node-builder"
 import { ConfigProvider, Context, Effect, Exit, Layer, Scope } from "effect"
-import { HttpRouter, HttpServer } from "effect/unstable/http"
+import { HttpEffect, HttpRouter, HttpServer } from "effect/unstable/http"
 import { OpenApi } from "effect/unstable/httpapi"
 import { createServer as createHttpServer } from "node:http"
 import { createServer as createHttpsServer } from "node:https"
@@ -25,6 +25,7 @@ export type Listener = {
   hostname: string
   port: number
   url: URL
+  fetchLocal: (request: Request) => Promise<Response>
   stop: (close?: boolean) => Promise<void>
 }
 
@@ -38,12 +39,14 @@ type ListenOptions = CorsOptions & {
   hostname: string
   mdns?: boolean
   mdnsDomain?: string
+  embeddedTui?: boolean
 }
 type ListenerState = {
   scope: Scope.Scope
   server: Context.Service.Shape<typeof HttpServer.HttpServer>
   http: ListenerServer
   websockets: WebSocketTracker.Interface
+  fetchLocal: Listener["fetchLocal"]
 }
 type EffectListener = Omit<Listener, "stop"> & {
   stop: (close?: boolean) => Effect.Effect<void>
@@ -56,6 +59,8 @@ interface ListenerServer {
 class ListenerServerService extends Context.Service<ListenerServerService, ListenerServer>()(
   "@opencode/ListenerServer",
 ) {}
+
+class ListenerFetch extends Context.Service<ListenerFetch, Listener["fetchLocal"]>()("@opencode/ListenerFetch") {}
 
 export const Default = lazy(() => {
   const handler = HttpApiApp.webHandler().handler
@@ -86,6 +91,7 @@ export async function listen(opts: ListenOptions): Promise<Listener> {
     hostname: listener.hostname,
     port: listener.port,
     url: listener.url,
+    fetchLocal: listener.fetchLocal,
     stop: (close?: boolean) => Effect.runPromiseExit(listener.stop(close)).then(() => undefined),
   }
 }
@@ -102,17 +108,26 @@ const listenEffect: (opts: ListenOptions) => Effect.Effect<EffectListener, unkno
       hostname: opts.hostname,
       port: address.port,
       url: listenerUrl,
+      fetchLocal: state.fetchLocal,
       stop: yield* makeStop(state, unpublishMdns, listenerUrl),
     }
   },
 )
 
 function listenerLayer(opts: ListenOptions, port: number) {
-  return HttpRouter.serve(HttpApiApp.createRoutes(opts), {
-    middleware: disposeMiddleware,
-    disableLogger: true,
-    disableListenLog: true,
-  }).pipe(
+  return Layer.effect(
+    ListenerFetch,
+    Effect.gen(function* () {
+      const handler = yield* HttpRouter.toHttpEffect(HttpApiApp.createRoutes(opts, opts.embeddedTui))
+      yield* HttpServer.serveEffect(handler, disposeMiddleware)
+      // RPC and HTTP share the router. Only the in-process entrypoint grants local operator context.
+      const context = yield* Effect.context<unknown>()
+      return HttpEffect.toWebHandlerWith<unknown, unknown>(Context.add(context, ServerAuth.LocalOperator, true))(
+        handler,
+        disposeMiddleware,
+      )
+    }),
+  ).pipe(
     Layer.provideMerge(AppNodeBuilder.build(WebSocketTracker.node)),
     Layer.provideMerge(serverLayer({ port, hostname: opts.hostname })),
     // Install a fresh `ConfigProvider` per listener so `Config.string(...)`
@@ -142,6 +157,7 @@ function startListener(opts: ListenOptions, port: number) {
         server: Context.get(ctx, HttpServer.HttpServer),
         http: Context.get(ctx, ListenerServerService),
         websockets: Context.get(ctx, WebSocketTracker.Service),
+        fetchLocal: Context.get(ctx, ListenerFetch),
       }),
     ),
   )

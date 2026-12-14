@@ -9974,7 +9974,7 @@
       "adr": "positronic/docs/decisions/0037-cli-commands.md",
       "kind": "upstream",
       "path": "patches/0037-cli-commands-upstream.patch",
-      "sha256": "beab453635865d6ede8516b6008d4a183251aa61c8aa524a0844ced875878ad0",
+      "sha256": "2851dff7c22c58dde5d4aeccedef335f8d8c91030c4cc427dacd13e2f30b5b07",
       "files": [
         {
           "path": "packages/opencode/src/cli/cmd/acp.ts",
@@ -10105,7 +10105,7 @@
         {
           "path": "packages/opencode/src/cli/tui/worker.ts",
           "status": "M",
-          "sha256": "c098efa832f38650235f85cd883ef894565e108f9461a9bc2506351ad21a37fd",
+          "sha256": "f98376a9c314d538f00dcd2f9fe31b3a7e6540b37bda81996dbd3ad54134c46e",
           "mode": "100644"
         },
         {
@@ -10370,7 +10370,7 @@
       "adr": "positronic/docs/decisions/0038-http-sdk.md",
       "kind": "upstream",
       "path": "patches/0038-http-sdk-upstream.patch",
-      "sha256": "5fc79d1a63cd6efe2a11697c98311a46d66fd0f522c26442cd44e5c292eaaf20",
+      "sha256": "bc9e48da8defc5327b8aa06f91220745133f1ea89dc9770e5ef6703c93bc3a9b",
       "files": [
         {
           "path": "packages/opencode/src/server/auth.ts",
@@ -10459,13 +10459,13 @@
         {
           "path": "packages/opencode/src/server/routes/instance/httpapi/server.ts",
           "status": "M",
-          "sha256": "8087671f16afc0259b3e7fb1dcda04b153788faf625bcba579b583c76f05e855",
+          "sha256": "cba9bebc0284f2df83013c0520103b4b9b3c1ada019d991702bb39ba318df843",
           "mode": "100644"
         },
         {
           "path": "packages/opencode/src/server/server.ts",
           "status": "M",
-          "sha256": "188965cec6be93bae63172e0b7c9e6be5828c45bc3ef690c36c8e8c9489ca182",
+          "sha256": "a9ba1e9108a817654bd5bb3542a104be4c6d68eb884043409535819a0ae07b1d",
           "mode": "100644"
         },
         {
