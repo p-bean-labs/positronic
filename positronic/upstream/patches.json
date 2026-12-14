@@ -12194,7 +12194,7 @@
       "adr": "positronic/docs/decisions/0040-tui-capabilities.md",
       "kind": "upstream",
       "path": "patches/0040-tui-capabilities-upstream.patch",
-      "sha256": "12965b526430f28fd5e839e5264eac5528f80129a7518925d7c96a440611b3d7",
+      "sha256": "45d7a8485ac632a4ac2548cb6af46596367cc19597e522d41d9edb3302d6d394",
       "files": [
         {
           "path": "packages/plugin/src/tui.ts",
@@ -12475,7 +12475,7 @@
         {
           "path": "packages/tui/src/routes/session/index.tsx",
           "status": "M",
-          "sha256": "7e6ee1110d5e52d9b924eebf102a266903403c077123695abe7cbc1288aec05f",
+          "sha256": "5a4c70c8962fc4df47be7b6d94211d2b5e33f1e102fda599814aef917ad5e8ff",
           "mode": "100644"
         },
         {

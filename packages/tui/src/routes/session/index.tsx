@@ -301,13 +301,22 @@ export function Session() {
     const draft = JSON.stringify(composer?.current)
     // Capture the visible message before stopping. Newly admitted input may
     // still promote, and must not become the target of this undo.
-    const message = direction === "undo"
-      ? messagesBeforeRevert().findLast((item) => item.role === "user")
-      : messages().slice(messages().findIndex((item) => item.id === cursor) + 1).find((item) => item.role === "user")
-    if (direction === "undo" && !message || direction === "redo" && !cursor) return
+    if (direction === "redo" && !cursor) return
     changingRevert = true
     dialog.clear()
     try {
+      const visible = messages().map((info) => ({ info, parts: sync.data.part[info.id] ?? [] }))
+      const boundary = cursor ? visible.findIndex((row) => row.info.id === cursor) : visible.length
+      const needsHistory = boundary === -1 ||
+        (direction === "undo" && !visible.slice(0, boundary).some((row) => row.info.role === "user"))
+      const history = needsHistory ? await sync.session.transcript(target.sessionID) : visible
+      if (!current() || session()?.revert?.messageID !== cursor) return
+      const index = cursor ? history.findIndex((row) => row.info.id === cursor) : history.length
+      if (index === -1) throw new Error("The revert boundary is missing from the session history")
+      const message = direction === "undo"
+        ? history.slice(0, index).findLast((row) => row.info.role === "user")
+        : history.slice(index + 1).find((row) => row.info.role === "user")
+      if (direction === "undo" && !message) return
       const execution = await sessionExecution(sdk, target)
       if (!current()) return
       if (execution) {
@@ -316,11 +325,11 @@ export function Session() {
       }
       if (!current()) return
       if (session()?.revert?.messageID !== cursor) throw new Error("The revert boundary changed")
-      await revertMessage(target, message?.id ?? cursor!, message?.id, current)
+      await revertMessage(target, message?.info.id ?? cursor!, message?.info.id, current)
       if (!current()) return
       toBottom()
       if (prompt !== composer || JSON.stringify(composer?.current) !== draft) return
-      const parts = message ? sync.data.part[message.id] ?? [] : []
+      const parts = message?.parts ?? []
       if (direction === "redo" && message) return
       composer?.set(parts.reduce(
         (result, part) => {
@@ -340,7 +349,7 @@ export function Session() {
     const messageID = session()?.revert?.messageID
     if (!messageID) return messages()
     const index = messages().findIndex((message) => message.id === messageID)
-    return index === -1 ? messages() : messages().slice(0, index)
+    return index === -1 ? [] : messages().slice(0, index)
   }
   const foregroundTasks = createMemo(() =>
     sync.data.capabilities.experimentalBackgroundSubagents
@@ -1564,19 +1573,23 @@ export function Session() {
                 <Show when={sync.transportStatus()}>
                   {(status) => <text fg={theme.warning}>{status()}</text>}
                 </Show>
-                <Show when={permissions().length > 0}>
-                  <PermissionPrompt
-                    request={permissions()[0]}
-                    directory={sync.session.get(permissions()[0].sessionID)?.directory}
-                    workspace={sync.permission.scope(permissions()[0])?.workspace}
-                  />
+                <Show when={permissions()[0] && JSON.stringify([permissions()[0].sessionID, permissions()[0].id])} keyed>
+                  {(_key) => (
+                    <PermissionPrompt
+                      request={permissions()[0]}
+                      directory={sync.session.get(permissions()[0].sessionID)?.directory}
+                      workspace={sync.permission.scope(permissions()[0])?.workspace}
+                    />
+                  )}
                 </Show>
-                <Show when={permissions().length === 0 && questions().length > 0}>
-                  <QuestionPrompt
-                    request={questions()[0]}
-                    directory={sync.session.get(questions()[0].sessionID)?.directory}
-                    workspace={sync.session.get(questions()[0].sessionID)?.workspaceID}
-                  />
+                <Show when={permissions().length === 0 && questions()[0] && JSON.stringify([questions()[0].sessionID, questions()[0].id])} keyed>
+                  {(_key) => (
+                    <QuestionPrompt
+                      request={questions()[0]}
+                      directory={sync.session.get(questions()[0].sessionID)?.directory}
+                      workspace={sync.session.get(questions()[0].sessionID)?.workspaceID}
+                    />
+                  )}
                 </Show>
                 <Show when={session()?.parentID}>
                   <SubagentFooter />

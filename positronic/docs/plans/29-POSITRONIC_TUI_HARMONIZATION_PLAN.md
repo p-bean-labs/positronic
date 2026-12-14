@@ -754,3 +754,21 @@ Passaram 44 testes de eventos, listener, autenticação, slash e
 worker, o typecheck de `packages/opencode` e a verificação dos
 28 patches do catálogo. O ensaio usou uma build de desenvolvimento
 em HOME descartável. A instalação operacional ficou fora do ensaio.
+
+#### Revisão posterior do código
+
+A revisão do delta desde `bb521f82a1` encontrou dois casos adicionais na
+rota de sessão. Formulários de permissão e perguntas agora são recriados
+quando a primeira solicitação pendente muda, evitando carregar respostas
+ou um estágio de confirmação para outra solicitação. Undo e redo consultam
+o histórico completo quando a janela montada não contém o limite de
+reversão ou a mensagem anterior. Se o limite não existir no histórico,
+a operação informa a falha e preserva o estado.
+
+No checkout com Bun 1.4.2, passaram o typecheck da TUI, 33 testes
+direcionados de sincronização, abas, histórico e persistência, e a
+verificação dos 28 patches. A fixture da Fase 1 também percorreu undo e
+redo com 128 mensagens V2 e o limite fora da janela visível, além dos
+cenários de interrupção e envio já existentes. A troca de formulários foi
+verificada pela identidade de montagem no código e pelo typecheck; não há
+uma fixture dedicada para duas solicitações consecutivas nesse percurso.

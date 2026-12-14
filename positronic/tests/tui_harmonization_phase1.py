@@ -5,7 +5,7 @@ import threading
 import time
 from urllib.parse import urlencode
 
-from __main__ import MODEL, chat, wait_for
+from __main__ import MODEL, chat, seed_history, wait_for
 
 
 def qualify(stack, root, project, other, request, attach, record, proxies, proxy_port, peer_port, session, database):
@@ -133,6 +133,23 @@ def qualify(stack, root, project, other, request, attach, record, proxies, proxy
         ).fetchall()
     assert pending == [(admitted[0], "steer", None), (admitted[1], "queue", None)], pending
     record("undo-redo", {"boundary": visible, "pending": pending, "failedInterruptPreservedSession": True})
+
+    historical = request("/api/session", {"location": {"directory": str(project)}, "model": MODEL})[0]["data"]["id"]
+    historical_api = f"/api/session/{historical}"
+    seed_history(database, historical, ("v2",))
+    boundary = f"msg_{historical}_050"
+    request(historical_api + "/revert/stage", {"messageID": boundary, "files": False})
+    reader = attach(proxy_port, historical, "historical-undo")
+    offset = len(proxy.calls)
+    reader.submit("/undo")
+    call(proxy, offset, historical_api + "/revert/stage", 200)
+    wait_for(lambda: request(historical_api)[0]["data"].get("revert", {}).get("messageID") == f"msg_{historical}_049",
+             "undo did not find the preceding message outside the visible window")
+    reader.send(b"\x03")
+    reader.submit("/redo")
+    wait_for(lambda: request(historical_api)[0]["data"].get("revert", {}).get("messageID") == boundary,
+             "redo did not find the next message outside the visible window")
+    record("historical-undo-redo", {"boundary": boundary, "previous": f"msg_{historical}_049"})
 
     session = request("/api/session", {"location": {"directory": str(project)}, "model": MODEL})[0]["data"]["id"]
     api = f"/api/session/{session}"
