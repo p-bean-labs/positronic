@@ -1,12 +1,17 @@
-import type { Renderable, ScrollBoxRenderable } from "@opentui/core"
-import type { TuiPlugin } from "@opencode-ai/plugin/tui"
+import type { TuiPlugin, TuiPluginApi } from "@opencode-ai/plugin/tui"
+
+type Renderable = TuiPluginApi["renderer"]["root"] | ReturnType<TuiPluginApi["renderer"]["root"]["getChildren"]>[number]
+type Transcript = Renderable & {
+  scrollHeight: number
+  viewport: { height: number; width: number }
+}
 
 function hasMessage(node: Renderable): boolean {
   return node.id.startsWith("msg_ses_") || node.getChildren().some(hasMessage)
 }
 
-function findTranscript(node: Renderable): ScrollBoxRenderable | undefined {
-  if ("scrollHeight" in node && "viewport" in node && hasMessage(node)) return node as ScrollBoxRenderable
+function findTranscript(node: Renderable): Transcript | undefined {
+  if ("scrollHeight" in node && "viewport" in node && hasMessage(node)) return node as Transcript
   for (const child of node.getChildren()) {
     const transcript = findTranscript(child)
     if (transcript) return transcript
