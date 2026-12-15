@@ -224,3 +224,112 @@ os ensaios nativos em macOS e Windows seguem pendentes.
 [Testes de console](../../tests/native-bootstrap-console-test.py) ·
 [Ensaio empacotado](../../tests/native-package-smoke.py) ·
 [Instalação registrada](../../tests/native-registered-install.py)
+
+## Revisão da experiência da v0.1.2 em 2026-12-15
+
+A execução das propostas segue o [Plano 31](31-POSITRONIC_INSTALLER_UX_EXECUTION_PLAN.md).
+
+A v0.1.2 publicada já mostra o progresso, confirma a saúde do serviço,
+verifica como o terminal encontra `positronic` e aponta para `/connect`.
+A revisão comparou o código do instalador do commit publicado `9aea7d86`
+com o checkout. Os scripts do fluxo revisado são os mesmos. A evidência
+da release registra instalação guiada e serviço saudável via SSH em Ubuntu,
+com um pacote previamente obtido e verificado. O download direto na VM
+atingiu o limite de inatividade e o primeiro turno na TUI não foi concluído
+naquele ensaio. Os ciclos de macOS e Windows rodaram em ambientes de CI.
+[Notas da v0.1.2](../../../docs/reference/release/0.1.2.md#evidence-and-limits)
+
+No checkout, passaram 10 testes de console, 12 de mensagens e a fixture
+que recusa uma porta ocupada e aceita a mesma porta depois de liberada.
+Esses testes exercitam o comportamento atual em fixtures Linux.
+
+### Achados da revisão
+
+- **Antes de instalar.** O guia apresenta comandos de verificação, requisitos
+  técnicos e notas de remoção antes de indicar como abrir o agente. No
+  terminal, a primeira instalação já pede caminhos, `Profile`, `Loopback port`
+  e, no Linux, decisões sobre iniciar agora, iniciar automaticamente e
+  `lingering`. O modo compacto exibe os caminhos escolhidos no preflight,
+  omite o resumo dos efeitos no serviço e segue para o download logo após as
+  escolhas. [Guia de instalação](../../../docs/getting-started/installation.md#install-release-012) ·
+  [Escolhas guiadas](../../scripts/positronic_native_guided.py) ·
+  [Apresentação no terminal](../../scripts/positronic_native_diagnostics.py)
+- **Durante uma falha.** A escolha de caminho inválido já permite tentar de
+  novo no mesmo prompt. Porta inválida ou ocupada encerra o fluxo mesmo quando
+  a pessoa poderia corrigir só a porta. A orientação padrão pede para repetir
+  o comando. Se o download parar, a saída menciona a opção de pacote local,
+  mas não monta o comando para o asset em uso. [Escolhas guiadas](../../scripts/positronic_native_guided.py) ·
+  [Bootstrap](../../scripts/positronic_native_bootstrap.py)
+- **Depois de instalar.** A orientação para `PATH` ausente ou um comando
+  homônimo aparece antes do resumo. O bloco final continua indicando
+  `positronic` como comando de abertura em ambos os casos. Em macOS e
+  Windows, com a partida adiada, o bloco também indica `positronic start`.
+  O serviço pode estar saudável enquanto a pessoa ainda precisa descobrir
+  qual comando abre a instalação certa e como conectar um modelo.
+  [Finalização no Linux](../../scripts/positronic-native-install.py) ·
+  [Finalização portátil](../../scripts/positronic-native-portable.py) ·
+  [Primeira sessão](../../../docs/getting-started/first-session.md)
+
+### Proposta para a próxima revisão do fluxo
+
+1. **Começar com uma configuração recomendada.** Explicar que o agente será
+   instalado na conta atual e roda diretamente na máquina, sem exigir Docker
+   para o uso básico. Informar que a conta do provedor será conectada depois,
+   dentro do Positronic. Mostrar as pastas efetivas de dados e projetos e
+   o que acontecerá com o serviço. Oferecer «Instalar», «Personalizar» e
+   «Cancelar» na mesma tela de revisão. Em uma reinstalação, mostrar quais
+   pastas e configurações serão reaproveitadas. Na documentação, deixar visíveis
+   o comando verificado, os requisitos por sistema e o caminho até a primeira
+   conversa, com instruções de suporte disponíveis em seções próprias.
+2. **Perguntar pelo efeito que a pessoa deseja.** Usar rótulos como «Iniciar
+   agora», «Continuar rodando depois que eu sair do SSH» e «Iniciar
+   automaticamente», com a consequência após sair e após reiniciar. Manter
+   as opções atuais de inicialização como opt-in. Oferecer Docker somente
+   entre as escolhas personalizadas do Linux. Usar a porta padrão quando
+   estiver livre e apresentar a escolha de outra porta quando necessário.
+3. **Mostrar progresso em linguagem comum.** Reaproveitar a sequência que
+   já existe, com textos como «Verificando o que seu computador precisa»,
+   «Baixando o Positronic» e «Verificando se o Positronic está pronto».
+   Durante esperas longas, informar que o processo continua ativo e exibir
+   volume baixado quando houver dados para isso. Usar mensagens curtas,
+   legíveis em SSH e em terminais estreitos. A apresentação deve funcionar
+   em texto simples e respeitar `NO_COLOR`. Propor inglês e português do
+   Brasil para as mensagens guiadas, incluindo as recusas dos scripts de
+   entrada, com comandos, opções e diagnósticos técnicos estáveis.
+4. **Resolver no ponto da falha sempre que for seguro.** Pedir outra porta
+   mantendo as escolhas feitas. Se o Docker estiver inacessível em uma
+   instalação nova e elegível, oferecer voltar e escolher o modo sem Docker.
+   Identificar pré-requisitos em falta e oferecer orientação para o sistema
+   detectado. Em falha de download, mostrar uma tentativa copiável com o
+   pacote local verificado, quando disponível. Em falhas após alterações,
+   indicar o estado observado, a ação segura e o caminho do log privado.
+   Se a recuperação ainda estiver pendente, orientar a reconciliação antes
+   de qualquer nova tentativa.
+5. **Terminar com um comando que funcione.** Quando o terminal identificar
+   o launcher esperado, destacar `positronic`. Caso ele esteja ausente ou
+   sombreado, usar o caminho absoluto com a sintaxe do shell no próprio
+   bloco de abertura e explicar como habilitar o comando curto depois. Se a
+   partida foi adiada, mostrar primeiro um comando de início utilizável.
+   Apresentar `Positronic instalado` e o estado do serviço, incluindo se ainda
+   será preciso iniciá-lo. No primeiro uso, mostrar onde digitar `/connect`,
+   como escolher um modelo quando necessário e uma primeira mensagem simples,
+   como «Explique em uma frase o que você pode fazer».
+
+Preservar as verificações de procedência e integridade, as decisões de
+privilégio por conta, os códigos de saída, a estrutura JSON, as flags e a
+proteção dos logs. A primeira entrega proposta é o caminho recomendado no
+Linux via SSH, com a falha recuperável e a abertura pelo comando correto.
+Reusar os textos e a estrutura nos outros alvos e qualificar o fluxo nativo
+de cada um nas condições registradas no [Plano 26](26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md).
+
+### Como validar a proposta
+
+- Observar uma pessoa sem experiência em Linux seguindo o guia em uma conta
+  descartável via SSH. Conferir se ela explica o que será instalado, escolhe
+  os padrões e chega a uma primeira resposta com apenas o guia e as mensagens
+  do produto. Registrar etapas confusas e pedidos de ajuda sem coletar
+  credenciais ou o conteúdo da sessão.
+- Exercitar porta ocupada, download interrompido, comando ausente ou
+  homônimo e partida adiada. Em cada cenário, confirmar que a ação exibida
+  pode ser seguida e leva ao resultado descrito. Conferir terminal estreito,
+  `NO_COLOR`, idiomas, saída capturada e paridade dos contratos de automação.

@@ -1,0 +1,255 @@
+# Plano 31 — Execução das melhorias no instalador do Positronic
+
+**Proposto em 2026-12-15.** Uma pessoa instalando o Positronic pela primeira
+vez deve conseguir entender a configuração recomendada, verificar se o
+agente está pronto, abrir a instalação certa e receber uma primeira resposta
+seguindo apenas o guia e as instruções do produto.
+
+A primeira entrega prioriza instalação nova no Linux x86-64 via SSH. Inclui
+configuração recomendada, recuperação de erros antes da instalação, abertura
+da TUI e orientação para conectar um modelo. A apresentação é compartilhada
+onde couber e qualificada depois em macOS Apple Silicon e Windows x64.
+
+O [Plano 27](27-POSITRONIC_INSTALLATION_UX_PLAN.md#revisão-da-experiência-da-v012-em-2026-12-15)
+registra os achados e a evidência da v0.1.2. O [Plano 26](26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md)
+continua sendo a referência para pacote, instalação, supervisão, upgrade,
+reconciliação e recuperação. Este plano registra a execução da revisão de UX.
+Novos alvos, upgrade guiado entre releases, mudanças no formato do pacote ou
+assinatura e promoção na página do produto seguem os planos aplicáveis.
+
+## Contratos durante a execução
+
+- O Positronic continua nativo e usa `opencode serve` como autoridade. A
+  configuração recomendada usa `standalone`. Docker é uma escolha avançada no
+  Linux, sujeita à autorização e à identidade do Engine. Na reexecução, usar os
+  registros existentes, incluindo instalações com `~/.positronic-new`, e manter
+  dados, projetos, configuração, backup e propriedade da implantação.
+- Manter as verificações de versão, commit, SHA-256 e inventário. O instalador
+  empacotado continua revalidando a implantação sob o lock da conta. Instalação
+  e recuperação usam as mesmas rotinas de registro, ativação e rollback.
+- Preservar as opções de linha de comando, a semântica do modo explícito, os
+  códigos de saída, o formato JSON e a proteção dos logs. O texto guiado vai
+  para stderr. Em modo guiado, omitir o JSON com stdout interativo e entregá-lo
+  quando stdout é capturado. Manter a saída técnica de `--describe`,
+  `--verify-only` e dos equivalentes em PowerShell.
+- Usar contas e diretórios descartáveis nos ensaios. Qualificar o instalador
+  empacotado com os assets da mesma candidata. A publicação de uma nova
+  release segue a [tarefa recorrente](recurring-tasks/PUBLICAR_RELEASE_NATIVA.md)
+  quando autorizada.
+
+## Etapa 0 — Fixar os percursos e a referência da v0.1.2
+
+- [ ] Confirmar o commit atual e os scripts gerados que entram em cada
+  plataforma. Reusar a revisão de `9aea7d86` e a evidência equivalente do
+  Plano 27. Capturar só os trechos necessários para comparar o percurso
+  padrão, porta ocupada, falha de download e launcher ausente ou homônimo.
+- [ ] Identificar as fronteiras entre o script de entrada, o preflight, o
+  instalador do pacote e o resumo. Conferir onde as opções são interpretadas,
+  onde começam os efeitos na implantação e onde são emitidos JSON e códigos
+  de saída. Registrar os testes que cobrem cada contrato e as regressões a
+  acrescentar às fixtures existentes.
+- [ ] Preparar uma conta Linux comum com systemd de usuário e acesso SSH para
+  o ensaio integrado. Reservar um ambiente nativo capaz de executar a TUI e
+  um provedor de teste para o primeiro turno. Um ciclo com supervisor simulado
+  continua adequado às regressões de console e recuperação.
+
+**Saída da etapa.** A equipe consegue reproduzir os pontos de atrito que
+serão alterados e identificar os comportamentos de automação a preservar.
+[Bootstrap](../../scripts/positronic_native_bootstrap.py) ·
+[Console e preflight](../../tests/native-bootstrap-console-test.py) ·
+[Mensagens](../../tests/native-messages-test.py)
+
+## Etapa 1 — Simplificar a escolha antes de instalar
+
+- [ ] Após as verificações iniciais, mostrar o que será instalado na conta,
+  as pastas efetivas de dados e projetos, se o agente vai iniciar agora e
+  quando será preciso conectar um provedor. Apresentar «Instalar com a
+  configuração recomendada», «Personalizar» e «Cancelar» na mesma tela.
+  Aceitar Enter para a configuração recomendada e informar esse comportamento.
+  O caminho padrão exige uma única escolha antes do download.
+- [ ] Usar os padrões vigentes da instalação guiada nova. Em Linux, mostrar
+  `~/.positronic` e `~/Projects` expandidos, usar a porta local 4096 quando
+  livre, iniciar o serviço agora e manter desligadas as opções de início
+  automático e de continuar fora do login, salvo política já ativa na conta.
+  Em macOS e Windows, apresentar `~/.positronic-native/state` e o início
+  no login como opção. Resolver escolhas pela validação já usada pelo modo
+  com flags, incluindo a distinção entre o destino `Projects` e seu pai.
+- [ ] Oferecer na personalização os caminhos, o perfil Docker onde suportado,
+  a porta local e as opções vigentes de partida. Usar perguntas sobre o
+  efeito esperado. No Linux, informar o que acontece ao encerrar o último
+  login e depois de reiniciar a máquina, considerando a unidade e o
+  `lingering` efetivos. Explicar quando a opção de iniciar automaticamente
+  também inicia agora. Mostrar a revisão final depois da personalização.
+- [ ] Em reexecução da mesma release ou reinstalação com dados preservados,
+  mostrar os valores registrados e os dados que serão reaproveitados. Aplicar
+  o fluxo de upgrade ou recuperação existente quando a versão, o estado ou
+  a titularidade exigirem outro percurso. No cancelamento e no fim de entrada
+  antes da confirmação, encerrar com o código de cancelamento existente e
+  sem baixar o pacote, alterar o serviço ou gravar o estado da instalação.
+
+**Saída da etapa.** O percurso recomendado instala com os valores esperados
+e sem pedir conhecimentos sobre portas, Docker ou systemd. A personalização
+e a reinstalação mostram os efeitos efetivos antes de aplicar as escolhas.
+[Preflight guiado](../../scripts/positronic_native_guided.py) ·
+[Validação de caminhos](../../scripts/positronic_native_choices.py)
+
+## Etapa 2 — Dar uma ação concreta nas falhas recuperáveis
+
+- [ ] Na instalação nova, manter as demais escolhas quando um caminho ou uma
+  porta precisar de correção. Validar o intervalo e testar a disponibilidade
+  local antes de confirmar a escolha, usando o comportamento de socket da
+  plataforma. Aplicar as validações atuais também no momento da instalação,
+  pois a porta pode ser ocupada depois da sondagem. Para a porta de uma
+  instalação registrada, orientar a identificar e tratar o serviço em uso.
+- [ ] Quando faltar Python, Git, ripgrep ou outro pré-requisito, dizer o que
+  falta e como verificar a correção no sistema detectado. Tratar as falhas
+  antes de carregar Python nos scripts de entrada. Se um Docker inacessível
+  bloquear a configuração avançada no Linux, oferecer voltar às escolhas.
+  Só oferecer `standalone` quando a instalação for nova e elegível pelas
+  verificações existentes de estado Docker MCP.
+- [ ] Distinguir indisponibilidade de rede, pacote local ausente e falha de
+  integridade. Mostrar, quando aplicável, o nome do pacote certo para a
+  versão e o alvo e um comando copiável para conferir uma cópia local com
+  `--archive` ou `-Archive`. Usar a sintaxe do shell correspondente e
+  testar caminhos com espaços. Fazer a nova tentativa pelas mesmas
+  verificações de procedência e integridade.
+- [ ] Depois de uma falha de ativação, explicar se o serviço foi restaurado,
+  se ficou parado ou se a implantação precisa de reconciliação, com base
+  no resultado observado. Mostrar a primeira ação segura e o log privado
+  correspondente. Em reconciliação pendente ou resultado incerto, orientar
+  pela operação já iniciada antes de sugerir executar o instalador de novo.
+
+**Saída da etapa.** Uma porta ocupada pode ser corrigida sem reiniciar o
+assistente. Em falhas de download, serviço e recuperação, a ação exibida
+corresponde ao estado da operação e funciona no shell indicado.
+[Sondagem de porta](../../tests/native-port-probe-test.py) ·
+[Retomada](../../tests/native-resume-test.py) ·
+[Instalação registrada](../../tests/native-registered-install.py)
+
+## Etapa 3 — Apresentar progresso legível em português e inglês
+
+- [ ] Reaproveitar as etapas do bootstrap e do instalador empacotado para
+  formar uma única sequência. Emitir cada etapa antes da espera, da
+  verificação dos requisitos até a confirmação de prontidão. Em download
+  demorado, atualizar a indicação de progresso em intervalos moderados.
+  Exibir volume ou percentual somente quando houver dados suficientes.
+- [ ] Oferecer português do Brasil e inglês para prompts, resumo, erros e
+  recusas dos scripts de entrada. Na primeira entrega, detectar o idioma
+  a partir de `LC_ALL`, `LC_MESSAGES` ou `LANG` em POSIX e do idioma de
+  interface no PowerShell. Reconhecer variantes como `pt_BR.UTF-8` e `pt-BR`
+  e usar inglês quando a preferência estiver ausente ou fora do conjunto
+  suportado. Usar o mesmo idioma no bootstrap e no processo empacotado.
+  Aceitar as respostas do idioma exibido e preservar `yes` e `no` quando
+  aplicáveis. Manter nomes de comandos e parâmetros, códigos de saída e
+  diagnósticos técnicos estáveis.
+- [ ] Conferir a inclusão das mensagens no asset gerado e no pacote. Testar
+  acentos e substituição de valores em Bash, Zsh e PowerShell. Exercer saída
+  em terminal estreito, `NO_COLOR`, `TERM=dumb`, stderr redirecionado e
+  captura de stdout com o terminal de perguntas ativo. Exibir texto
+  legível sem depender de cor, ícones ou movimentação do cursor.
+
+**Saída da etapa.** Os dois idiomas percorrem a mesma instalação, inclusive
+em recusas iniciais e saídas de suporte. Os testes confirmam a compatibilidade
+dos diagnósticos e do resultado usado por scripts.
+[Diagnósticos](../../scripts/positronic_native_diagnostics.py) ·
+[Gerador de assets](../../scripts/positronic-native-release.py) ·
+[Entrada POSIX](../../scripts/install.in) ·
+[Entrada PowerShell](../../scripts/install.ps1.in)
+
+## Etapa 4 — Entregar um comando que funcione e guiar a primeira conversa
+
+- [ ] Usar o resultado da verificação de `PATH` para montar o resumo único
+  com a versão, o estado do serviço e a próxima ação. Quando a resolução
+  encontrar a instalação esperada, apresentar `positronic`. Quando o comando
+  curto estiver ausente, sombreado ou com resolução incerta, pôr o launcher
+  absoluto no bloco principal, com aspas e operador de chamada corretos para
+  o shell. Em caso de alias ou função invisível ao processo filho, orientar a
+  conferência no terminal da pessoa. Explicar abaixo como usar o comando
+  curto em uma nova sessão, preservando o restante do PATH.
+- [ ] Se o serviço tiver partida adiada, pôr o comando de início antes do
+  comando de abertura. No Linux, usar a unidade de usuário registrada. Em
+  macOS e Windows, usar o launcher confirmado ou o caminho absoluto com
+  `start`. Após uma partida imediata, declarar prontidão somente depois da
+  verificação de saúde e identidade do servidor já existente.
+- [ ] Explicar que `/connect` é digitado dentro do Positronic. Orientar a
+  seleção em `/models` quando for necessária e sugerir uma mensagem curta,
+  como «Explique em uma frase o que você pode fazer». Usar os fluxos já
+  presentes na TUI. A configuração do provedor é feita dentro do agente.
+- [ ] Preparar a atualização dos guias públicos em inglês. Colocar o comando
+  verificado por plataforma, os pré-requisitos pertinentes e os passos até
+  a primeira resposta no caminho principal. Deixar hashes, atestação e
+  instruções de recuperação em seções localizáveis. Identificar a candidata
+  e publicar os exemplos correspondentes junto da versão que os entrega.
+
+**Saída da etapa.** Copiar o primeiro comando de ação do resumo inicia ou abre
+a instalação esperada, inclusive com `PATH` incompleto, homônimo ou partida
+adiada. O guia e o resumo conduzem ao mesmo percurso na TUI.
+[Resumo Linux](../../scripts/positronic-native-install.py) ·
+[Resumo portátil](../../scripts/positronic-native-portable.py) ·
+[Guia de instalação](../../../docs/getting-started/installation.md) ·
+[Primeira sessão](../../../docs/getting-started/first-session.md)
+
+## Etapa 5 — Qualificar a candidata no Linux via SSH
+
+- [ ] Gerar a candidata de fontes limpas com Bun 1.4.2 pelo build nativo
+  e pelo empacotamento do Plano 26. Conferir versão, commit e hashes. Rodar
+  as fixtures afetadas de console, mensagens, porta, retomada e instalação
+  registrada no checkout e exercitar o asset gerado em pseudoterminal antes
+  do ensaio na conta SSH.
+- [ ] Na conta descartável com systemd real, instalar sem `sudo`, aceitar os
+  padrões, confirmar a saúde e abrir `positronic`. Testar no terminal atual e
+  numa nova conexão SSH quando o cenário depender do login. Exercitar
+  separadamente um launcher ausente no PATH, um homônimo e a partida adiada.
+  Conferir as promessas sobre logout e reinício para as opções de partida
+  que o resumo oferece.
+- [ ] Exercitar uma porta ocupada, um pré-requisito ausente, o cancelamento
+  e um download interrompido. Demonstrar o download normal na candidata e o
+  caminho pelo pacote local verificado. Reusar as fixtures de falha após a
+  alteração para comprovar recuperação e reconciliação pendente sem
+  interromper serviços em operação.
+- [ ] Fazer um turno na TUI com provedor controlado para verificar a resposta
+  pelo servidor registrado. Observar uma pessoa sem experiência com Linux
+  seguindo o guia sem instrução fora do produto. Registrar onde hesitou,
+  precisou de ajuda ou conseguiu retomar. Se o acesso a um provedor bloquear
+  o ensaio de uso, registrar o último passo concluído, a causa e o que a
+  fixture demonstrou. O critério de primeira resposta no ensaio de uso
+  permanece aberto até ser observado.
+
+**Saída da etapa.** A candidata Linux reproduz o resultado esperado com o
+supervisor real. Há evidência distinta do percurso automatizado e do primeiro
+uso observado. [Ensaio empacotado](../../tests/native-package-smoke.py) ·
+[Fixture de conversa](../../tests/native-tui-chat-fixture.py)
+
+## Etapa 6 — Qualificar macOS e Windows e preparar a entrega
+
+- [ ] Exercitar a candidata no macOS Apple Silicon com Zsh e no Windows 11 x64
+  com PowerShell. Reusar a matriz do Plano 26 para os ensaios já cobertos em
+  CI e observar os fluxos locais restantes, inclusive instalação pelo asset,
+  comandos com caminho absoluto, sessão nova e partida no login. Conferir
+  o comportamento sob as proteções padrão da plataforma e indicar a orientação
+  quando uma política local impedir o início. Registrar os limites de cada alvo.
+- [ ] Em todos os alvos, comparar as mensagens em inglês e português,
+  instalação imediata e adiada, stdout de automação e recuperação de um
+  erro antes do download. Reusar o ensaio de reinstalação do pacote para
+  provar que os registros e dados são preservados pelo fluxo novo.
+- [ ] Conferir documentação e identidade dos assets da versão selecionada.
+  Registrar os sistemas e percursos qualificados. Aplicar a tarefa recorrente
+  de publicação à candidata escolhida quando houver autorização para publicar.
+
+**Saída da etapa.** A evidência identifica o que foi demonstrado em cada
+sistema e permite usar o guia correto para a candidata correspondente.
+[Matriz de release](../../../.github/workflows/native-release.yml) ·
+[Qualificação e recuperação](26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md)
+
+## Registro de execução
+
+Registrar neste plano, à medida que as etapas forem concluídas, o commit,
+a versão e o hash da candidata quando houver, o ambiente, os comandos de
+verificação, o resultado e a pendência observada. Identificar se a evidência
+veio do checkout, de uma fixture, de uma instalação de teste ou de uma release
+publicada. Registrar observações de uso sem incluir credenciais ou conteúdo
+das conversas. Vincular aos registros do Plano 26 quando a evidência disser
+respeito à distribuição ou ao ciclo de vida da instalação.
+
+- **2026-12-15 — Plano criado.** As etapas foram definidas a partir da revisão
+  da v0.1.2 no Plano 27. A execução das mudanças começa na Etapa 0.
