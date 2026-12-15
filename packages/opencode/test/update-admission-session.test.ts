@@ -60,6 +60,7 @@ test("V2 execution holds its lease until the runner stops", async () => {
     const finish = yield* Deferred.make<void>()
     const runner = Layer.succeed(SessionRunner.Service, SessionRunner.Service.of({
       run: () => Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(finish))),
+      compact: () => Effect.die("compact is not used by this test"),
     }))
     const app = AppNodeBuilder.build(LayerNode.group([Database.node, SessionV2.node]), [
       [SessionAdmission.node, UpdateAdmission.layer(directory)],

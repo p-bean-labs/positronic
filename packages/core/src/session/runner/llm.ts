@@ -31,7 +31,9 @@ import { SessionContextEpoch } from "../context-epoch"
 import { SessionCompaction } from "../compaction"
 import { SessionEvent } from "../event"
 import { SessionStatusEvent } from "@opencode-ai/schema/session-status-event"
+import { eq } from "drizzle-orm"
 import { SessionHistory } from "../history"
+import { SessionContextEpochTable } from "../sql"
 import { SessionInput } from "../input"
 import { SessionExecutionOrigin } from "../execution-origin"
 import { DelegationGate } from "../delegation-gate"
@@ -648,6 +650,44 @@ const layer = Layer.effect(
           () => run(input),
           () => systemContext.setActivity({ sessionID: input.sessionID, active: false }),
         ),
+      compact: (input) =>
+        Effect.gen(function* () {
+          const session = yield* store.get(input.sessionID)
+          if (!session) return "ambiguous" as const
+          if (
+            session.location.directory !== location.directory ||
+            session.location.workspaceID !== location.workspaceID
+          )
+            return "ambiguous" as const
+          const resolved = yield* models.resolve(session).pipe(Effect.option)
+          if (resolved._tag === "None") return "unavailable" as const
+          const epoch = yield* db
+            .select({ baselineSeq: SessionContextEpochTable.baseline_seq })
+            .from(SessionContextEpochTable)
+            .where(eq(SessionContextEpochTable.session_id, session.id))
+            .get()
+            .pipe(Effect.orDie)
+          const reader = yield* SessionHistory.openReader(db, session.id, epoch?.baselineSeq ?? 0)
+          return yield* SessionCompaction.make({
+            events,
+            llm,
+            config: yield* config.entries(),
+            db,
+          }).compactManual({
+            sessionID: session.id,
+            model: resolved.value,
+            reader,
+            http: {
+              headers: {
+                "x-session-affinity": session.id,
+                "X-Session-Id": session.id,
+              },
+            },
+            output: SessionRunnerModel.outputTokens(resolved.value),
+            estimated: 0,
+            owns: input.owns,
+          }).pipe(Effect.catchTag("Session.MessageDecodeError", () => Effect.succeed("ambiguous" as const)))
+        }),
     })
   }),
 )

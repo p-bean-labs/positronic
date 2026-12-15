@@ -1,10 +1,13 @@
 diff --git c/packages/core/src/session.ts i/packages/core/src/session.ts
-index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6fc060152 100644
+index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..fd826ecb7764e18c9bdeb7516e1b62cf27eae306 100644
 --- c/packages/core/src/session.ts
 +++ i/packages/core/src/session.ts
-@@ -3,7 +3,7 @@ export * from "./session/schema"
+@@ -1,9 +1,9 @@
+ export * as SessionV2 from "./session"
+ export * from "./session/schema"
  
- import { DateTime, Effect, Layer, Schema, Context, Stream } from "effect"
+-import { DateTime, Effect, Layer, Schema, Context, Stream } from "effect"
++import { Cause, DateTime, Effect, Layer, Schema, Context, Stream, Ref } from "effect"
  import { ListAnchor } from "@opencode-ai/schema/session"
 -import { and, asc, desc, eq, gt, like, lt, or, type SQL } from "drizzle-orm"
 +import { and, asc, desc, eq, gt, isNull, lt, or, sql, type SQL } from "drizzle-orm"
@@ -29,7 +32,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
  import { SessionRunner } from "./session/runner/index"
  import { SessionStore } from "./session/store"
  import { SessionExecution } from "./session/execution"
-@@ -32,11 +32,14 @@ import { LocationServiceMap } from "./location-service-map"
+@@ -32,11 +32,15 @@ import { LocationServiceMap } from "./location-service-map"
  import { MessageDecodeError } from "./session/error"
  import { SessionEvent } from "./session/event"
  import { SessionInput } from "./session/input"
@@ -37,6 +40,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
 +import { SessionPlacementGuard } from "./session/placement-guard"
  import { Snapshot } from "./snapshot"
  import { SessionRevert } from "./session/revert"
++
  import { Revert } from "@opencode-ai/schema/revert"
  import { FSUtil } from "./fs-util"
  import { SessionDurable } from "@opencode-ai/schema/durable-event-manifest"
@@ -44,7 +48,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
  
  export const RevertState = Revert.State
  export type RevertState = Revert.State
-@@ -78,6 +81,8 @@ export type ListInput = typeof ListInput.Type
+@@ -78,6 +82,8 @@ export type ListInput = typeof ListInput.Type
  
  type CreateInput = {
    id?: SessionSchema.ID
@@ -53,7 +57,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
    agent?: AgentV2.ID
    model?: ModelV2.Ref
    location: Location.Ref
-@@ -105,14 +110,37 @@ export class PromptConflictError extends Schema.TaggedErrorClass<PromptConflictE
+@@ -105,14 +111,42 @@ export class PromptConflictError extends Schema.TaggedErrorClass<PromptConflictE
    sessionID: SessionSchema.ID,
    messageID: SessionMessage.ID,
  }) {}
@@ -69,6 +73,11 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
 +}) {}
 +export class PlacementRevertError extends Schema.TaggedErrorClass<PlacementRevertError>()("Session.PlacementRevertError", {
 +  sessionID: SessionSchema.ID,
++}) {}
++
++export class CompactRejectedError extends Schema.TaggedErrorClass<CompactRejectedError>()("Session.CompactRejectedError", {
++  sessionID: SessionSchema.ID,
++  reason: Schema.Literals(["busy", "empty", "unavailable", "ambiguous", "delegated", "failed", "canceled", "lost"]),
 +}) {}
 +
 +export type PlacementState = {
@@ -93,7 +102,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
    readonly get: (sessionID: SessionSchema.ID) => Effect.Effect<SessionSchema.Info, NotFoundError>
    readonly messages: (input: {
      sessionID: SessionSchema.ID
-@@ -130,6 +158,17 @@ export interface Interface {
+@@ -130,6 +164,17 @@ export interface Interface {
    readonly context: (
      sessionID: SessionSchema.ID,
    ) => Effect.Effect<SessionMessage.Message[], NotFoundError | MessageDecodeError>
@@ -111,7 +120,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
    readonly events: (input: {
      sessionID: SessionSchema.ID
      after?: number
-@@ -149,8 +188,10 @@ export interface Interface {
+@@ -149,8 +194,10 @@ export interface Interface {
      sessionID: SessionSchema.ID
      prompt: PromptInput.Prompt
      delivery?: SessionInput.Delivery
@@ -123,7 +132,14 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
    readonly shell: (input: {
      id?: EventV2.ID
      sessionID: SessionSchema.ID
-@@ -167,20 +208,26 @@ export interface Interface {
+@@ -163,24 +210,32 @@ export interface Interface {
+     skill: string
+     resume?: boolean
+   }) => Effect.Effect<void, OperationUnavailableError>
+-  readonly compact: (input: CompactInput) => Effect.Effect<void, NotFoundError | OperationUnavailableError>
++  readonly compact: (
++    input: CompactInput,
++  ) => Effect.Effect<void, NotFoundError | OperationUnavailableError | CompactRejectedError>
    readonly wait: (id: SessionSchema.ID) => Effect.Effect<void, NotFoundError | OperationUnavailableError>
    readonly active: Effect.Effect<ReadonlySet<SessionSchema.ID>>
    readonly resume: (sessionID: SessionSchema.ID) => Effect.Effect<void, NotFoundError | SessionRunner.RunError>
@@ -153,7 +169,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
  const layer = Layer.effect(
    Service,
    Effect.gen(function* () {
-@@ -189,6 +236,8 @@ const layer = Layer.effect(
+@@ -189,6 +244,8 @@ const layer = Layer.effect(
      const events = yield* EventV2.Service
      const projects = yield* ProjectV2.Service
      const execution = yield* SessionExecution.Service
@@ -162,7 +178,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
      const store = yield* SessionStore.Service
      const locations = yield* LocationServiceMap.Service
      const decodeMessage = Schema.decodeUnknownEffect(SessionMessage.Message)
-@@ -204,11 +253,34 @@ const layer = Layer.effect(
+@@ -204,11 +261,34 @@ const layer = Layer.effect(
          ),
        )
  
@@ -198,7 +214,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
          const project = yield* projects.resolve(input.location.directory)
          yield* db
            .insert(ProjectTable)
-@@ -225,6 +297,7 @@ const layer = Layer.effect(
+@@ -225,6 +305,7 @@ const layer = Layer.effect(
            directory: input.location.directory,
            path: path.relative(project.directory, input.location.directory).replaceAll("\\", "/"),
            workspaceID: input.location.workspaceID ? WorkspaceV2.ID.make(input.location.workspaceID) : undefined,
@@ -206,7 +222,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
            title: `New session - ${new Date(now).toISOString()}`,
            agent: input.agent,
            model: input.model
-@@ -256,7 +329,7 @@ const layer = Layer.effect(
+@@ -256,7 +337,7 @@ const layer = Layer.effect(
                  )
              }),
            )
@@ -215,7 +231,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
          // TODO: Restore recorded sessions onto replacement synchronized workspaces in a future API slice.
          return yield* result.get(sessionID).pipe(Effect.orDie)
        }),
-@@ -274,7 +347,8 @@ const layer = Layer.effect(
+@@ -274,7 +355,8 @@ const layer = Layer.effect(
          if ("directory" in input) conditions.push(eq(SessionTable.directory, input.directory))
          if (input.workspaceID) conditions.push(eq(SessionTable.workspace_id, input.workspaceID))
          if ("project" in input) conditions.push(eq(SessionTable.project_id, input.project))
@@ -225,7 +241,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
          if (input.anchor) {
            conditions.push(
              order === "asc"
-@@ -289,7 +363,7 @@ const layer = Layer.effect(
+@@ -289,7 +371,7 @@ const layer = Layer.effect(
            )
          }
          const query = db
@@ -234,7 +250,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
            .from(SessionTable)
            .where(conditions.length > 0 ? and(...conditions) : undefined)
            .orderBy(
-@@ -343,11 +417,103 @@ const layer = Layer.effect(
+@@ -343,11 +425,103 @@ const layer = Layer.effect(
          yield* result.get(sessionID)
          return yield* store.context(sessionID)
        }),
@@ -339,7 +355,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
          ).pipe(Stream.filter((event): event is SessionEvent.DurableEvent => isDurableSessionEvent(event))),
        history: Effect.fn("V2Session.history")(function* (input) {
          yield* result.get(input.sessionID)
-@@ -358,18 +524,42 @@ const layer = Layer.effect(
+@@ -358,18 +532,42 @@ const layer = Layer.effect(
          })
        }),
        prompt: Effect.fn("V2Session.prompt")((input) =>
@@ -384,7 +400,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
              }).pipe(
                Effect.catchDefect((defect) =>
                  defect instanceof SessionInput.LifecycleConflict
-@@ -382,8 +572,11 @@ const layer = Layer.effect(
+@@ -382,8 +580,11 @@ const layer = Layer.effect(
              if (input.resume !== false) yield* execution.wake(admitted.sessionID)
              return admitted
            }),
@@ -397,7 +413,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
        shell: Effect.fn("V2Session.shell")(function* () {
          return yield* new OperationUnavailableError({ operation: "shell" })
        }),
-@@ -392,6 +585,8 @@ const layer = Layer.effect(
+@@ -392,6 +593,8 @@ const layer = Layer.effect(
        }),
        switchAgent: Effect.fn("V2Session.switchAgent")(function* (input) {
          yield* result.get(input.sessionID)
@@ -406,7 +422,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
          yield* events.publish(SessionEvent.AgentSwitched, {
            sessionID: input.sessionID,
            messageID: SessionMessage.ID.create(),
-@@ -401,6 +596,8 @@ const layer = Layer.effect(
+@@ -401,6 +604,8 @@ const layer = Layer.effect(
        }),
        switchModel: Effect.fn("V2Session.switchModel")(function* (input) {
          const session = yield* result.get(input.sessionID)
@@ -415,7 +431,61 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
          if (
            session.model?.providerID === input.model.providerID &&
            session.model.id === input.model.id &&
-@@ -423,29 +620,46 @@ const layer = Layer.effect(
+@@ -415,37 +620,98 @@ const layer = Layer.effect(
+         })
+       }),
+       compact: Effect.fn("V2Session.compact")(function* (input) {
+-        yield* result.get(input.sessionID)
+-        return yield* new OperationUnavailableError({ operation: "compact" })
++        const session = yield* result.get(input.sessionID)
++        const bound = yield* boundChild(input.sessionID)
++        if (bound && bound.state !== "terminal")
++          return yield* new CompactRejectedError({ sessionID: input.sessionID, reason: "delegated" })
++        if (!execution.claim) return yield* new OperationUnavailableError({ operation: "compact" })
++        const ambient = yield* Effect.context()
++        const outcome = yield* Ref.make<"compacted" | CompactRejectedError["reason"]>("failed")
++        yield* execution
++          .claim(
++            input.sessionID,
++            Effect.gen(function* () {
++              const operationID = execution.operations
++                ? (yield* execution.operations).get(input.sessionID)
++                : undefined
++              const owns = execution.operations
++                ? execution.operations.pipe(Effect.map((operations) => operations.get(input.sessionID) === operationID))
++                : Effect.succeed(true)
++              const runner = Context.getOption(ambient, SessionRunner.Service)
++              const compacting =
++                runner._tag === "Some"
++                  ? runner.value.compact({ sessionID: input.sessionID, owns })
++                  : SessionRunner.Service.use((service) => service.compact({ sessionID: input.sessionID, owns })).pipe(
++                      Effect.provide(locations.get(session.location)),
++                    )
++              const value = yield* compacting.pipe(
++                Effect.catchCause((cause) =>
++                  Cause.hasInterruptsOnly(cause)
++                    ? Effect.succeed("canceled" as const)
++                    : Effect.logWarning("manual compaction failed before publishing a boundary", cause).pipe(
++                        Effect.annotateLogs({ sessionID: input.sessionID }),
++                        Effect.as("ambiguous" as const),
++                      ),
++                ),
++              )
++              yield* Ref.set(outcome, value)
++            }),
++          )
++          .pipe(
++            Effect.catchTag("SessionRunCoordinator.BusyError", () => Ref.set(outcome, "busy")),
++            Effect.catchCause((cause) =>
++              Ref.set(outcome, Cause.hasInterruptsOnly(cause) ? "canceled" : "failed"),
++            ),
++          )
++        const reason = yield* Ref.get(outcome)
++        if (reason === "compacted") return
++        return yield* new CompactRejectedError({ sessionID: input.sessionID, reason })
+       }),
+       wait: Effect.fn("V2Session.wait")(function* (sessionID) {
+         yield* result.get(sessionID)
          return yield* new OperationUnavailableError({ operation: "wait" })
        }),
        active: execution.active,
@@ -479,7 +549,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
          commit: Effect.fn("V2Session.revert.commit")(function* (sessionID) {
            const session = yield* result.get(sessionID)
            yield* SessionRevert.commit(session).pipe(Effect.provideService(EventV2.Service, events))
-@@ -479,6 +693,8 @@ export const node = makeGlobalNode({
+@@ -479,6 +745,8 @@ export const node = makeGlobalNode({
      EventV2.node,
      ProjectV2.node,
      SessionExecution.node,
@@ -489,7 +559,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
      LocationServiceMap.node,
      SessionProjector.node,
 diff --git c/packages/core/src/session/compaction.ts i/packages/core/src/session/compaction.ts
-index f714633295a5879f2a99cb7934fa9b3c66cee3ab..281234e59133482c5975d821c24a5365f8179e79 100644
+index f714633295a5879f2a99cb7934fa9b3c66cee3ab..860e88b62a38389f67c7263321a9188675bf9a26 100644
 --- c/packages/core/src/session/compaction.ts
 +++ i/packages/core/src/session/compaction.ts
 @@ -3,12 +3,16 @@ export * as SessionCompaction from "./compaction"
@@ -521,7 +591,7 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..281234e59133482c5975d821c24a5365
  type Settings = {
    readonly auto: boolean
    readonly buffer: number
-@@ -71,16 +70,45 @@ type Dependencies = {
+@@ -71,16 +70,49 @@ type Dependencies = {
      readonly stream: (request: LLMRequest) => Stream.Stream<LLMEvent, LLMError>
    }
    readonly config: readonly Config.Entry[]
@@ -539,9 +609,13 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..281234e59133482c5975d821c24a5365
 +  readonly output: number
 +  /** Estimated tokens of the request that was about to be sent. */
 +  readonly estimated: number
++  /** When false, a summary that already came back is discarded instead of published. */
++  readonly owns?: Effect.Effect<boolean>
  }
  
 -const estimate = (value: unknown) => Token.estimate(JSON.stringify(value))
++export type ManualOutcome = "compacted" | "empty" | "unavailable" | "ambiguous" | "failed" | "lost"
++
 +/** JSON length of one value, matching `JSON.stringify(value).length`. */
 +const jsonLength = (value: unknown) => {
 +  const encoded = JSON.stringify(value)
@@ -570,7 +644,7 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..281234e59133482c5975d821c24a5365
  
  const truncate = (value: string) =>
    value.length <= TOOL_OUTPUT_MAX_CHARS ? value : `${value.slice(0, TOOL_OUTPUT_MAX_CHARS)}\n[truncated]`
-@@ -134,19 +162,40 @@ const settings = (documents: readonly Config.Entry[]) => {
+@@ -134,19 +166,40 @@ const settings = (documents: readonly Config.Entry[]) => {
    )
  }
  
@@ -617,47 +691,164 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..281234e59133482c5975d821c24a5365
      if (next > tokens) break
      total = next
      split = index
-@@ -175,16 +224,17 @@ export const buildPrompt = (input: { readonly previousSummary?: string; readonly
+@@ -157,6 +210,22 @@ const select = (
+   }
+ }
+ 
++/**
++ * Manual selection keeps a whole trailing message when the automatic tail
++ * would otherwise absorb the entire conversation.
++ * A single message is summarized whole and leaves an empty tail.
++ */
++export const selectManual = (conversation: readonly string[], tokens: number) => {
++  const automatic = select(conversation, tokens)
++  if (!automatic) return
++  if (automatic.head.length > 0) return automatic
++  if (conversation.length === 1) return { head: conversation[0]!, recent: "" }
++  return {
++    head: conversation.slice(0, -1).join("\n\n"),
++    recent: conversation[conversation.length - 1]!,
++  }
++}
++
+ export const buildPrompt = (input: { readonly previousSummary?: string; readonly context: readonly string[] }) => {
+   const conversation = `Here is the conversation so far:\n\n<conversation>\n${input.context.join("\n\n")}\n</conversation>`
+   if (!input.previousSummary)
+@@ -175,25 +244,31 @@ export const buildPrompt = (input: { readonly previousSummary?: string; readonly
  
  export const make = (dependencies: Dependencies) => {
    const config = settings(dependencies.config)
 -  const compactAfterOverflow = Effect.fn("SessionCompaction.compactAfterOverflow")(function* (input: Input) {
-+  const compact = Effect.fn("SessionCompaction.compact")(function* (input: Input) {
++  const requestSummary = Effect.fn("SessionCompaction.requestSummary")(function* (input: {
++    readonly sessionID: SessionSchema.ID
++    readonly model: Model
++    readonly http: LLMRequest["http"]
++    readonly output: number
++    readonly reason: "auto" | "manual"
++    readonly selected: { readonly head: string; readonly recent: string }
++    readonly previousSummary?: string
++    readonly previousRecent?: string
++    readonly owns?: Effect.Effect<boolean>
++  }) {
      const context = input.model.route.defaults.limits?.context
-     if (context === undefined || context <= 0) return false
+-    if (context === undefined || context <= 0) return false
 -    const output = input.request.generation?.maxTokens ?? input.model.route.defaults.limits?.output ?? 0
 -    const selected = select(input.entries, config.tokens)
 -    const previousSummary = input.entries.find((entry) => entry.message.type === "compaction")?.message
 -    if (!selected || (selected.head.length === 0 && previousSummary?.type !== "compaction")) return false
-+    const output = input.output
-+    const window = yield* view(dependencies.db, input.reader)
-+    const selected = select(window.conversation, config.tokens)
-+    const previousSummary = window.summary
-+    if (!selected || (selected.head.length === 0 && previousSummary === undefined)) return false
-     const summaryPrompt = buildPrompt({
+-    const summaryPrompt = buildPrompt({
 -      previousSummary: previousSummary?.type === "compaction" ? previousSummary.summary : undefined,
 -      context: [previousSummary?.type === "compaction" ? previousSummary.recent : "", selected.head].filter(Boolean),
-+      previousSummary: previousSummary?.summary,
-+      context: [previousSummary?.recent ?? "", selected.head].filter(Boolean),
++    if (context === undefined || context <= 0) return "unavailable" as const
++    const prompt = buildPrompt({
++      previousSummary: input.previousSummary,
++      context: [input.previousRecent ?? "", input.selected.head].filter(Boolean),
      })
-     const summaryOutput = Math.min(output || SUMMARY_OUTPUT_TOKENS, SUMMARY_OUTPUT_TOKENS)
-     if (Token.estimate(summaryPrompt) > context - summaryOutput) return false
-@@ -202,7 +252,7 @@ export const make = (dependencies: Dependencies) => {
+-    const summaryOutput = Math.min(output || SUMMARY_OUTPUT_TOKENS, SUMMARY_OUTPUT_TOKENS)
+-    if (Token.estimate(summaryPrompt) > context - summaryOutput) return false
++    const summaryOutput = Math.min(input.output || SUMMARY_OUTPUT_TOKENS, SUMMARY_OUTPUT_TOKENS)
++    if (Token.estimate(prompt) > context - summaryOutput) return "unavailable" as const
+     const messageID = SessionMessage.ID.create()
+     yield* dependencies.events.publish(SessionEvent.Compaction.Started, {
+       sessionID: input.sessionID,
+       messageID,
+       timestamp: yield* DateTime.now,
+-      reason: "auto",
++      reason: input.reason,
+     })
+ 
+     const chunks: string[] = []
+@@ -202,8 +277,8 @@ export const make = (dependencies: Dependencies) => {
        .stream(
          LLM.request({
            model: input.model,
 -          http: input.request.http,
+-          messages: [Message.user(summaryPrompt)],
 +          http: input.http,
-           messages: [Message.user(summaryPrompt)],
++          messages: [Message.user(prompt)],
            tools: [],
            generation: { maxTokens: summaryOutput },
-@@ -229,17 +279,28 @@ export const make = (dependencies: Dependencies) => {
+         }),
+@@ -211,38 +286,99 @@ export const make = (dependencies: Dependencies) => {
+       .pipe(
+         Stream.runForEach((event) => {
+           if (LLMEvent.is.providerError(event)) failed = true
+-          if (LLMEvent.is.textDelta(event)) chunks.push(event.text)
+-          return Effect.void
++          if (!LLMEvent.is.textDelta(event)) return Effect.void
++          chunks.push(event.text)
++          if (input.reason !== "manual") return Effect.void
++          return DateTime.now.pipe(
++            Effect.flatMap((timestamp) =>
++              dependencies.events.publish(SessionEvent.Compaction.Delta, {
++                sessionID: input.sessionID,
++                messageID,
++                timestamp,
++                text: event.text,
++              }),
++            ),
++          )
+         }),
+         Effect.as(true),
+         Effect.catchTag("LLM.Error", () => Effect.succeed(false)),
+       )
+     const summary = chunks.join("")
+-    if (!summarized || failed || !summary.trim()) return false
++    if (!summarized || failed || !summary.trim()) return "failed" as const
++    if (input.owns && !(yield* input.owns)) return "lost" as const
+     yield* dependencies.events.publish(SessionEvent.Compaction.Ended, {
+       sessionID: input.sessionID,
+       messageID,
+       timestamp: yield* DateTime.now,
+-      reason: "auto",
++      reason: input.reason,
+       text: summary,
+-      recent: selected.recent,
++      recent: input.selected.recent,
      })
-     return true
-   })
+-    return true
++    return "ok" as const
++  })
++  const compact = Effect.fn("SessionCompaction.compact")(function* (input: Input) {
++    const window = yield* view(dependencies.db, input.reader)
++    const selected = select(window.conversation, config.tokens)
++    const previousSummary = window.summary
++    if (!selected || (selected.head.length === 0 && previousSummary === undefined)) return false
++    const outcome = yield* requestSummary({
++      sessionID: input.sessionID,
++      model: input.model,
++      http: input.http,
++      output: input.output,
++      reason: "auto",
++      selected,
++      previousSummary: previousSummary?.summary,
++      previousRecent: previousSummary?.recent,
++      owns: input.owns,
++    })
++    return outcome === "ok"
++  })
++  const compactManual = Effect.fn("SessionCompaction.compactManual")(function* (input: Input) {
++    const window = yield* view(dependencies.db, input.reader)
++    if (window.conversation.length === 0) return "empty" as const
++    const selected = selectManual(window.conversation, config.tokens)
++    if (!selected || selected.head.length === 0) return "empty" as const
++    const outcome = yield* requestSummary({
++      sessionID: input.sessionID,
++      model: input.model,
++      http: input.http,
++      output: input.output,
++      reason: "manual",
++      selected,
++      previousSummary: window.summary?.summary,
++      previousRecent: window.summary?.recent,
++      owns: input.owns,
++    })
++    if (outcome === "ok") return "compacted" as const
++    return outcome
++  })
 +  const compactAfterOverflow = Effect.fn("SessionCompaction.compactAfterOverflow")(function* (input: Input) {
 +    return yield* compact(input)
-+  })
+   })
    const compactIfNeeded = Effect.fn("SessionCompaction.compactIfNeeded")(function* (input: Input) {
      if (!config.auto) return false
      const context = input.model.route.defaults.limits?.context
@@ -686,17 +877,35 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..281234e59133482c5975d821c24a5365
    })
    return {
      compactIfNeeded,
+     compactAfterOverflow,
++    compactManual,
+   }
+ }
 diff --git c/packages/core/src/session/execution.ts i/packages/core/src/session/execution.ts
-index 5938c377263971ad6b24b5d17a83cc3ea56ee836..548b747a96004e1ed10c65601ef1006da61d51b3 100644
+index 5938c377263971ad6b24b5d17a83cc3ea56ee836..bb29581ae60d9145e2dc9d5f981a76ac42677c7a 100644
 --- c/packages/core/src/session/execution.ts
 +++ i/packages/core/src/session/execution.ts
-@@ -9,12 +9,13 @@ import { SessionSchema } from "./schema"
+@@ -4,17 +4,27 @@ import { Context, Effect, Layer } from "effect"
+ import { LayerNode } from "../effect/layer-node"
+ import { Node } from "../effect/app-node"
+ import { SessionRunner } from "./runner/index"
++import { BusyError } from "./run-coordinator"
+ import { SessionSchema } from "./schema"
+ 
  export interface Interface {
    /** Snapshots active execution owned by this process. */
    readonly active: Effect.Effect<ReadonlySet<SessionSchema.ID>>
 +  readonly operations?: Effect.Effect<ReadonlyMap<SessionSchema.ID, string>>
    /** Starts execution while idle or joins the active execution. */
    readonly resume: (sessionID: SessionSchema.ID) => Effect.Effect<void, SessionRunner.RunError>
++  /**
++   * Runs one exclusive operation for a session.
++   * Present when this process owns local execution. Fails when the session already has an owner.
++   */
++  readonly claim?: (
++    sessionID: SessionSchema.ID,
++    work: Effect.Effect<void, SessionRunner.RunError>,
++  ) => Effect.Effect<void, SessionRunner.RunError | BusyError>
    /** Registers newly recorded work. Repeated wakeups may coalesce. */
    readonly wake: (sessionID: SessionSchema.ID) => Effect.Effect<void>
    /** Interrupt active work owned by this process. Idle interruption is a no-op. */
@@ -706,7 +915,7 @@ index 5938c377263971ad6b24b5d17a83cc3ea56ee836..548b747a96004e1ed10c65601ef1006d
  
  /** Routes execution from a Session ID to the runner owned by that Session's Location. */
 diff --git c/packages/core/src/session/execution/local.ts i/packages/core/src/session/execution/local.ts
-index d874c40832a3571297e78e912c2ae137fb7acc12..98112f306093745c9039d86b0f65f86f03e3074f 100644
+index d874c40832a3571297e78e912c2ae137fb7acc12..31d9ff8bbd9a6db2aeab186ed498419189ac762b 100644
 --- c/packages/core/src/session/execution/local.ts
 +++ i/packages/core/src/session/execution/local.ts
 @@ -6,6 +6,8 @@ import { SessionRunner } from "../runner"
@@ -718,7 +927,7 @@ index d874c40832a3571297e78e912c2ae137fb7acc12..98112f306093745c9039d86b0f65f86f
  
  /** Current-process routing for implicit-local Locations. Future remote placement belongs here. */
  const layer = Layer.effect(
-@@ -13,23 +15,30 @@ const layer = Layer.effect(
+@@ -13,25 +15,33 @@ const layer = Layer.effect(
    Effect.gen(function* () {
      const store = yield* SessionStore.Service
      const locations = yield* LocationServiceMap.Service
@@ -760,8 +969,11 @@ index d874c40832a3571297e78e912c2ae137fb7acc12..98112f306093745c9039d86b0f65f86f
 +      operations: coordinator.operations,
        interrupt: coordinator.interrupt,
        resume: coordinator.run,
++      claim: coordinator.claim,
        wake: coordinator.wake,
-@@ -40,7 +49,7 @@ const layer = Layer.effect(
+     })
+   }),
+@@ -40,7 +50,7 @@ const layer = Layer.effect(
  export const node = makeGlobalNode({
    service: SessionExecution.Service,
    layer,
@@ -1617,16 +1829,30 @@ index 792067017d14739f3d16ff1611c8d03b4ef247d7..e17c94709464e7ee19c60791f3211159
            .delete(SessionMessageTable)
            .where(
 diff --git c/packages/core/src/session/run-coordinator.ts i/packages/core/src/session/run-coordinator.ts
-index 2f89aff9e3d202ec4bbca181e551438ba01f4667..f1eb5700ddcc50a0426fbdd985ee9ee4c3579afc 100644
+index 2f89aff9e3d202ec4bbca181e551438ba01f4667..44d5c8e405ca46d8af0c4f5fd23172a4c4046913 100644
 --- c/packages/core/src/session/run-coordinator.ts
 +++ i/packages/core/src/session/run-coordinator.ts
-@@ -6,16 +6,18 @@ import { Deferred, Effect, Exit, Fiber, FiberSet, Scope } from "effect"
+@@ -1,21 +1,31 @@
+ export * as SessionRunCoordinator from "./run-coordinator"
+ 
+-import { Deferred, Effect, Exit, Fiber, FiberSet, Scope } from "effect"
++import { Data, Deferred, Effect, Exit, Fiber, FiberSet, Scope } from "effect"
++
++/** Raised when exclusive work finds a session that already has an owner. */
++export class BusyError extends Data.TaggedError("SessionRunCoordinator.BusyError") {}
+ 
+ /** Serializes execution for each key while allowing different keys to run concurrently. */
  export interface Coordinator<Key, E> {
    /** Snapshots keys with an execution owned by this coordinator. */
    readonly active: Effect.Effect<ReadonlySet<Key>>
 +  readonly operations: Effect.Effect<ReadonlyMap<Key, string>>
    /** Starts execution while idle or joins the active execution. */
    readonly run: (key: Key) => Effect.Effect<void, E>
++  /**
++   * Runs exclusive work while idle.
++   * An existing owner makes this fail instead of joining that work.
++   */
++  readonly claim: (key: Key, work: Effect.Effect<void, E>) => Effect.Effect<void, E | BusyError>
    /** Registers one coalesced follow-up after newly recorded work. */
    readonly wake: (key: Key) => Effect.Effect<void>
    /** Stops active execution and waits for its cleanup. */
@@ -1640,7 +1866,7 @@ index 2f89aff9e3d202ec4bbca181e551438ba01f4667..f1eb5700ddcc50a0426fbdd985ee9ee4
    owner?: Fiber.Fiber<void, never>
    pendingWake: boolean
    stopping: boolean
-@@ -30,11 +32,13 @@ export const make = <Key, E>(options: {
+@@ -30,11 +40,13 @@ export const make = <Key, E>(options: {
  
      const makeEntry = (): Entry<E> => ({
        done: Deferred.makeUnsafe<void, E>(),
@@ -1654,7 +1880,36 @@ index 2f89aff9e3d202ec4bbca181e551438ba01f4667..f1eb5700ddcc50a0426fbdd985ee9ee4
        const ready = Deferred.makeUnsafe<void>()
        const owner = fork(
          (successor ? Effect.yieldNow : Deferred.await(ready)).pipe(
-@@ -91,14 +95,18 @@ export const make = <Key, E>(options: {
+@@ -78,6 +90,28 @@ export const make = <Key, E>(options: {
+         return restore(Deferred.await(next.done))
+       })
+ 
++    const claim = (key: Key, work: Effect.Effect<void, E>): Effect.Effect<void, E | BusyError> =>
++      Effect.uninterruptibleMask((restore): Effect.Effect<void, E | BusyError> => {
++        if (active.has(key)) return Effect.fail(new BusyError())
++        const next = makeEntry()
++        active.set(key, next)
++        next.operationID = crypto.randomUUID()
++        const ready = Deferred.makeUnsafe<void>()
++        const owner = fork(
++          Deferred.await(ready).pipe(
++            Effect.andThen(restore(work)),
++            Effect.onExit((exit) =>
++              Effect.sync(() => settle(key, next, Exit.isSuccess(exit) ? Exit.succeed(undefined) : exit)),
++            ),
++            Effect.exit,
++            Effect.asVoid,
++          ),
++        )
++        next.owner = owner
++        Deferred.doneUnsafe(ready, Effect.void)
++        return restore(Deferred.await(next.done))
++      })
++
+     const wake = (key: Key) =>
+       Effect.sync(() => {
+         const entry = active.get(key)
+@@ -91,14 +125,18 @@ export const make = <Key, E>(options: {
          start(key, next, false)
        })
  
@@ -1673,14 +1928,21 @@ index 2f89aff9e3d202ec4bbca181e551438ba01f4667..f1eb5700ddcc50a0426fbdd985ee9ee4
 +    return {
 +      active: Effect.sync(() => new Set(active.keys())),
 +      operations: Effect.sync(() => new Map(Array.from(active, ([key, entry]) => [key, entry.operationID]))),
-+      run, wake, interrupt,
++      run, claim, wake, interrupt,
 +    }
    })
 diff --git c/packages/core/src/session/runner/index.ts i/packages/core/src/session/runner/index.ts
-index 634075dd91b2d6d49ff947413cb9d6286abfc25f..21ee81d934b092a0c15cc4b58602889589ab0c02 100644
+index 634075dd91b2d6d49ff947413cb9d6286abfc25f..3bb37752c95a848e1c520b5910751a4add38a59d 100644
 --- c/packages/core/src/session/runner/index.ts
 +++ i/packages/core/src/session/runner/index.ts
-@@ -7,8 +7,10 @@ import type { ContextSnapshotDecodeError, MessageDecodeError } from "../error"
+@@ -1,14 +1,17 @@
+ export * as SessionRunner from "./index"
+ 
+ import type { LLMError } from "@opencode-ai/llm"
++import type { ManualOutcome } from "../compaction"
+ import { Context, Effect } from "effect"
+ import { SessionSchema } from "../schema"
+ import type { ContextSnapshotDecodeError, MessageDecodeError } from "../error"
  import { SessionRunnerModel } from "./model"
  import type { SystemContext } from "../../system-context/index"
  import type { ToolOutputStore } from "../../tool-output-store"
@@ -1691,8 +1953,20 @@ index 634075dd91b2d6d49ff947413cb9d6286abfc25f..21ee81d934b092a0c15cc4b586028895
    | LLMError
    | SessionRunnerModel.Error
    | MessageDecodeError
+@@ -23,6 +26,11 @@ export interface Interface {
+     readonly sessionID: SessionSchema.ID
+     readonly force: boolean
+   }) => Effect.Effect<void, RunError>
++  /** Summarize the current V2 window without draining the inbox. */
++  readonly compact: (input: {
++    readonly sessionID: SessionSchema.ID
++    readonly owns: Effect.Effect<boolean>
++  }) => Effect.Effect<ManualOutcome>
+ }
+ 
+ export class Service extends Context.Service<Service, Interface>()("@opencode/v2/SessionRunner") {}
 diff --git c/packages/core/src/session/runner/llm.ts i/packages/core/src/session/runner/llm.ts
-index 874086a06bdb2587db6e0754ab73522d6595e59e..34caee240a982ee30e629ae86c939ad3405bdc20 100644
+index 874086a06bdb2587db6e0754ab73522d6595e59e..2b88b47e9fa327ecd7c134c58c8483322e07f8f9 100644
 --- c/packages/core/src/session/runner/llm.ts
 +++ i/packages/core/src/session/runner/llm.ts
 @@ -1,3 +1,6 @@
@@ -1711,12 +1985,14 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..34caee240a982ee30e629ae86c939ad3
  import { AgentV2 } from "../../agent"
  import { Config } from "../../config"
  import { Database } from "../../database/database"
-@@ -27,14 +30,20 @@ import { ToolOutputStore } from "../../tool-output-store"
+@@ -27,14 +30,22 @@ import { ToolOutputStore } from "../../tool-output-store"
  import { SessionContextEpoch } from "../context-epoch"
  import { SessionCompaction } from "../compaction"
  import { SessionEvent } from "../event"
 +import { SessionStatusEvent } from "@opencode-ai/schema/session-status-event"
++import { eq } from "drizzle-orm"
  import { SessionHistory } from "../history"
++import { SessionContextEpochTable } from "../sql"
  import { SessionInput } from "../input"
 +import { SessionExecutionOrigin } from "../execution-origin"
 +import { DelegationGate } from "../delegation-gate"
@@ -1734,7 +2010,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..34caee240a982ee30e629ae86c939ad3
  import { MAX_STEPS_PROMPT } from "./max-steps"
  import { Snapshot } from "../../snapshot"
  import { makeLocationNode } from "../../effect/app-node"
-@@ -80,7 +89,8 @@ import { llmClient } from "../../effect/app-node-platform"
+@@ -80,7 +91,8 @@ import { llmClient } from "../../effect/app-node-platform"
   * - Post-run maintenance
   *   - [ ] Settle final status and expose durable output events to replayable consumers.
   *   - [ ] Coalesce streamed deltas and add covering projected-history indexes.
@@ -1744,7 +2020,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..34caee240a982ee30e629ae86c939ad3
   *
   * Use `llm.stream(request)` for each provider turn. Keep tool execution and continuation here.
   * Durable continuation recovery remains a separate future slice with an explicit retry policy.
-@@ -90,6 +100,24 @@ import { llmClient } from "../../effect/app-node-platform"
+@@ -90,6 +102,24 @@ import { llmClient } from "../../effect/app-node-platform"
   * explicit loop starts the next provider turn after local settlement. Configured agent step limits bound the loop.
   */
  
@@ -1769,7 +2045,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..34caee240a982ee30e629ae86c939ad3
  const layer = Layer.effect(
    Service,
    Effect.gen(function* () {
-@@ -106,7 +134,8 @@ const layer = Layer.effect(
+@@ -106,7 +136,8 @@ const layer = Layer.effect(
      const config = yield* Config.Service
      const snapshots = yield* Snapshot.Service
      const db = (yield* Database.Service).db
@@ -1779,7 +2055,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..34caee240a982ee30e629ae86c939ad3
      const getSession = Effect.fn("SessionRunner.getSession")(function* (sessionID: SessionSchema.ID) {
        const session = yield* store.get(sessionID)
        if (!session) return yield* Effect.die(`Session not found: ${sessionID}`)
-@@ -170,61 +199,141 @@ const layer = Layer.effect(
+@@ -170,61 +201,141 @@ const layer = Layer.effect(
          concurrency: "unbounded",
        }).pipe(Effect.map(SystemContext.combine))
  
@@ -1948,7 +2224,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..34caee240a982ee30e629ae86c939ad3
          model: {
            id: ModelV2.ID.make(model.id),
            providerID: ProviderV2.ID.make(model.provider),
-@@ -235,6 +344,7 @@ const layer = Layer.effect(
+@@ -235,6 +346,7 @@ const layer = Layer.effect(
        const withPublication = Semaphore.makeUnsafe(1).withPermit
        const publish = (event: LLMEvent, outputPaths: ReadonlyArray<string> = []) =>
          withPublication(publisher.publish(event, outputPaths))
@@ -1956,7 +2232,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..34caee240a982ee30e629ae86c939ad3
        let overflowFailure: ProviderErrorEvent | undefined
        const providerStream = llm.stream(request).pipe(
          Stream.runForEach((event) =>
-@@ -261,7 +371,19 @@ const layer = Layer.effect(
+@@ -261,7 +373,19 @@ const layer = Layer.effect(
                    agent: agent.id,
                    assistantMessageID,
                    call: event,
@@ -1977,7 +2253,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..34caee240a982ee30e629ae86c939ad3
                ).pipe(
                  Effect.flatMap((settlement) =>
                    publish(
-@@ -290,17 +412,26 @@ const layer = Layer.effect(
+@@ -290,17 +414,26 @@ const layer = Layer.effect(
              recoverOverflow &&
              !publisher.hasAssistantStarted() &&
              isContextOverflowFailure(overflowFailure ?? failure) &&
@@ -2007,7 +2283,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..34caee240a982ee30e629ae86c939ad3
            if (settled._tag === "Failure" && isUserDeclined(settled.cause)) {
              yield* FiberSet.clear(toolFibers)
              yield* withPublication(publisher.failUnsettledTools("Tool execution interrupted"))
-@@ -313,7 +444,7 @@ const layer = Layer.effect(
+@@ -313,7 +446,7 @@ const layer = Layer.effect(
              yield* FiberSet.clear(toolFibers)
              yield* withPublication(publisher.failUnsettledTools("Tool execution interrupted"))
              if (publisher.hasActiveAssistant())
@@ -2016,7 +2292,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..34caee240a982ee30e629ae86c939ad3
            }
            if (settled._tag === "Failure" && !Cause.hasInterrupts(settled.cause)) {
              const failure = Cause.squash(settled.cause)
-@@ -349,15 +480,57 @@ const layer = Layer.effect(
+@@ -349,15 +482,57 @@ const layer = Layer.effect(
            if (stream._tag === "Failure") return yield* Effect.failCause(stream.cause)
            if (settled._tag === "Failure" && Cause.hasInterrupts(settled.cause))
              return yield* Effect.failCause(settled.cause)
@@ -2076,7 +2352,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..34caee240a982ee30e629ae86c939ad3
  
      const runAfterOverflowCompaction: RunTurn = Effect.fnUntraced(function* (sessionID, promotion, step) {
        return yield* runTurnAttempt(sessionID, promotion, step).pipe(
-@@ -373,6 +546,22 @@ const layer = Layer.effect(
+@@ -373,6 +548,22 @@ const layer = Layer.effect(
        )
      })
  
@@ -2099,7 +2375,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..34caee240a982ee30e629ae86c939ad3
      const runTurn: RunTurn = Effect.fnUntraced(function* (sessionID, promotion, step) {
        return yield* runTurnAttempt(sessionID, promotion, step, compaction.compactAfterOverflow).pipe(
          Effect.catchDefect(
-@@ -381,7 +570,7 @@ const layer = Layer.effect(
+@@ -381,7 +572,7 @@ const layer = Layer.effect(
              yield* Effect.yieldNow
              if (defect.transition._tag === "ContinueAfterOverflowCompaction")
                return yield* runAfterOverflowCompaction(sessionID, undefined, defect.transition.step)
@@ -2108,7 +2384,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..34caee240a982ee30e629ae86c939ad3
            }),
          ),
        )
-@@ -394,26 +583,71 @@ const layer = Layer.effect(
+@@ -394,26 +585,109 @@ const layer = Layer.effect(
        const hasSteer = yield* SessionInput.hasPending(db, input.sessionID, "steer")
        const hasQueue = hasSteer ? false : yield* SessionInput.hasPending(db, input.sessionID, "queue")
        if (!input.force && !hasSteer && !hasQueue) return
@@ -2194,10 +2470,48 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..34caee240a982ee30e629ae86c939ad3
 +          () => run(input),
 +          () => systemContext.setActivity({ sessionID: input.sessionID, active: false }),
 +        ),
++      compact: (input) =>
++        Effect.gen(function* () {
++          const session = yield* store.get(input.sessionID)
++          if (!session) return "ambiguous" as const
++          if (
++            session.location.directory !== location.directory ||
++            session.location.workspaceID !== location.workspaceID
++          )
++            return "ambiguous" as const
++          const resolved = yield* models.resolve(session).pipe(Effect.option)
++          if (resolved._tag === "None") return "unavailable" as const
++          const epoch = yield* db
++            .select({ baselineSeq: SessionContextEpochTable.baseline_seq })
++            .from(SessionContextEpochTable)
++            .where(eq(SessionContextEpochTable.session_id, session.id))
++            .get()
++            .pipe(Effect.orDie)
++          const reader = yield* SessionHistory.openReader(db, session.id, epoch?.baselineSeq ?? 0)
++          return yield* SessionCompaction.make({
++            events,
++            llm,
++            config: yield* config.entries(),
++            db,
++          }).compactManual({
++            sessionID: session.id,
++            model: resolved.value,
++            reader,
++            http: {
++              headers: {
++                "x-session-affinity": session.id,
++                "X-Session-Id": session.id,
++              },
++            },
++            output: SessionRunnerModel.outputTokens(resolved.value),
++            estimated: 0,
++            owns: input.owns,
++          }).pipe(Effect.catchTag("Session.MessageDecodeError", () => Effect.succeed("ambiguous" as const)))
++        }),
      })
    }),
  )
-@@ -435,5 +669,6 @@ export const node = makeLocationNode({
+@@ -435,5 +709,6 @@ export const node = makeLocationNode({
      Config.node,
      Snapshot.node,
      Database.node,
@@ -2641,6 +2955,28 @@ index 264a1d2cca0a351c158600c45cfe4ec475f224d8..be5d34db2da3dc7d83e60b9f00260774
  export const SessionContextEpochTable = sqliteTable("session_context_epoch", {
    session_id: text()
      .$type<SessionSchema.ID>()
+diff --git c/packages/core/test/session-compaction.test.ts i/packages/core/test/session-compaction.test.ts
+index 246ddc35f5ab2faaad005f6759fe6009e4a4a9ba..ce955ba79919673a1749b0a8566c1a5e357bd4a5 100644
+--- c/packages/core/test/session-compaction.test.ts
++++ i/packages/core/test/session-compaction.test.ts
+@@ -1,6 +1,17 @@
+ import { expect, test } from "bun:test"
+ import { SessionCompaction } from "@opencode-ai/core/session/compaction"
+ 
++test("manual selection keeps a real head when the automatic tail would absorb a short conversation", () => {
++  expect(SessionCompaction.selectManual(["only message"], 8_000)).toEqual({
++    head: "only message",
++    recent: "",
++  })
++  expect(SessionCompaction.selectManual(["older turn", "latest turn"], 8_000)).toEqual({
++    head: "older turn",
++    recent: "latest turn",
++  })
++})
++
+ test("compaction prompt preserves detailed work state and relevant files", () => {
+   const prompt = SessionCompaction.buildPrompt({ context: ["conversation history"] })
+ 
 diff --git c/packages/core/test/session-create.test.ts i/packages/core/test/session-create.test.ts
 index 4688ede82d18ebee41ed1d52996964a545bb6f57..3d2d4c623b2d5a3d84f17726c05f30d884eefbbe 100644
 --- c/packages/core/test/session-create.test.ts
@@ -3152,6 +3488,97 @@ index c6bc9430b3ac0467db3e00d437d2b321ad963e47..35c005b87f29bc71eae665da594fbd4c
        expect(yield* session.messages({ sessionID })).toMatchObject([
          { id: messageID, type: "user", text: "Promote once" },
        ])
+diff --git c/packages/core/test/session-run-coordinator.test.ts i/packages/core/test/session-run-coordinator.test.ts
+index dfbeda664c5490413d7a2b9c9c5ea6f1d4fab0f8..b3fb8df5ebc9d5831046a4e9827b7df7c7afa9ba 100644
+--- c/packages/core/test/session-run-coordinator.test.ts
++++ i/packages/core/test/session-run-coordinator.test.ts
+@@ -138,6 +138,86 @@ describe("SessionRunCoordinator", () => {
+     }),
+   )
+ 
++  it.effect("refuses a claim while a session already has an owner and still runs another session", () =>
++    Effect.scoped(
++      Effect.gen(function* () {
++        const gate = yield* Deferred.make<void>()
++        const started = yield* Deferred.make<void>()
++        let claims = 0
++        const coordinator = yield* SessionRunCoordinator.make({
++          drain: () => Effect.void,
++        })
++        const first = yield* coordinator
++          .claim("primary", Effect.sync(() => claims++).pipe(Effect.andThen(Deferred.succeed(started, undefined)), Effect.andThen(Deferred.await(gate))))
++          .pipe(Effect.forkChild)
++        yield* Deferred.await(started)
++        const busy = yield* coordinator.claim("primary", Effect.sync(() => claims++)).pipe(Effect.exit)
++        expect(busy._tag === "Failure" && Cause.hasFails(busy.cause)).toBe(true)
++        const other = yield* coordinator.claim("secondary", Effect.sync(() => claims++))
++        expect(other).toBeUndefined()
++        expect(claims).toBe(2)
++        yield* Deferred.succeed(gate, undefined)
++        yield* Fiber.join(first)
++        expect(claims).toBe(2)
++      }),
++    ),
++  )
++
++  it.effect("keeps a wake eligible and drains it after a claim releases the session", () =>
++    Effect.scoped(
++      Effect.gen(function* () {
++        const gate = yield* Deferred.make<void>()
++        const started = yield* Deferred.make<void>()
++        const drained = yield* Deferred.make<void>()
++        const coordinator = yield* SessionRunCoordinator.make({
++          drain: () => Deferred.succeed(drained, undefined),
++        })
++        const claim = yield* coordinator
++          .claim("session", Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(gate))))
++          .pipe(Effect.forkChild)
++        yield* Deferred.await(started)
++        yield* coordinator.wake("session")
++        expect(Array.from(yield* coordinator.active)).toEqual(["session"])
++        yield* Deferred.succeed(gate, undefined)
++        yield* Fiber.join(claim)
++        yield* Deferred.await(drained)
++        expect(Array.from(yield* coordinator.active)).toEqual([])
++      }),
++    ),
++  )
++
++  it.effect("interrupts only the claimed owner", () =>
++    Effect.scoped(
++      Effect.gen(function* () {
++        const started = yield* Deferred.make<void>()
++        let finished = false
++        const coordinator = yield* SessionRunCoordinator.make<string, never>({
++          drain: () => Effect.void,
++        })
++        const claim = yield* coordinator
++          .claim(
++            "session",
++            Deferred.succeed(started, undefined).pipe(
++              Effect.andThen(Effect.never),
++              Effect.ensuring(Effect.sync(() => {
++                finished = true
++              })),
++            ),
++          )
++          .pipe(Effect.forkChild)
++        yield* Deferred.await(started)
++        const operationID = (yield* coordinator.operations).get("session")
++        yield* coordinator.interrupt("session", "other-operation")
++        expect(Array.from(yield* coordinator.active)).toEqual(["session"])
++        yield* coordinator.interrupt("session", operationID)
++        const exit = yield* Fiber.join(claim).pipe(Effect.exit)
++        expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(true)
++        expect(finished).toBe(true)
++        expect(Array.from(yield* coordinator.active)).toEqual([])
++      }),
++    ),
++  )
++
+   it.effect("coalesces wakes received during active execution", () =>
+     Effect.scoped(
+       Effect.gen(function* () {
 diff --git c/packages/core/test/session-runner-model.test.ts i/packages/core/test/session-runner-model.test.ts
 index 49bbce95a3816f0fff5ae896f51c6b781a604d94..b8a7e312623095d5f822e9b4b47a72686e7ec335 100644
 --- c/packages/core/test/session-runner-model.test.ts

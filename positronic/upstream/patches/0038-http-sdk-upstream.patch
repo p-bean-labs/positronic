@@ -1325,7 +1325,7 @@ index 873abd834938ac1a03d705600a823b3836e06926..9cbc8608ec1ced56365c906ea358e9a8
      const workspaceID = url.pathname.startsWith("/api/")
        ? selectedV2WorkspaceID(url, session?.workspaceID)
 diff --git c/packages/opencode/src/server/routes/instance/httpapi/server.ts i/packages/opencode/src/server/routes/instance/httpapi/server.ts
-index fb9d2db65621540a514786f2061714f16b6c766c..488bcde0e6cb17786265c768b59bc071f1ef9ef0 100644
+index fb9d2db65621540a514786f2061714f16b6c766c..e51f6163df52b4a74b289379bda4663a41891b09 100644
 --- c/packages/opencode/src/server/routes/instance/httpapi/server.ts
 +++ i/packages/opencode/src/server/routes/instance/httpapi/server.ts
 @@ -1,3 +1,8 @@
@@ -1424,7 +1424,7 @@ index fb9d2db65621540a514786f2061714f16b6c766c..488bcde0e6cb17786265c768b59bc071
      projectHandlers,
      projectCopyHandlers,
      ptyHandlers,
-@@ -266,44 +304,130 @@ const app = LayerNode.group([
+@@ -266,44 +304,131 @@ const app = LayerNode.group([
    ProjectV2.node,
    ProjectCopy.node,
    PtyTicket.node,
@@ -1462,6 +1462,7 @@ index fb9d2db65621540a514786f2061714f16b6c766c..488bcde0e6cb17786265c768b59bc071
 +    active: Effect.suspend(() => executionV2!.active),
 +    operations: Effect.suspend(() => executionV2!.operations!),
 +    resume: (id) => Effect.suspend(() => executionV2!.resume(id)),
++    claim: (id, work) => Effect.suspend(() => executionV2!.claim!(id, work)),
 +    wake: (id) => Effect.suspend(() => executionV2!.wake(id)),
 +    interrupt: (id, operationID) => Effect.suspend(() => executionV2!.interrupt(id, operationID)),
 +  })
@@ -1586,7 +1587,7 @@ index fb9d2db65621540a514786f2061714f16b6c766c..488bcde0e6cb17786265c768b59bc071
      // Must stay last: layers provided later in this pipe build beneath earlier ones,
      // so Observability must come after every service graph. Otherwise eagerly forked
      // fibers (e.g. the ModelsDev background refresh) capture Effect's default stdout
-@@ -322,4 +446,14 @@ export const webHandler = lazy(() =>
+@@ -322,4 +447,14 @@ export const webHandler = lazy(() =>
    }),
  )
  
@@ -2654,7 +2655,7 @@ index c81b3b771b2400ffa7191b67330f1e03a4fea01d..9982148d0ad035d32390eedda450effa
          const session = yield* capture(() =>
            sdk.session.create({
 diff --git c/packages/opencode/test/server/httpapi-session.test.ts i/packages/opencode/test/server/httpapi-session.test.ts
-index 9d7643cb330906e2e49f4389c0d975cbc6ef94b9..477952a67bdbc7090101063eb7239900fa77ec29 100644
+index 9d7643cb330906e2e49f4389c0d975cbc6ef94b9..34b4bbf550200b755ef3aa3f01df492df40900ba 100644
 --- c/packages/opencode/test/server/httpapi-session.test.ts
 +++ i/packages/opencode/test/server/httpapi-session.test.ts
 @@ -28,6 +28,7 @@ import { MessageID, PartID, SessionID, type SessionID as SessionIDType } from ".
@@ -2691,6 +2692,25 @@ index 9d7643cb330906e2e49f4389c0d975cbc6ef94b9..477952a67bdbc7090101063eb7239900
          const invalidWorkspace = yield* request(`/api/session?workspace=bad`, { headers })
          expect(invalidWorkspace.status).toBe(400)
          expect(yield* responseJson(invalidWorkspace)).toMatchObject({
+@@ -645,12 +656,12 @@ describe("session HttpApi", () => {
+         const session = yield* createSession({ title: "v2 unavailable" })
+ 
+         const compact = yield* request(`/api/session/${session.id}/compact`, { method: "POST", headers })
+-        expect(compact.status).toBe(503)
+-        expect(yield* responseJson(compact)).toEqual({
+-          _tag: "ServiceUnavailableError",
+-          message: "Session compact is not available yet",
+-          service: "session.compact",
+-        })
++        const compactBody = yield* responseJson<{ _tag?: string; message?: string }>(compact)
++        expect(compact.status).not.toBe(204)
++        expect(compactBody.message).not.toBe("Session compact is not available yet")
++        expect(["InvalidRequestError", "ConflictError", "ServiceUnavailableError", "UnknownError"]).toContain(
++          compactBody._tag,
++        )
+ 
+         const wait = yield* request(`/api/session/${session.id}/wait`, { method: "POST", headers })
+         expect(wait.status).toBe(503)
 @@ -1087,4 +1098,43 @@ describe("session HttpApi", () => {
        }),
      { git: true, config: { formatter: false, lsp: false } },
@@ -17999,7 +18019,7 @@ index c3f25ab0dfc395295f46637debe31960bec2cd29..9b3fe90b86933098551d22fe18419453
        )
    }),
 diff --git c/packages/server/src/handlers/session.ts i/packages/server/src/handlers/session.ts
-index 5b7d354b04fc32567e41582e6a8e74537be6e57d..a351e620268978119439ed4ed819a1093532c32b 100644
+index 5b7d354b04fc32567e41582e6a8e74537be6e57d..c0db13114458cbd309e553a9f02395ab2cc81b45 100644
 --- c/packages/server/src/handlers/session.ts
 +++ i/packages/server/src/handlers/session.ts
 @@ -6,6 +6,7 @@ import { SessionsCursor } from "@opencode-ai/protocol/groups/session"
@@ -18061,7 +18081,35 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..a351e620268978119439ed4ed819a109
                ),
            }
          }),
-@@ -222,6 +238,9 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+@@ -189,6 +205,27 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+                 }),
+               ),
+             ),
++            Effect.catchTag("Session.CompactRejectedError", (error): Effect.Effect<
++              never,
++              ConflictError | InvalidRequestError | UnknownError | ServiceUnavailableError
++            > => {
++              const message = {
++                busy: "This session is busy",
++                delegated: "This session is running delegated work",
++                empty: "This session has no history to summarize",
++                unavailable: "No model is available for this session",
++                ambiguous: "The session window is not available",
++                failed: "The summary request failed",
++                canceled: "The summary was canceled",
++                lost: "The summary was canceled",
++              }[error.reason]
++              if (error.reason === "busy" || error.reason === "delegated")
++                return Effect.fail(new ConflictError({ message, resource: error.sessionID }))
++              if (error.reason === "failed") return Effect.fail(new UnknownError({ message }))
++              if (error.reason === "unavailable")
++                return Effect.fail(new ServiceUnavailableError({ message, service: "session.compact" }))
++              return Effect.fail(new InvalidRequestError({ message, kind: error.reason }))
++            }),
+           )
+           return HttpApiSchema.NoContent.make()
+         }),
+@@ -222,6 +259,9 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
          Effect.fn(function* (ctx) {
            return {
              data: yield* session.revert.stage({ ...ctx.params, ...ctx.payload }).pipe(
@@ -18071,7 +18119,7 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..a351e620268978119439ed4ed819a109
                Effect.catchTag(
                  "Session.NotFoundError",
                  (error) =>
-@@ -239,6 +258,10 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+@@ -239,6 +279,10 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                      message: `Message not found: ${error.messageID}`,
                    }),
                ),
@@ -18082,7 +18130,7 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..a351e620268978119439ed4ed819a109
                Effect.catchTag("Snapshot.Error", (error) => {
                  const ref = `err_${crypto.randomUUID().slice(0, 8)}`
                  return Effect.logError("failed to stage session revert", { cause: error }).pipe(
-@@ -260,6 +283,9 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+@@ -260,6 +304,9 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
          "session.revert.clear",
          Effect.fn(function* (ctx) {
            yield* session.revert.clear(ctx.params.sessionID).pipe(
@@ -18092,7 +18140,7 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..a351e620268978119439ed4ed819a109
              Effect.catchTag(
                "Session.NotFoundError",
                (error) =>
-@@ -268,6 +294,10 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+@@ -268,6 +315,10 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                    message: `Session not found: ${error.sessionID}`,
                  }),
              ),
@@ -18103,7 +18151,7 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..a351e620268978119439ed4ed819a109
              Effect.catchTag("Snapshot.Error", (error) => {
                const ref = `err_${crypto.randomUUID().slice(0, 8)}`
                return Effect.logError("failed to clear session revert", { cause: error }).pipe(
-@@ -365,7 +395,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+@@ -365,7 +416,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
        .handle(
          "session.interrupt",
          Effect.fn(function* (ctx) {

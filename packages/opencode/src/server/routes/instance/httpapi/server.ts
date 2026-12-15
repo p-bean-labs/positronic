@@ -337,6 +337,7 @@ export function createRoutes(
     active: Effect.suspend(() => executionV2!.active),
     operations: Effect.suspend(() => executionV2!.operations!),
     resume: (id) => Effect.suspend(() => executionV2!.resume(id)),
+    claim: (id, work) => Effect.suspend(() => executionV2!.claim!(id, work)),
     wake: (id) => Effect.suspend(() => executionV2!.wake(id)),
     interrupt: (id, operationID) => Effect.suspend(() => executionV2!.interrupt(id, operationID)),
   })

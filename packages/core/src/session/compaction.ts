@@ -82,7 +82,11 @@ type Input = {
   readonly output: number
   /** Estimated tokens of the request that was about to be sent. */
   readonly estimated: number
+  /** When false, a summary that already came back is discarded instead of published. */
+  readonly owns?: Effect.Effect<boolean>
 }
+
+export type ManualOutcome = "compacted" | "empty" | "unavailable" | "ambiguous" | "failed" | "lost"
 
 /** JSON length of one value, matching `JSON.stringify(value).length`. */
 const jsonLength = (value: unknown) => {
@@ -206,6 +210,22 @@ const select = (
   }
 }
 
+/**
+ * Manual selection keeps a whole trailing message when the automatic tail
+ * would otherwise absorb the entire conversation.
+ * A single message is summarized whole and leaves an empty tail.
+ */
+export const selectManual = (conversation: readonly string[], tokens: number) => {
+  const automatic = select(conversation, tokens)
+  if (!automatic) return
+  if (automatic.head.length > 0) return automatic
+  if (conversation.length === 1) return { head: conversation[0]!, recent: "" }
+  return {
+    head: conversation.slice(0, -1).join("\n\n"),
+    recent: conversation[conversation.length - 1]!,
+  }
+}
+
 export const buildPrompt = (input: { readonly previousSummary?: string; readonly context: readonly string[] }) => {
   const conversation = `Here is the conversation so far:\n\n<conversation>\n${input.context.join("\n\n")}\n</conversation>`
   if (!input.previousSummary)
@@ -224,26 +244,31 @@ export const buildPrompt = (input: { readonly previousSummary?: string; readonly
 
 export const make = (dependencies: Dependencies) => {
   const config = settings(dependencies.config)
-  const compact = Effect.fn("SessionCompaction.compact")(function* (input: Input) {
+  const requestSummary = Effect.fn("SessionCompaction.requestSummary")(function* (input: {
+    readonly sessionID: SessionSchema.ID
+    readonly model: Model
+    readonly http: LLMRequest["http"]
+    readonly output: number
+    readonly reason: "auto" | "manual"
+    readonly selected: { readonly head: string; readonly recent: string }
+    readonly previousSummary?: string
+    readonly previousRecent?: string
+    readonly owns?: Effect.Effect<boolean>
+  }) {
     const context = input.model.route.defaults.limits?.context
-    if (context === undefined || context <= 0) return false
-    const output = input.output
-    const window = yield* view(dependencies.db, input.reader)
-    const selected = select(window.conversation, config.tokens)
-    const previousSummary = window.summary
-    if (!selected || (selected.head.length === 0 && previousSummary === undefined)) return false
-    const summaryPrompt = buildPrompt({
-      previousSummary: previousSummary?.summary,
-      context: [previousSummary?.recent ?? "", selected.head].filter(Boolean),
+    if (context === undefined || context <= 0) return "unavailable" as const
+    const prompt = buildPrompt({
+      previousSummary: input.previousSummary,
+      context: [input.previousRecent ?? "", input.selected.head].filter(Boolean),
     })
-    const summaryOutput = Math.min(output || SUMMARY_OUTPUT_TOKENS, SUMMARY_OUTPUT_TOKENS)
-    if (Token.estimate(summaryPrompt) > context - summaryOutput) return false
+    const summaryOutput = Math.min(input.output || SUMMARY_OUTPUT_TOKENS, SUMMARY_OUTPUT_TOKENS)
+    if (Token.estimate(prompt) > context - summaryOutput) return "unavailable" as const
     const messageID = SessionMessage.ID.create()
     yield* dependencies.events.publish(SessionEvent.Compaction.Started, {
       sessionID: input.sessionID,
       messageID,
       timestamp: yield* DateTime.now,
-      reason: "auto",
+      reason: input.reason,
     })
 
     const chunks: string[] = []
@@ -253,7 +278,7 @@ export const make = (dependencies: Dependencies) => {
         LLM.request({
           model: input.model,
           http: input.http,
-          messages: [Message.user(summaryPrompt)],
+          messages: [Message.user(prompt)],
           tools: [],
           generation: { maxTokens: summaryOutput },
         }),
@@ -261,23 +286,72 @@ export const make = (dependencies: Dependencies) => {
       .pipe(
         Stream.runForEach((event) => {
           if (LLMEvent.is.providerError(event)) failed = true
-          if (LLMEvent.is.textDelta(event)) chunks.push(event.text)
-          return Effect.void
+          if (!LLMEvent.is.textDelta(event)) return Effect.void
+          chunks.push(event.text)
+          if (input.reason !== "manual") return Effect.void
+          return DateTime.now.pipe(
+            Effect.flatMap((timestamp) =>
+              dependencies.events.publish(SessionEvent.Compaction.Delta, {
+                sessionID: input.sessionID,
+                messageID,
+                timestamp,
+                text: event.text,
+              }),
+            ),
+          )
         }),
         Effect.as(true),
         Effect.catchTag("LLM.Error", () => Effect.succeed(false)),
       )
     const summary = chunks.join("")
-    if (!summarized || failed || !summary.trim()) return false
+    if (!summarized || failed || !summary.trim()) return "failed" as const
+    if (input.owns && !(yield* input.owns)) return "lost" as const
     yield* dependencies.events.publish(SessionEvent.Compaction.Ended, {
       sessionID: input.sessionID,
       messageID,
       timestamp: yield* DateTime.now,
-      reason: "auto",
+      reason: input.reason,
       text: summary,
-      recent: selected.recent,
+      recent: input.selected.recent,
     })
-    return true
+    return "ok" as const
+  })
+  const compact = Effect.fn("SessionCompaction.compact")(function* (input: Input) {
+    const window = yield* view(dependencies.db, input.reader)
+    const selected = select(window.conversation, config.tokens)
+    const previousSummary = window.summary
+    if (!selected || (selected.head.length === 0 && previousSummary === undefined)) return false
+    const outcome = yield* requestSummary({
+      sessionID: input.sessionID,
+      model: input.model,
+      http: input.http,
+      output: input.output,
+      reason: "auto",
+      selected,
+      previousSummary: previousSummary?.summary,
+      previousRecent: previousSummary?.recent,
+      owns: input.owns,
+    })
+    return outcome === "ok"
+  })
+  const compactManual = Effect.fn("SessionCompaction.compactManual")(function* (input: Input) {
+    const window = yield* view(dependencies.db, input.reader)
+    if (window.conversation.length === 0) return "empty" as const
+    const selected = selectManual(window.conversation, config.tokens)
+    if (!selected || selected.head.length === 0) return "empty" as const
+    const outcome = yield* requestSummary({
+      sessionID: input.sessionID,
+      model: input.model,
+      http: input.http,
+      output: input.output,
+      reason: "manual",
+      selected,
+      previousSummary: window.summary?.summary,
+      previousRecent: window.summary?.recent,
+      owns: input.owns,
+    })
+    if (outcome === "ok") return "compacted" as const
+    return outcome
   })
   const compactAfterOverflow = Effect.fn("SessionCompaction.compactAfterOverflow")(function* (input: Input) {
     return yield* compact(input)
@@ -305,5 +379,6 @@ export const make = (dependencies: Dependencies) => {
   return {
     compactIfNeeded,
     compactAfterOverflow,
+    compactManual,
   }
 }

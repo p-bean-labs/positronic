@@ -824,34 +824,45 @@ export function Session() {
       },
       run: async () => {
         const selectedModel = local.model.current()
-        if (!selectedModel) {
-          toast.show({
-            variant: "warning",
-            message: "Connect a provider to summarize this session",
-            duration: 3000,
-          })
-          return
-        }
-        // /compact, /summarize and the shortcut share this single flow: the
-        // server decides whether the applicable window can be summarized, so a
-        // refusal, timeout or transport failure ends the attempt with the
-        // server decision as feedback and never falls back to another route.
-        await sdk.client.session
-          .summarize(
-            {
-              sessionID: route.sessionID,
-              modelID: selectedModel.modelID,
-              providerID: selectedModel.providerID,
-            },
-            { throwOnError: true },
+        const sessionID = route.sessionID
+        // /compact, /summarize and the shortcut share this flow. A session the
+        // V2 route knows is summarized there. The legacy route is only used
+        // when that session does not exist, which is the confirmed V1 case.
+        const compactionIDs = async () => {
+          const listed = await sdk.client.v2.session.messages({ sessionID, order: "asc" })
+          return new Set(
+            (listed.data?.data ?? []).flatMap((message) => (message.type === "compaction" ? [message.id] : [])),
           )
-          .catch((error) => {
-            toast.show({
-              variant: "error",
-              message: errorMessage(error),
-              duration: 6000,
-            })
-          })
+        }
+        const before = await compactionIDs().catch(() => new Set<string>())
+        const show = (message: string, variant: "error" | "info" | "warning" = "error") =>
+          toast.show({ variant, message, duration: variant === "error" ? 6000 : 3000 })
+        try {
+          const result = await sdk.client.v2.session.compact({ sessionID })
+          if (result.response.status === 404) {
+            if (!selectedModel) {
+              show("Connect a provider to summarize this session", "warning")
+            } else {
+              await sdk.client.session
+                .summarize(
+                  { sessionID, modelID: selectedModel.modelID, providerID: selectedModel.providerID },
+                  { throwOnError: true },
+                )
+                .catch((error) => show(errorMessage(error)))
+            }
+          } else if (result.error) {
+            show(errorMessage(result.error))
+          }
+        } catch (error) {
+          const after = await compactionIDs().catch(() => before)
+          const published = [...after].some((id) => !before.has(id))
+          show(
+            published
+              ? "The summary was published. The transcript is already updated."
+              : errorMessage(error),
+            published ? "info" : "error",
+          )
+        }
         dialog.clear()
       },
     },

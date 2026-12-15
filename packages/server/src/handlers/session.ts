@@ -205,6 +205,27 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                 }),
               ),
             ),
+            Effect.catchTag("Session.CompactRejectedError", (error): Effect.Effect<
+              never,
+              ConflictError | InvalidRequestError | UnknownError | ServiceUnavailableError
+            > => {
+              const message = {
+                busy: "This session is busy",
+                delegated: "This session is running delegated work",
+                empty: "This session has no history to summarize",
+                unavailable: "No model is available for this session",
+                ambiguous: "The session window is not available",
+                failed: "The summary request failed",
+                canceled: "The summary was canceled",
+                lost: "The summary was canceled",
+              }[error.reason]
+              if (error.reason === "busy" || error.reason === "delegated")
+                return Effect.fail(new ConflictError({ message, resource: error.sessionID }))
+              if (error.reason === "failed") return Effect.fail(new UnknownError({ message }))
+              if (error.reason === "unavailable")
+                return Effect.fail(new ServiceUnavailableError({ message, service: "session.compact" }))
+              return Effect.fail(new InvalidRequestError({ message, kind: error.reason }))
+            }),
           )
           return HttpApiSchema.NoContent.make()
         }),

@@ -1,6 +1,9 @@
 export * as SessionRunCoordinator from "./run-coordinator"
 
-import { Deferred, Effect, Exit, Fiber, FiberSet, Scope } from "effect"
+import { Data, Deferred, Effect, Exit, Fiber, FiberSet, Scope } from "effect"
+
+/** Raised when exclusive work finds a session that already has an owner. */
+export class BusyError extends Data.TaggedError("SessionRunCoordinator.BusyError") {}
 
 /** Serializes execution for each key while allowing different keys to run concurrently. */
 export interface Coordinator<Key, E> {
@@ -9,6 +12,11 @@ export interface Coordinator<Key, E> {
   readonly operations: Effect.Effect<ReadonlyMap<Key, string>>
   /** Starts execution while idle or joins the active execution. */
   readonly run: (key: Key) => Effect.Effect<void, E>
+  /**
+   * Runs exclusive work while idle.
+   * An existing owner makes this fail instead of joining that work.
+   */
+  readonly claim: (key: Key, work: Effect.Effect<void, E>) => Effect.Effect<void, E | BusyError>
   /** Registers one coalesced follow-up after newly recorded work. */
   readonly wake: (key: Key) => Effect.Effect<void>
   /** Stops active execution and waits for its cleanup. */
@@ -82,6 +90,28 @@ export const make = <Key, E>(options: {
         return restore(Deferred.await(next.done))
       })
 
+    const claim = (key: Key, work: Effect.Effect<void, E>): Effect.Effect<void, E | BusyError> =>
+      Effect.uninterruptibleMask((restore): Effect.Effect<void, E | BusyError> => {
+        if (active.has(key)) return Effect.fail(new BusyError())
+        const next = makeEntry()
+        active.set(key, next)
+        next.operationID = crypto.randomUUID()
+        const ready = Deferred.makeUnsafe<void>()
+        const owner = fork(
+          Deferred.await(ready).pipe(
+            Effect.andThen(restore(work)),
+            Effect.onExit((exit) =>
+              Effect.sync(() => settle(key, next, Exit.isSuccess(exit) ? Exit.succeed(undefined) : exit)),
+            ),
+            Effect.exit,
+            Effect.asVoid,
+          ),
+        )
+        next.owner = owner
+        Deferred.doneUnsafe(ready, Effect.void)
+        return restore(Deferred.await(next.done))
+      })
+
     const wake = (key: Key) =>
       Effect.sync(() => {
         const entry = active.get(key)
@@ -107,6 +137,6 @@ export const make = <Key, E>(options: {
     return {
       active: Effect.sync(() => new Set(active.keys())),
       operations: Effect.sync(() => new Map(Array.from(active, ([key, entry]) => [key, entry.operationID]))),
-      run, wake, interrupt,
+      run, claim, wake, interrupt,
     }
   })

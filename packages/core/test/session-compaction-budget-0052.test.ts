@@ -36,7 +36,7 @@ import { Snapshot } from "@opencode-ai/core/snapshot"
 import { SystemContext } from "@opencode-ai/core/system-context"
 import { ToolRegistry } from "@opencode-ai/core/tool/registry"
 import { Token } from "@opencode-ai/core/util/token"
-import { Effect, Layer, Stream } from "effect"
+import { Deferred, Effect, Fiber, Layer, Stream } from "effect"
 import { eq } from "drizzle-orm"
 import { testEffect } from "./lib/effect"
 
@@ -54,6 +54,7 @@ import { testEffect } from "./lib/effect"
 
 const requests: LLMRequest[] = []
 let responses: LLMEvent[][] = []
+let hold: Deferred.Deferred<void> | undefined
 
 const client = Layer.succeed(
   LLMClient.Service,
@@ -61,7 +62,10 @@ const client = Layer.succeed(
     prepare: () => Effect.die("unused"),
     stream: ((request: LLMRequest) => {
       requests.push(request)
-      return Stream.fromIterable(responses.shift() ?? [])
+      const events = responses.shift() ?? []
+      const gate = hold
+      if (!gate) return Stream.fromIterable(events)
+      return Stream.fromEffect(Deferred.await(gate)).pipe(Stream.flatMap(() => Stream.fromIterable(events)))
     }) as unknown as LLMClientShape["stream"],
     generate: () => Effect.die("unused"),
   }),
@@ -146,7 +150,9 @@ const withCompaction = (settings: CompactionSettings) => {
       })
       return SessionExecution.Service.of({
         active: coordinator.active,
+        operations: coordinator.operations,
         resume: coordinator.run,
+        claim: coordinator.claim,
         wake: coordinator.wake,
         interrupt: coordinator.interrupt,
       })
@@ -232,6 +238,7 @@ const setup = Effect.gen(function* () {
   const { db } = yield* Database.Service
   requests.length = 0
   responses = []
+  hold = undefined
   currentModel = saneModel
   yield* db
     .insert(ProjectTable)
@@ -561,4 +568,103 @@ describe("effective output serialization", () => {
     expect(body.instructions).toContain("You are a coding agent.")
     expect(body.store).toBe(false)
   })
+})
+
+describe("manual V2 compaction (issue 0049)", () => {
+  withCompaction({ auto: false, buffer: 3_000, keep: 8_000 }).effect(
+    "summarizes a short conversation, refuses an unchanged window, and preserves the boundary when the provider fails",
+    () =>
+      Effect.gen(function* () {
+        yield* setup
+        const session = yield* SessionV2.Service
+        responses = [
+          textTurn("text-turn", "Answer"),
+          textTurn("text-summary", "SUMMARY_MARKER of the older turn"),
+          textTurn("text-next", "next"),
+        ]
+        yield* session.prompt({
+          sessionID,
+          prompt: Prompt.make({ text: "OLDER_MARKER please remember" }),
+          resume: false,
+        })
+        yield* session.prompt({
+          sessionID,
+          prompt: Prompt.make({ text: "LATEST_MARKER continue" }),
+          resume: false,
+        })
+        yield* session.resume(sessionID)
+
+        yield* session.compact({ sessionID })
+        const summary = userTexts(requests[1]!).join("\n")
+        expect(summary).toContain("OLDER_MARKER")
+        expect(summary).toContain("LATEST_MARKER")
+        const boundary = (yield* session.context(sessionID)).find((message) => message.type === "compaction")
+        expect(boundary).toMatchObject({
+          reason: "manual",
+          summary: "SUMMARY_MARKER of the older turn",
+        })
+        if (boundary?.type === "compaction") expect(boundary.recent).toContain("[Assistant]: Answer")
+
+        const refused = yield* session.compact({ sessionID }).pipe(Effect.flip)
+        expect(refused).toMatchObject({ _tag: "Session.CompactRejectedError", reason: "empty" })
+        expect(requests).toHaveLength(2)
+
+        yield* session.prompt({
+          sessionID,
+          prompt: Prompt.make({ text: "NEW_MARKER after the boundary" }),
+          resume: false,
+        })
+        yield* session.resume(sessionID)
+        const next = userTexts(requests.at(-1)!).join("\n")
+        expect(next).toContain("SUMMARY_MARKER of the older turn")
+        expect(next).toContain("[Assistant]: Answer")
+        expect(next).toContain("NEW_MARKER after the boundary")
+        expect((yield* session.context(sessionID)).filter((message) => message.type === "compaction")).toHaveLength(1)
+      }),
+  )
+
+  withCompaction({ auto: false, buffer: 3_000, keep: 8_000 }).effect(
+    "keeps the last boundary when the summary provider fails",
+    () =>
+      Effect.gen(function* () {
+        yield* setup
+        const session = yield* SessionV2.Service
+        responses = [
+          textTurn("text-turn", "Answer"),
+          [LLMEvent.providerError({ message: "summary failed", classification: "context-overflow" })],
+        ]
+        yield* session.prompt({ sessionID, prompt: Prompt.make({ text: "remember this" }), resume: false })
+        yield* session.resume(sessionID)
+        const failed = yield* session.compact({ sessionID }).pipe(Effect.flip)
+        expect(failed).toBeInstanceOf(SessionV2.CompactRejectedError)
+        if (failed instanceof SessionV2.CompactRejectedError) expect(failed.reason).toBe("failed")
+        expect((yield* session.context(sessionID)).some((message) => message.type === "compaction")).toBe(false)
+        expect(requests).toHaveLength(2)
+      }),
+  )
+
+  withCompaction({ auto: false, buffer: 3_000, keep: 8_000 }).effect(
+    "cancels a manual summary without publishing a boundary and then accepts a prompt",
+    () =>
+      Effect.gen(function* () {
+        yield* setup
+        const session = yield* SessionV2.Service
+        responses = [textTurn("text-turn", "Answer"), textTurn("text-summary", "should not publish")]
+        yield* session.prompt({ sessionID, prompt: Prompt.make({ text: "remember this" }), resume: false })
+        yield* session.resume(sessionID)
+        hold = yield* Deferred.make<void>()
+        const compacting = yield* session.compact({ sessionID }).pipe(Effect.forkChild)
+        for (let attempt = 0; attempt < 30 && requests.length < 2; attempt++) yield* Effect.yieldNow
+        expect(requests.length).toBeGreaterThanOrEqual(2)
+        yield* session.interrupt(sessionID)
+        const canceled = yield* Fiber.join(compacting).pipe(Effect.flip)
+        expect(canceled).toMatchObject({ reason: "canceled" })
+        expect((yield* session.context(sessionID)).some((message) => message.type === "compaction")).toBe(false)
+        hold = undefined
+        responses = [textTurn("text-next", "next")]
+        yield* session.prompt({ sessionID, prompt: Prompt.make({ text: "still here" }), resume: false })
+        yield* session.resume(sessionID)
+        expect(userTexts(requests.at(-1)!).join("\n")).toContain("still here")
+      }),
+  )
 })

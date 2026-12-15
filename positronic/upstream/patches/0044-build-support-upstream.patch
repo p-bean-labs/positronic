@@ -2380,7 +2380,7 @@ index 024c9782806c127182f3d25cc626cfb90a428003..bcd56f7986d0008b982e60fb3b575306
  type Endpoint3_16Request = Parameters<RawClient["server.session"]["session.message"]>[0]
  type Endpoint3_16Input = {
 diff --git c/packages/client/src/generated/client.ts i/packages/client/src/generated/client.ts
-index 27ec3d81ba2c050574feb0b9bbd37d2969c492cd..3a290266c5122375b4430f71623a5b475aeec04e 100644
+index 27ec3d81ba2c050574feb0b9bbd37d2969c492cd..162f9b4193de11b4375761d8a58599a0c8f8c44f 100644
 --- c/packages/client/src/generated/client.ts
 +++ i/packages/client/src/generated/client.ts
 @@ -311,12 +311,13 @@ export function make(options: ClientOptions) {
@@ -2396,6 +2396,15 @@ index 27ec3d81ba2c050574feb0b9bbd37d2969c492cd..3a290266c5122375b4430f71623a5b47
 -            declaredStatuses: [401, 400],
 +            declaredStatuses: [409, 401, 400],
              empty: false,
+           },
+           requestOptions,
+@@ -385,7 +386,7 @@ export function make(options: ClientOptions) {
+             method: "POST",
+             path: `/api/session/${encodeURIComponent(input.sessionID)}/compact`,
+             successStatus: 204,
+-            declaredStatuses: [404, 503, 400, 401],
++            declaredStatuses: [404, 400, 409, 500, 503, 401],
+             empty: true,
            },
            requestOptions,
 @@ -408,7 +409,7 @@ export function make(options: ClientOptions) {
@@ -2425,39 +2434,58 @@ index 27ec3d81ba2c050574feb0b9bbd37d2969c492cd..3a290266c5122375b4430f71623a5b47
              declaredStatuses: [404, 400, 401],
              empty: true,
 diff --git c/packages/client/src/generated/types.ts i/packages/client/src/generated/types.ts
-index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..bfbc870b1d9e43f64cad2732814ff59d11ae8865 100644
+index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc59d6823f 100644
 --- c/packages/client/src/generated/types.ts
 +++ i/packages/client/src/generated/types.ts
-@@ -25,14 +25,6 @@ export type InvalidCursorError = { readonly _tag: "InvalidCursorError"; readonly
+@@ -25,6 +25,14 @@ export type InvalidCursorError = { readonly _tag: "InvalidCursorError"; readonly
  export const isInvalidCursorError = (value: unknown): value is InvalidCursorError =>
    typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "InvalidCursorError"
  
--export type SessionNotFoundError = {
--  readonly _tag: "SessionNotFoundError"
--  readonly sessionID: string
--  readonly message: string
--}
--export const isSessionNotFoundError = (value: unknown): value is SessionNotFoundError =>
--  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "SessionNotFoundError"
--
- export type ConflictError = {
-   readonly _tag: "ConflictError"
-   readonly message: string
-@@ -41,6 +33,14 @@ export type ConflictError = {
- export const isConflictError = (value: unknown): value is ConflictError =>
-   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "ConflictError"
- 
-+export type SessionNotFoundError = {
-+  readonly _tag: "SessionNotFoundError"
-+  readonly sessionID: string
++export type ConflictError = {
++  readonly _tag: "ConflictError"
 +  readonly message: string
++  readonly resource?: string | undefined
 +}
-+export const isSessionNotFoundError = (value: unknown): value is SessionNotFoundError =>
-+  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "SessionNotFoundError"
++export const isConflictError = (value: unknown): value is ConflictError =>
++  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "ConflictError"
 +
+ export type SessionNotFoundError = {
+   readonly _tag: "SessionNotFoundError"
+   readonly sessionID: string
+@@ -33,13 +41,13 @@ export type SessionNotFoundError = {
+ export const isSessionNotFoundError = (value: unknown): value is SessionNotFoundError =>
+   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "SessionNotFoundError"
+ 
+-export type ConflictError = {
+-  readonly _tag: "ConflictError"
++export type UnknownError = {
++  readonly _tag: "UnknownError"
+   readonly message: string
+-  readonly resource?: string | undefined
++  readonly ref?: string | undefined
+ }
+-export const isConflictError = (value: unknown): value is ConflictError =>
+-  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "ConflictError"
++export const isUnknownError = (value: unknown): value is UnknownError =>
++  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "UnknownError"
+ 
  export type ServiceUnavailableError = {
    readonly _tag: "ServiceUnavailableError"
-   readonly message: string
+@@ -58,14 +66,6 @@ export type MessageNotFoundError = {
+ export const isMessageNotFoundError = (value: unknown): value is MessageNotFoundError =>
+   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "MessageNotFoundError"
+ 
+-export type UnknownError = {
+-  readonly _tag: "UnknownError"
+-  readonly message: string
+-  readonly ref?: string | undefined
+-}
+-export const isUnknownError = (value: unknown): value is UnknownError =>
+-  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "UnknownError"
+-
+ export type ProviderNotFoundError = {
+   readonly _tag: "ProviderNotFoundError"
+   readonly providerID: string
 @@ -269,24 +269,35 @@ export type SessionsListOutput = {
  export type SessionsCreateInput = {
    readonly id?: {
@@ -4812,7 +4840,7 @@ index 38b884dc7fc18415d5c43b3b947943c2c2955be6..5f60adf730c8f706b12e7fde54ed8adb
              SessionRetry.retryable(MessageV2.fromError(error, { providerID: model.providerID }), model.providerID),
            ).toEqual({ message: "SSE read timed out" })
 diff --git c/packages/protocol/src/groups/session.ts i/packages/protocol/src/groups/session.ts
-index 8ce85ef79686dd5f448c9b31a9416c22608e7665..0059553a115d464ee3293de50e366667e90c1409 100644
+index 8ce85ef79686dd5f448c9b31a9416c22608e7665..a61aa9a6675d3df3d62f3b47e2bb2aa35a9eab05 100644
 --- c/packages/protocol/src/groups/session.ts
 +++ i/packages/protocol/src/groups/session.ts
 @@ -82,6 +82,7 @@ export type SessionsCursor = typeof SessionsCursor.Type
@@ -4837,7 +4865,25 @@ index 8ce85ef79686dd5f448c9b31a9416c22608e7665..0059553a115d464ee3293de50e366667
        }).annotateMerge(
          OpenApi.annotations({
            identifier: "v2.session.create",
-@@ -257,7 +260,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
+@@ -226,14 +229,15 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
+       HttpApiEndpoint.post("session.compact", "/api/session/:sessionID/compact", {
+         params: { sessionID: Session.ID },
+         success: HttpApiSchema.NoContent,
+-        error: [SessionNotFoundError, ServiceUnavailableError],
++        error: [SessionNotFoundError, InvalidRequestError, ConflictError, UnknownError, ServiceUnavailableError],
+       })
+         .middleware(sessionLocationMiddleware)
+         .annotateMerge(
+           OpenApi.annotations({
+             identifier: "v2.session.compact",
+             summary: "Compact session",
+-            description: "Compact a session conversation.",
++            description:
++              "Summarize the V2 window the next turn would consume. Explicit compaction ignores the automatic trigger.",
+           }),
+         ),
+     )
+@@ -257,7 +261,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
          params: { sessionID: Session.ID },
          payload: Schema.Struct({ messageID: SessionMessage.ID, files: Schema.Boolean.pipe(Schema.optional) }),
          success: Schema.Struct({ data: Revert.State }),
@@ -4846,7 +4892,7 @@ index 8ce85ef79686dd5f448c9b31a9416c22608e7665..0059553a115d464ee3293de50e366667
        })
          .middleware(sessionLocationMiddleware)
          .annotateMerge(
-@@ -272,7 +275,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
+@@ -272,7 +276,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
        HttpApiEndpoint.post("session.revert.clear", "/api/session/:sessionID/revert/clear", {
          params: { sessionID: Session.ID },
          success: HttpApiSchema.NoContent,
@@ -4855,7 +4901,7 @@ index 8ce85ef79686dd5f448c9b31a9416c22608e7665..0059553a115d464ee3293de50e366667
        })
          .middleware(sessionLocationMiddleware)
          .annotateMerge(OpenApi.annotations({ identifier: "v2.session.revert.clear", summary: "Clear staged revert" })),
-@@ -344,6 +347,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
+@@ -344,6 +348,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
      .add(
        HttpApiEndpoint.post("session.interrupt", "/api/session/:sessionID/interrupt", {
          params: { sessionID: Session.ID },
@@ -4863,7 +4909,7 @@ index 8ce85ef79686dd5f448c9b31a9416c22608e7665..0059553a115d464ee3293de50e366667
          success: HttpApiSchema.NoContent,
          error: SessionNotFoundError,
        })
-@@ -352,7 +356,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
+@@ -352,7 +357,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
            OpenApi.annotations({
              identifier: "v2.session.interrupt",
              summary: "Interrupt session execution",

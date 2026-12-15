@@ -1,6 +1,17 @@
 import { expect, test } from "bun:test"
 import { SessionCompaction } from "@opencode-ai/core/session/compaction"
 
+test("manual selection keeps a real head when the automatic tail would absorb a short conversation", () => {
+  expect(SessionCompaction.selectManual(["only message"], 8_000)).toEqual({
+    head: "only message",
+    recent: "",
+  })
+  expect(SessionCompaction.selectManual(["older turn", "latest turn"], 8_000)).toEqual({
+    head: "older turn",
+    recent: "latest turn",
+  })
+})
+
 test("compaction prompt preserves detailed work state and relevant files", () => {
   const prompt = SessionCompaction.buildPrompt({ context: ["conversation history"] })
 

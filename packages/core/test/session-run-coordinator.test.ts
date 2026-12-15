@@ -138,6 +138,86 @@ describe("SessionRunCoordinator", () => {
     }),
   )
 
+  it.effect("refuses a claim while a session already has an owner and still runs another session", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const gate = yield* Deferred.make<void>()
+        const started = yield* Deferred.make<void>()
+        let claims = 0
+        const coordinator = yield* SessionRunCoordinator.make({
+          drain: () => Effect.void,
+        })
+        const first = yield* coordinator
+          .claim("primary", Effect.sync(() => claims++).pipe(Effect.andThen(Deferred.succeed(started, undefined)), Effect.andThen(Deferred.await(gate))))
+          .pipe(Effect.forkChild)
+        yield* Deferred.await(started)
+        const busy = yield* coordinator.claim("primary", Effect.sync(() => claims++)).pipe(Effect.exit)
+        expect(busy._tag === "Failure" && Cause.hasFails(busy.cause)).toBe(true)
+        const other = yield* coordinator.claim("secondary", Effect.sync(() => claims++))
+        expect(other).toBeUndefined()
+        expect(claims).toBe(2)
+        yield* Deferred.succeed(gate, undefined)
+        yield* Fiber.join(first)
+        expect(claims).toBe(2)
+      }),
+    ),
+  )
+
+  it.effect("keeps a wake eligible and drains it after a claim releases the session", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const gate = yield* Deferred.make<void>()
+        const started = yield* Deferred.make<void>()
+        const drained = yield* Deferred.make<void>()
+        const coordinator = yield* SessionRunCoordinator.make({
+          drain: () => Deferred.succeed(drained, undefined),
+        })
+        const claim = yield* coordinator
+          .claim("session", Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(gate))))
+          .pipe(Effect.forkChild)
+        yield* Deferred.await(started)
+        yield* coordinator.wake("session")
+        expect(Array.from(yield* coordinator.active)).toEqual(["session"])
+        yield* Deferred.succeed(gate, undefined)
+        yield* Fiber.join(claim)
+        yield* Deferred.await(drained)
+        expect(Array.from(yield* coordinator.active)).toEqual([])
+      }),
+    ),
+  )
+
+  it.effect("interrupts only the claimed owner", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>()
+        let finished = false
+        const coordinator = yield* SessionRunCoordinator.make<string, never>({
+          drain: () => Effect.void,
+        })
+        const claim = yield* coordinator
+          .claim(
+            "session",
+            Deferred.succeed(started, undefined).pipe(
+              Effect.andThen(Effect.never),
+              Effect.ensuring(Effect.sync(() => {
+                finished = true
+              })),
+            ),
+          )
+          .pipe(Effect.forkChild)
+        yield* Deferred.await(started)
+        const operationID = (yield* coordinator.operations).get("session")
+        yield* coordinator.interrupt("session", "other-operation")
+        expect(Array.from(yield* coordinator.active)).toEqual(["session"])
+        yield* coordinator.interrupt("session", operationID)
+        const exit = yield* Fiber.join(claim).pipe(Effect.exit)
+        expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(true)
+        expect(finished).toBe(true)
+        expect(Array.from(yield* coordinator.active)).toEqual([])
+      }),
+    ),
+  )
+
   it.effect("coalesces wakes received during active execution", () =>
     Effect.scoped(
       Effect.gen(function* () {

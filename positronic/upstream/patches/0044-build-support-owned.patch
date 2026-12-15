@@ -2475,10 +2475,10 @@ index 0000000000000000000000000000000000000000..352b29d0b44bfb21ea3582a2332cf86f
 +)
 diff --git c/packages/opencode/test/update-admission-session.test.ts i/packages/opencode/test/update-admission-session.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..4ae2d55e403cf1b3c8b418f1b6b29addd148d4b4
+index 0000000000000000000000000000000000000000..4ed1b5afb442ce74a8780ee844ea9ef439bfab1c
 --- /dev/null
 +++ i/packages/opencode/test/update-admission-session.test.ts
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,148 @@
 +import { afterAll, expect, test } from "bun:test"
 +import { mkdtempSync, rmSync } from "node:fs"
 +import { tmpdir } from "node:os"
@@ -2541,6 +2541,7 @@ index 0000000000000000000000000000000000000000..4ae2d55e403cf1b3c8b418f1b6b29add
 +    const finish = yield* Deferred.make<void>()
 +    const runner = Layer.succeed(SessionRunner.Service, SessionRunner.Service.of({
 +      run: () => Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(finish))),
++      compact: () => Effect.die("compact is not used by this test"),
 +    }))
 +    const app = AppNodeBuilder.build(LayerNode.group([Database.node, SessionV2.node]), [
 +      [SessionAdmission.node, UpdateAdmission.layer(directory)],

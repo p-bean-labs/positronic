@@ -1,6 +1,7 @@
 export * as SessionRunner from "./index"
 
 import type { LLMError } from "@opencode-ai/llm"
+import type { ManualOutcome } from "../compaction"
 import { Context, Effect } from "effect"
 import { SessionSchema } from "../schema"
 import type { ContextSnapshotDecodeError, MessageDecodeError } from "../error"
@@ -25,6 +26,11 @@ export interface Interface {
     readonly sessionID: SessionSchema.ID
     readonly force: boolean
   }) => Effect.Effect<void, RunError>
+  /** Summarize the current V2 window without draining the inbox. */
+  readonly compact: (input: {
+    readonly sessionID: SessionSchema.ID
+    readonly owns: Effect.Effect<boolean>
+  }) => Effect.Effect<ManualOutcome>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/v2/SessionRunner") {}

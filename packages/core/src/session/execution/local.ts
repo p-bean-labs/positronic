@@ -41,6 +41,7 @@ const layer = Layer.effect(
       operations: coordinator.operations,
       interrupt: coordinator.interrupt,
       resume: coordinator.run,
+      claim: coordinator.claim,
       wake: coordinator.wake,
     })
   }),

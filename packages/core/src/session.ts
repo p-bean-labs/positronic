@@ -1,7 +1,7 @@
 export * as SessionV2 from "./session"
 export * from "./session/schema"
 
-import { DateTime, Effect, Layer, Schema, Context, Stream } from "effect"
+import { Cause, DateTime, Effect, Layer, Schema, Context, Stream, Ref } from "effect"
 import { ListAnchor } from "@opencode-ai/schema/session"
 import { and, asc, desc, eq, gt, isNull, lt, or, sql, type SQL } from "drizzle-orm"
 import { ProjectV2 } from "./project"
@@ -36,6 +36,7 @@ import { SessionAdmission } from "./session/admission"
 import { SessionPlacementGuard } from "./session/placement-guard"
 import { Snapshot } from "./snapshot"
 import { SessionRevert } from "./session/revert"
+
 import { Revert } from "@opencode-ai/schema/revert"
 import { FSUtil } from "./fs-util"
 import { SessionDurable } from "@opencode-ai/schema/durable-event-manifest"
@@ -124,6 +125,11 @@ export class PlacementRevertError extends Schema.TaggedErrorClass<PlacementRever
   sessionID: SessionSchema.ID,
 }) {}
 
+export class CompactRejectedError extends Schema.TaggedErrorClass<CompactRejectedError>()("Session.CompactRejectedError", {
+  sessionID: SessionSchema.ID,
+  reason: Schema.Literals(["busy", "empty", "unavailable", "ambiguous", "delegated", "failed", "canceled", "lost"]),
+}) {}
+
 export type PlacementState = {
   readonly selection: "global" | "project"
   readonly projectKey?: string
@@ -204,7 +210,9 @@ export interface Interface {
     skill: string
     resume?: boolean
   }) => Effect.Effect<void, OperationUnavailableError>
-  readonly compact: (input: CompactInput) => Effect.Effect<void, NotFoundError | OperationUnavailableError>
+  readonly compact: (
+    input: CompactInput,
+  ) => Effect.Effect<void, NotFoundError | OperationUnavailableError | CompactRejectedError>
   readonly wait: (id: SessionSchema.ID) => Effect.Effect<void, NotFoundError | OperationUnavailableError>
   readonly active: Effect.Effect<ReadonlySet<SessionSchema.ID>>
   readonly resume: (sessionID: SessionSchema.ID) => Effect.Effect<void, NotFoundError | SessionRunner.RunError>
@@ -612,8 +620,52 @@ const layer = Layer.effect(
         })
       }),
       compact: Effect.fn("V2Session.compact")(function* (input) {
-        yield* result.get(input.sessionID)
-        return yield* new OperationUnavailableError({ operation: "compact" })
+        const session = yield* result.get(input.sessionID)
+        const bound = yield* boundChild(input.sessionID)
+        if (bound && bound.state !== "terminal")
+          return yield* new CompactRejectedError({ sessionID: input.sessionID, reason: "delegated" })
+        if (!execution.claim) return yield* new OperationUnavailableError({ operation: "compact" })
+        const ambient = yield* Effect.context()
+        const outcome = yield* Ref.make<"compacted" | CompactRejectedError["reason"]>("failed")
+        yield* execution
+          .claim(
+            input.sessionID,
+            Effect.gen(function* () {
+              const operationID = execution.operations
+                ? (yield* execution.operations).get(input.sessionID)
+                : undefined
+              const owns = execution.operations
+                ? execution.operations.pipe(Effect.map((operations) => operations.get(input.sessionID) === operationID))
+                : Effect.succeed(true)
+              const runner = Context.getOption(ambient, SessionRunner.Service)
+              const compacting =
+                runner._tag === "Some"
+                  ? runner.value.compact({ sessionID: input.sessionID, owns })
+                  : SessionRunner.Service.use((service) => service.compact({ sessionID: input.sessionID, owns })).pipe(
+                      Effect.provide(locations.get(session.location)),
+                    )
+              const value = yield* compacting.pipe(
+                Effect.catchCause((cause) =>
+                  Cause.hasInterruptsOnly(cause)
+                    ? Effect.succeed("canceled" as const)
+                    : Effect.logWarning("manual compaction failed before publishing a boundary", cause).pipe(
+                        Effect.annotateLogs({ sessionID: input.sessionID }),
+                        Effect.as("ambiguous" as const),
+                      ),
+                ),
+              )
+              yield* Ref.set(outcome, value)
+            }),
+          )
+          .pipe(
+            Effect.catchTag("SessionRunCoordinator.BusyError", () => Ref.set(outcome, "busy")),
+            Effect.catchCause((cause) =>
+              Ref.set(outcome, Cause.hasInterruptsOnly(cause) ? "canceled" : "failed"),
+            ),
+          )
+        const reason = yield* Ref.get(outcome)
+        if (reason === "compacted") return
+        return yield* new CompactRejectedError({ sessionID: input.sessionID, reason })
       }),
       wait: Effect.fn("V2Session.wait")(function* (sessionID) {
         yield* result.get(sessionID)
