@@ -10782,7 +10782,7 @@
       "adr": "positronic/docs/decisions/0040-tui-capabilities.md",
       "kind": "owned",
       "path": "patches/0040-tui-capabilities-owned.patch",
-      "sha256": "32e4d728146f1d6d12255d275fdb40ae46de1be6ef38489b687a8a2538db35e7",
+      "sha256": "a016b623150c7a3fcbfceb3b66abbd84405557b4ff82a24d25e11fe8ce43104d",
       "files": [
         {
           "path": "packages/tui/src/component/prompt/commands.ts",
@@ -12227,7 +12227,7 @@
         {
           "path": "packages/tui/test/fixture/tui-home.tsx",
           "status": "A",
-          "sha256": "253b58b3f87a7d7940088acb4411df88626ac8c163306a119d1f78005ef9d0a5",
+          "sha256": "bf5553f23d2f75e833a4caecc961f1fadf573263e76b483a96a7c66bb17182a7",
           "mode": "100644"
         },
         {
@@ -12239,7 +12239,7 @@
         {
           "path": "packages/tui/test/routes/home-connect-0051.test.tsx",
           "status": "A",
-          "sha256": "9a5c75a5f4286461a4e408b9109d3aa52b3f33c86c26e852f64bc8dd2ca235ca",
+          "sha256": "03498ac148446eec754026bac86628ef96810794a5fda07d8feba090dafb6cb3",
           "mode": "100644"
         },
         {
@@ -12267,7 +12267,7 @@
       "adr": "positronic/docs/decisions/0040-tui-capabilities.md",
       "kind": "upstream",
       "path": "patches/0040-tui-capabilities-upstream.patch",
-      "sha256": "dd9dc6be4838ac5bc3e868622fd6a2ff790e5c7f88e280528392a19b5ea9bf52",
+      "sha256": "3a182330d28f79f145d4917628a880712eece56acb7b3ff3201f627478ec783e",
       "files": [
         {
           "path": "packages/plugin/src/tui.ts",
@@ -12284,7 +12284,7 @@
         {
           "path": "packages/tui/src/app.tsx",
           "status": "M",
-          "sha256": "5ef46aa6002832456ed7bcb04287ba389c6707736bb0aef44cc4962f03d89b94",
+          "sha256": "30e4c853b872ea9acf4617716baa456e0aa4a5594984cf46927b27de881992dd",
           "mode": "100644"
         },
         {
@@ -12356,7 +12356,7 @@
         {
           "path": "packages/tui/src/component/prompt/index.tsx",
           "status": "M",
-          "sha256": "79d3612711dbd59288dbee3a049ccbba079c217a00602d6e0aabaf3664a3aa26",
+          "sha256": "9fea531bfdff53f6f43017f1a82ac4ffd273a7009cdecfb3a202c60c03d3df5b",
           "mode": "100644"
         },
         {
@@ -12386,7 +12386,7 @@
         {
           "path": "packages/tui/src/context/data.tsx",
           "status": "M",
-          "sha256": "b613c462db4a7426d96e7c6fdaa03fb59c8133c20359ab4e6701b2a24726465b",
+          "sha256": "5c6a67256c783242513cb3d236871a192eda4393d3b1890e702a67e9ef72c2ea",
           "mode": "100644"
         },
         {
@@ -12398,7 +12398,7 @@
         {
           "path": "packages/tui/src/context/local.tsx",
           "status": "M",
-          "sha256": "0c71aef3dc4a90c245135f0b412dbb83fb077f6826223f8587472540dbcae0bc",
+          "sha256": "83945a37558d74ad6b4d8ce3f7a77d50eccd22f862cb2083b645aebb92b1232c",
           "mode": "100644"
         },
         {

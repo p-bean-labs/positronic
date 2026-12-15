@@ -48,7 +48,7 @@ import { errorMessage } from "../../util/error"
 import { formatDuration } from "../../util/format"
 import { createColors, createFrames } from "../../ui/spinner"
 import { useDialog } from "../../ui/dialog"
-import { DialogProvider as DialogProviderConnect } from "../dialog-provider"
+import { destinationAvailabilityMessage } from "../../context/local"
 import { DialogAlert } from "../../ui/dialog-alert"
 import { useToast } from "../../ui/toast"
 import { useKV } from "../../context/kv"
@@ -107,6 +107,7 @@ function pastedFilepath(value: string, platform: string) {
 
 export type PromptRef = {
   focused: boolean
+  cursor?: number
   autocompleteVisible?: boolean
   current: PromptInfo
   set(prompt: PromptInfo): void
@@ -245,14 +246,14 @@ export function Prompt(props: PromptProps) {
   const hasRightContent = createMemo(() => Boolean(props.right))
 
   function promptModelWarning() {
+    const availability = local.model.availability()
+    const message = destinationAvailabilityMessage(availability)
+    if (!message) return
     toast.show({
-      variant: "warning",
-      message: "Connect a provider to send prompts",
+      variant: availability.status === "failed" ? "error" : availability.status === "loading" ? "info" : "warning",
+      message,
       duration: 3000,
     })
-    if (sync.data.provider.length === 0) {
-      dialog.replace(() => <DialogProviderConnect />)
-    }
   }
 
   function dismissEditorContext() {
@@ -542,6 +543,9 @@ export function Prompt(props: PromptProps) {
     },
     get focused() {
       return input.focused
+    },
+    get cursor() {
+      return input.cursorOffset
     },
     get current() {
       return store.prompt

@@ -34,6 +34,12 @@ type LocationData = {
   skill?: SkillV2Info[]
 }
 
+export type LocationQueryState = {
+  phase: "idle" | "loading" | "ready" | "failed"
+  refreshing: boolean
+  revision: number
+}
+
 type Data = {
   session: {
     info: Record<string, SessionV2Info | undefined>
@@ -45,6 +51,7 @@ type Data = {
     permission: Record<string, PermissionSavedInfo[]>
   }
   location: Record<string, LocationData>
+  query: Record<string, LocationQueryState>
 }
 
 function locationKey(location: LocationRef) {
@@ -69,6 +76,7 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
         permission: {},
       },
       location: {},
+      query: {},
     })
 
     const sdk = useSDK()
@@ -98,19 +106,52 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
       if (pending && !force) return pending
       const revision = (locationRevisions.get(requestKey) ?? 0) + 1
       locationRevisions.set(requestKey, revision)
+      const slot = store.location[requested] as Record<string, unknown> | undefined
+      const hadData = slot?.[name] !== undefined
+      setStore("query", requestKey, {
+        phase: hadData ? "ready" : "loading",
+        refreshing: true,
+        revision,
+      })
       const task = request()
         .then((result) => {
           if (locationRevisions.get(requestKey) !== revision) return
           const key = locationKey(result.location)
+          // A response belongs to the destination that was requested. A late
+          // reply for another directory or workspace must not paint this one.
+          if (key !== requested) {
+            setStore("query", requestKey, {
+              phase: hadData ? "ready" : "failed",
+              refreshing: false,
+              revision,
+            })
+            return
+          }
           if (!store.location[key]) setStore("location", key, {})
           apply(key, result.data)
           locationLoaded.add(requestKey)
+          setStore("query", requestKey, { phase: "ready", refreshing: false, revision })
+        })
+        .catch((error: unknown) => {
+          if (locationRevisions.get(requestKey) === revision) {
+            setStore("query", requestKey, {
+              phase: hadData ? "ready" : "failed",
+              refreshing: false,
+              revision,
+            })
+          }
+          throw error
         })
         .finally(() => {
           if (locationRequests.get(requestKey) === task) locationRequests.delete(requestKey)
         })
       locationRequests.set(requestKey, task)
       return task
+    }
+
+    function queryState(name: string, ref?: LocationRef): LocationQueryState {
+      const requestKey = `${name}:${locationKey(ref ?? defaultLocation())}`
+      return store.query[requestKey] ?? { phase: "idle", refreshing: false, revision: 0 }
     }
 
     function locationRequested(name: string, ref?: LocationRef) {
@@ -654,6 +695,9 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
           list(location?: LocationRef) {
             return store.location[locationKey(location ?? defaultLocation())]?.model
           },
+          state(location?: LocationRef) {
+            return queryState("model", location)
+          },
           refresh(ref?: LocationRef, force = false) {
             return refreshLocation(
               "model",
@@ -671,6 +715,9 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
         provider: {
           list(location?: LocationRef) {
             return store.location[locationKey(location ?? defaultLocation())]?.provider
+          },
+          state(location?: LocationRef) {
+            return queryState("provider", location)
           },
           refresh(ref?: LocationRef, force = false) {
             return refreshLocation(

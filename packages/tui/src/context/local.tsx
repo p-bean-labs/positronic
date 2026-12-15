@@ -22,6 +22,28 @@ export function eligibleLocationModels<T extends { api: { type: string; package?
   return items.filter((item) => item.enabled && item.status !== "deprecated" && ModelV2.supportedChatApi(item.api))
 }
 
+export type DestinationAvailability =
+  | { status: "loading" }
+  | { status: "failed" }
+  | { status: "eligible" }
+  | { status: "connected" }
+  | { status: "unconnected" }
+
+export function destinationAvailabilityMessage(availability: DestinationAvailability) {
+  switch (availability.status) {
+    case "loading":
+      return "Loading models for this location"
+    case "failed":
+      return "Unable to load models for this location"
+    case "connected":
+      return "No eligible model is available for the connected provider"
+    case "unconnected":
+      return "Connect a provider to send prompts"
+    case "eligible":
+      return
+  }
+}
+
 export type LocalTheme = {
   secondary: RGBA
   accent: RGBA
@@ -343,6 +365,24 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         return preferredModel()
       })
 
+      const availability = createMemo((): DestinationAvailability => {
+        const scope = location()
+        if (!scope) return { status: "loading" }
+        const catalog = data.location.model.list(scope)
+        const catalogState = data.location.model.state(scope)
+        if (catalog === undefined) {
+          return { status: catalogState.phase === "failed" && !catalogState.refreshing ? "failed" : "loading" }
+        }
+        if (eligibleLocationModels(catalog).length > 0) return { status: "eligible" }
+        const providers = data.location.provider.list(scope)
+        const providerState = data.location.provider.state(scope)
+        if (providers === undefined) {
+          return { status: providerState.phase === "failed" && !providerState.refreshing ? "failed" : "loading" }
+        }
+        const connected = providers.some((provider) => provider.disabled !== true)
+        return { status: connected ? "connected" : "unconnected" }
+      })
+
       return {
         current: currentModel,
         fallback: fallbackModel,
@@ -356,6 +396,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           const scope = location()
           return scope !== undefined && data.location.model.list(scope) !== undefined
         },
+        availability,
         isValid: isModelValid,
         location,
         get ready() {
@@ -370,9 +411,16 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         parsed: createMemo(() => {
           const value = currentModel()
           if (!value) {
+            const label = {
+              loading: { provider: "Loading models", model: "Waiting for the catalog" },
+              failed: { provider: "Models unavailable", model: "Catalog request failed" },
+              connected: { provider: "No eligible model", model: "Provider connected" },
+              unconnected: { provider: "Connect a provider", model: "No provider selected" },
+              eligible: { provider: "Select a model", model: "No model selected" },
+            }[availability().status]
             return {
-              provider: "Connect a provider",
-              model: "No provider selected",
+              provider: label.provider,
+              model: label.model,
               reasoning: false,
             }
           }

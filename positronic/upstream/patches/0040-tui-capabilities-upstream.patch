@@ -39,10 +39,26 @@ index bc8c1181e9e5cc7cabcad5ca14b6ec7166415e72..ca39346c287beecd1af1f26e5730194e
      "opentui-spinner": "catalog:",
      "remeda": "catalog:",
 diff --git c/packages/tui/src/app.tsx i/packages/tui/src/app.tsx
-index 6852311f9e845639027804d8d18c7b3c23475b6e..26e63fde14b0342001fbe52c01611dbbd2de6df1 100644
+index 6852311f9e845639027804d8d18c7b3c23475b6e..f0e23cbda5f10ed319948f050a0d785e3303c7a2 100644
 --- c/packages/tui/src/app.tsx
 +++ i/packages/tui/src/app.tsx
-@@ -86,6 +86,15 @@ import * as TuiAudio from "./audio"
+@@ -22,7 +22,6 @@ import {
+   onCleanup,
+   batch,
+   Show,
+-  on,
+ } from "solid-js"
+ import { TuiPathsProvider, TuiStartupProvider, TuiTerminalEnvironmentProvider, useTuiStartup } from "./context/runtime"
+ import { DialogProvider, useDialog } from "./ui/dialog"
+@@ -40,7 +39,6 @@ import { LocationProvider } from "./context/location"
+ import { LocalProvider, useLocal } from "./context/local"
+ import { PermissionProvider } from "./context/permission"
+ import { DialogModel } from "./component/dialog-model"
+-import { useConnected } from "./component/use-connected"
+ import { DialogMcp } from "./component/dialog-mcp"
+ import { DialogStatus } from "./component/dialog-status"
+ import { DialogDebug } from "./component/dialog-debug"
+@@ -86,6 +84,15 @@ import * as TuiAudio from "./audio"
  import { win32DisableProcessedInput, win32FlushInputBuffer } from "./terminal-win32"
  import { destroyRenderer } from "./util/renderer"
  import { cliErrorMessage, errorFormat } from "./util/error"
@@ -58,7 +74,7 @@ index 6852311f9e845639027804d8d18c7b3c23475b6e..26e63fde14b0342001fbe52c01611dbb
  
  registerOpencodeSpinner()
  
-@@ -146,6 +155,7 @@ export type TuiInput = {
+@@ -146,6 +153,7 @@ export type TuiInput = {
    onSnapshot?: () => Promise<string[]>
    directory?: string
    fetch?: typeof fetch
@@ -66,7 +82,7 @@ index 6852311f9e845639027804d8d18c7b3c23475b6e..26e63fde14b0342001fbe52c01611dbb
    headers?: RequestInit["headers"]
    events?: EventSource
    pluginHost: TuiPluginHost
-@@ -251,7 +261,11 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
+@@ -251,7 +259,11 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                  destroyRenderer(renderer)
                }}
              >
@@ -79,7 +95,7 @@ index 6852311f9e845639027804d8d18c7b3c23475b6e..26e63fde14b0342001fbe52c01611dbb
                  <ErrorBoundary fallback={(error, reset) => <ErrorComponent error={error} reset={reset} mode={mode} />}>
                    <TuiPathsProvider
                      value={{
-@@ -302,36 +316,44 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
+@@ -302,36 +314,44 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                                            headers={input.headers}
                                            events={input.events}
                                          >
@@ -154,7 +170,7 @@ index 6852311f9e845639027804d8d18c7b3c23475b6e..26e63fde14b0342001fbe52c01611dbb
                                          </SDKProvider>
                                        </PluginRuntimeProvider>
                                      </TuiConfigProvider>
-@@ -376,6 +398,7 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
+@@ -376,6 +396,7 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
    const keymap = useOpencodeKeymap()
    const event = useEvent()
    const sdk = useSDK()
@@ -162,7 +178,7 @@ index 6852311f9e845639027804d8d18c7b3c23475b6e..26e63fde14b0342001fbe52c01611dbb
    const toast = useToast()
    const themeState = useTheme()
    const { theme, mode, setMode, locked, lock, unlock } = themeState
-@@ -386,6 +409,18 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
+@@ -386,6 +407,18 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
    const pluginRuntime = usePluginRuntime()
    const attention = createTuiAttention({ renderer, config: tuiConfig, kv })
    const clipboard = useClipboard()
@@ -181,7 +197,7 @@ index 6852311f9e845639027804d8d18c7b3c23475b6e..26e63fde14b0342001fbe52c01611dbb
  
    const api = createTuiApi(
      createTuiApiAdapters({
-@@ -406,6 +441,35 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
+@@ -406,6 +439,35 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
        Slot: pluginRuntime.Slot,
      }),
    )
@@ -217,7 +233,7 @@ index 6852311f9e845639027804d8d18c7b3c23475b6e..26e63fde14b0342001fbe52c01611dbb
    const [ready, setReady] = createSignal(false)
    props.pluginHost
      .start({
-@@ -456,31 +520,30 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
+@@ -456,31 +518,30 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
      if (!terminalTitleEnabled() || Flag.OPENCODE_DISABLE_TERMINAL_TITLE) return
  
      if (route.data.type === "home") {
@@ -253,7 +269,7 @@ index 6852311f9e845639027804d8d18c7b3c23475b6e..26e63fde14b0342001fbe52c01611dbb
        if (args.model) {
          const { providerID, modelID } = Model.parse(args.model)
          if (!providerID || !modelID)
-@@ -489,7 +552,6 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
+@@ -489,7 +550,6 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
              message: `Invalid model format: ${args.model}`,
              duration: 3000,
            })
@@ -261,17 +277,26 @@ index 6852311f9e845639027804d8d18c7b3c23475b6e..26e63fde14b0342001fbe52c01611dbb
        }
        if (args.sessionID && !args.fork) {
          route.navigate({
-@@ -541,7 +603,8 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
+@@ -539,18 +599,6 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
+     })
+   })
  
-   createEffect(
-     on(
+-  createEffect(
+-    on(
 -      () => sync.status === "complete" && sync.data.provider.length === 0,
-+      () => route.data.type === "home" && sync.status === "complete" &&
-+        local.model.catalogReady() && local.model.list().length === 0,
-       (isEmpty, wasEmpty) => {
-         // only trigger when we transition into an empty-provider state
-         if (!isEmpty || wasEmpty) return
-@@ -560,6 +623,12 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
+-      (isEmpty, wasEmpty) => {
+-        // only trigger when we transition into an empty-provider state
+-        if (!isEmpty || wasEmpty) return
+-        dialog.replace(() => <DialogProviderList />)
+-      },
+-    ),
+-  )
+-
+-  const connected = useConnected()
+   const currentWorktreeWorkspace = createMemo(() => {
+     const workspaceID = project.workspace.current()
+     if (!workspaceID) return
+@@ -560,6 +608,12 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
    })
    const appCommands = createMemo(() =>
      [
@@ -284,7 +309,7 @@ index 6852311f9e845639027804d8d18c7b3c23475b6e..26e63fde14b0342001fbe52c01611dbb
        {
          name: COMMAND_PALETTE_COMMAND,
          title: "Show command palette",
-@@ -569,6 +638,13 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
+@@ -569,6 +623,13 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
            dialog.replace(() => <CommandPaletteDialog />)
          },
        },
@@ -298,7 +323,7 @@ index 6852311f9e845639027804d8d18c7b3c23475b6e..26e63fde14b0342001fbe52c01611dbb
        {
          name: "session.list",
          title: "Switch session",
-@@ -588,6 +664,7 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
+@@ -588,6 +649,7 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
          slashName: "new",
          slashAliases: ["clear"],
          run: () => {
@@ -306,7 +331,7 @@ index 6852311f9e845639027804d8d18c7b3c23475b6e..26e63fde14b0342001fbe52c01611dbb
            route.navigate({
              type: "home",
            })
-@@ -708,7 +785,7 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
+@@ -708,7 +770,7 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
          title: "Variant cycle",
          category: "Agent",
          run: () => {
@@ -315,7 +340,16 @@ index 6852311f9e845639027804d8d18c7b3c23475b6e..26e63fde14b0342001fbe52c01611dbb
          },
        },
        {
-@@ -872,8 +949,8 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
+@@ -740,7 +802,7 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
+       {
+         name: "provider.connect",
+         title: "Connect provider",
+-        suggested: !connected(),
++        suggested: local.model.availability().status !== "eligible" && local.model.availability().status !== "loading",
+         slashName: "connect",
+         run: () => {
+           dialog.replace(() => <DialogProviderList />)
+@@ -872,8 +934,8 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
          category: "System",
          hidden: true,
          enabled: process.platform !== "win32",
@@ -326,7 +360,7 @@ index 6852311f9e845639027804d8d18c7b3c23475b6e..26e63fde14b0342001fbe52c01611dbb
            process.once("SIGCONT", () => renderer.resume())
            process.kill(0, "SIGTSTP")
          },
-@@ -965,6 +1042,10 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
+@@ -965,6 +1027,10 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
      commands: appCommands(),
    }))
  
@@ -337,7 +371,7 @@ index 6852311f9e845639027804d8d18c7b3c23475b6e..26e63fde14b0342001fbe52c01611dbb
    useBindings(() => ({
      mode: OPENCODE_BASE_MODE,
      bindings: tuiConfig.keybinds.gather("app", appBindingCommands),
-@@ -1072,7 +1153,7 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
+@@ -1072,7 +1138,7 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
      await DialogAlert.show(
        dialog,
        "Update Complete",
@@ -346,7 +380,7 @@ index 6852311f9e845639027804d8d18c7b3c23475b6e..26e63fde14b0342001fbe52c01611dbb
      )
  
      void exit()
-@@ -1081,6 +1162,8 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
+@@ -1081,6 +1147,8 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
    const plugin = createMemo(() => {
      if (!ready()) return
      if (route.data.type !== "plugin") return
@@ -355,7 +389,7 @@ index 6852311f9e845639027804d8d18c7b3c23475b6e..26e63fde14b0342001fbe52c01611dbb
      const render = pluginRuntime.routes.get(route.data.id)
      if (!render) return <PluginRouteMissing id={route.data.id} onHome={() => route.navigate({ type: "home" })} />
      return render({ params: route.data.data })
-@@ -1111,6 +1194,7 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
+@@ -1111,6 +1179,7 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
        </Show>
        <Show when={ready()}>
          <box flexGrow={1} minHeight={0} flexDirection="column">
@@ -1176,7 +1210,7 @@ index 099fa9d83eb71edda0af9907a783233216affdab..e809eda7a2d68d5226485e99f4daae3d
          onSelect: () => {
            const newText = "/" + serverCommand.name + " "
 diff --git c/packages/tui/src/component/prompt/index.tsx i/packages/tui/src/component/prompt/index.tsx
-index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d259ce3e7 100644
+index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..6d6b2a10375f3ea6bae4274acf37d3015afd4da3 100644
 --- c/packages/tui/src/component/prompt/index.tsx
 +++ i/packages/tui/src/component/prompt/index.tsx
 @@ -24,16 +24,21 @@ import { useSDK } from "../../context/sdk"
@@ -1204,7 +1238,15 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
  import { DialogStash } from "../dialog-stash"
  import { type AutocompleteRef, Autocomplete } from "./autocomplete"
  import { useRenderer, useTerminalDimensions, type JSX } from "@opentui/solid"
-@@ -50,17 +55,31 @@ import { useKV } from "../../context/kv"
+@@ -43,24 +48,38 @@ import { errorMessage } from "../../util/error"
+ import { formatDuration } from "../../util/format"
+ import { createColors, createFrames } from "../../ui/spinner"
+ import { useDialog } from "../../ui/dialog"
+-import { DialogProvider as DialogProviderConnect } from "../dialog-provider"
++import { destinationAvailabilityMessage } from "../../context/local"
+ import { DialogAlert } from "../../ui/dialog-alert"
+ import { useToast } from "../../ui/toast"
+ import { useKV } from "../../context/kv"
  import { createFadeIn } from "../../util/signal"
  import { DialogSkill } from "../dialog-skill"
  import { DialogWorkspaceUnavailable } from "../dialog-workspace-unavailable"
@@ -1238,15 +1280,16 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
    sessionID?: string
    visible?: boolean
    disabled?: boolean
-@@ -88,6 +107,7 @@ function pastedFilepath(value: string, platform: string) {
+@@ -88,6 +107,8 @@ function pastedFilepath(value: string, platform: string) {
  
  export type PromptRef = {
    focused: boolean
++  cursor?: number
 +  autocompleteVisible?: boolean
    current: PromptInfo
    set(prompt: PromptInfo): void
    reset(): void
-@@ -138,31 +158,36 @@ function formatEditorContext(selection: EditorSelection) {
+@@ -138,31 +159,36 @@ function formatEditorContext(selection: EditorSelection) {
    return `<system-reminder>${ranges.join("\n")} This may or may not be relevant to the current task.</system-reminder>\n`
  }
  
@@ -1285,7 +1328,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
    const keymap = useOpencodeKeymap()
    const agentShortcut = useCommandShortcut("agent.cycle")
    const paletteShortcut = useCommandShortcut("command.palette.show")
-@@ -209,6 +234,12 @@ export function Prompt(props: PromptProps) {
+@@ -209,19 +235,25 @@ export function Prompt(props: PromptProps) {
    const [auto, setAuto] = createSignal<AutocompleteRef>()
    const workspace = usePromptWorkspace(props.sessionID)
    const move = usePromptMove({ projectID: project.project, sessionID: () => props.sessionID })
@@ -1298,7 +1341,25 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
    const [cursorVersion, setCursorVersion] = createSignal(0)
    const currentProviderLabel = createMemo(() => local.model.parsed().provider)
    const hasRightContent = createMemo(() => Boolean(props.right))
-@@ -232,7 +263,16 @@ export function Prompt(props: PromptProps) {
+ 
+   function promptModelWarning() {
++    const availability = local.model.availability()
++    const message = destinationAvailabilityMessage(availability)
++    if (!message) return
+     toast.show({
+-      variant: "warning",
+-      message: "Connect a provider to send prompts",
++      variant: availability.status === "failed" ? "error" : availability.status === "loading" ? "info" : "warning",
++      message,
+       duration: 3000,
+     })
+-    if (sync.data.provider.length === 0) {
+-      dialog.replace(() => <DialogProviderConnect />)
+-    }
+   }
+ 
+   function dismissEditorContext() {
+@@ -232,7 +264,16 @@ export function Prompt(props: PromptProps) {
    const agentStyleId = syntax().getStyleId("extmark.agent")!
    const pasteStyleId = syntax().getStyleId("extmark.paste")!
    let promptPartTypeId = 0
@@ -1315,7 +1376,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
  
    event.on("tui.prompt.append", (evt, { workspace }) => {
      if (workspace !== project.workspace.current()) return
-@@ -241,7 +281,6 @@ export function Prompt(props: PromptProps) {
+@@ -241,7 +282,6 @@ export function Prompt(props: PromptProps) {
      setTimeout(() => {
        // setTimeout is a workaround and needs to be addressed properly
        if (!input || input.isDestroyed) return
@@ -1323,7 +1384,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
        input.gotoBufferEnd()
        renderer.requestRender()
      }, 0)
-@@ -285,7 +324,6 @@ export function Prompt(props: PromptProps) {
+@@ -285,7 +325,6 @@ export function Prompt(props: PromptProps) {
      prompt: PromptInfo
      mode: "normal" | "shell"
      extmarkToPartIndex: Map<number, number>
@@ -1331,7 +1392,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
      placeholder: number
    }>({
      placeholder: randomIndex(list().length),
-@@ -295,43 +333,45 @@ export function Prompt(props: PromptProps) {
+@@ -295,43 +334,45 @@ export function Prompt(props: PromptProps) {
      },
      mode: "normal",
      extmarkToPartIndex: new Map(),
@@ -1403,7 +1464,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
    const promptCommands = createMemo(() =>
      [
        {
-@@ -389,37 +429,6 @@ export function Prompt(props: PromptProps) {
+@@ -389,37 +430,6 @@ export function Prompt(props: PromptProps) {
            }
          },
        },
@@ -1441,7 +1502,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
        {
          title: "Open editor",
          category: "Session",
-@@ -429,17 +438,12 @@ export function Prompt(props: PromptProps) {
+@@ -429,17 +439,12 @@ export function Prompt(props: PromptProps) {
            dialog.clear()
  
            // replace summarized text parts with the actual text
@@ -1462,7 +1523,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
              renderer,
              value,
              cwd:
-@@ -447,60 +451,14 @@ export function Prompt(props: PromptProps) {
+@@ -447,60 +452,14 @@ export function Prompt(props: PromptProps) {
                project.instance.directory() ||
                paths.cwd,
            })
@@ -1527,7 +1588,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
  
            setStore("prompt", {
              input: normalized,
-@@ -509,7 +467,7 @@ export function Prompt(props: PromptProps) {
+@@ -509,7 +468,7 @@ export function Prompt(props: PromptProps) {
              parts: updatedNonTextParts,
            })
            restoreExtmarksFromParts(updatedNonTextParts)
@@ -1536,7 +1597,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
          },
        },
        {
-@@ -573,13 +531,15 @@ export function Prompt(props: PromptProps) {
+@@ -573,16 +532,21 @@ export function Prompt(props: PromptProps) {
        "prompt.stash.pop",
        "prompt.stash.list",
        "prompt.skills",
@@ -1553,7 +1614,13 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
      get focused() {
        return input.focused
      },
-@@ -599,6 +559,8 @@ export function Prompt(props: PromptProps) {
++    get cursor() {
++      return input.cursorOffset
++    },
+     get current() {
+       return store.prompt
+     },
+@@ -599,6 +563,8 @@ export function Prompt(props: PromptProps) {
        input.gotoBufferEnd()
      },
      reset() {
@@ -1562,7 +1629,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
        input.clear()
        input.extmarks.clear()
        setStore("prompt", {
-@@ -613,10 +575,11 @@ export function Prompt(props: PromptProps) {
+@@ -613,10 +579,11 @@ export function Prompt(props: PromptProps) {
    }
  
    onMount(() => {
@@ -1575,7 +1642,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
        input.setText(saved.prompt.input)
        setStore("prompt", saved.prompt)
        restoreExtmarksFromParts(saved.prompt.parts)
-@@ -626,7 +589,12 @@ export function Prompt(props: PromptProps) {
+@@ -626,7 +593,12 @@ export function Prompt(props: PromptProps) {
  
    onCleanup(() => {
      if (store.prompt.input) {
@@ -1589,7 +1656,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
      }
      setInputTarget(undefined)
      props.ref?.(undefined)
-@@ -657,6 +625,7 @@ export function Prompt(props: PromptProps) {
+@@ -657,6 +629,7 @@ export function Prompt(props: PromptProps) {
  
    function restoreExtmarksFromParts(parts: PromptInfo["parts"]) {
      input.extmarks.clear()
@@ -1597,7 +1664,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
      setStore("extmarkToPartIndex", new Map())
  
      parts.forEach((part, partIndex) => {
-@@ -701,36 +670,64 @@ export function Prompt(props: PromptProps) {
+@@ -701,36 +674,64 @@ export function Prompt(props: PromptProps) {
  
    function syncExtmarksWithPromptParts() {
      const allExtmarks = input.extmarks.getAllForTypeId(promptPartTypeId)
@@ -1691,7 +1758,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
    }
  
    const stashCommands = createMemo(() =>
-@@ -739,53 +736,26 @@ export function Prompt(props: PromptProps) {
+@@ -739,53 +740,26 @@ export function Prompt(props: PromptProps) {
          title: "Stash prompt",
          name: "prompt.stash",
          category: "Prompt",
@@ -1753,7 +1820,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
        },
      ].map((entry) => ({
        namespace: "palette",
-@@ -843,7 +813,7 @@ export function Prompt(props: PromptProps) {
+@@ -843,7 +817,7 @@ export function Prompt(props: PromptProps) {
    useBindings(() => {
      return {
        target: inputTarget,
@@ -1762,7 +1829,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
        bindings: [{ key: "escape", desc: "Exit shell mode", group: "Prompt", cmd: () => setStore("mode", "normal") }],
      }
    })
-@@ -877,13 +847,16 @@ export function Prompt(props: PromptProps) {
+@@ -877,13 +851,16 @@ export function Prompt(props: PromptProps) {
                return false
              }
  
@@ -1785,7 +1852,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
            },
          },
        ],
-@@ -913,13 +886,16 @@ export function Prompt(props: PromptProps) {
+@@ -913,13 +890,16 @@ export function Prompt(props: PromptProps) {
                return false
              }
  
@@ -1808,7 +1875,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
            },
          },
        ],
-@@ -958,19 +934,138 @@ export function Prompt(props: PromptProps) {
+@@ -958,19 +938,138 @@ export function Prompt(props: PromptProps) {
      if (workspace.creating() || move.creating()) return false
      if (auto()?.visible) return false
      if (!store.prompt.input) return false
@@ -1950,7 +2017,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
      const workspaceSession = props.sessionID ? sync.session.get(props.sessionID) : undefined
      const workspaceID = workspaceSession?.workspaceID
      const workspaceStatus = workspaceID ? (project.workspace.status(workspaceID) ?? "error") : undefined
-@@ -987,162 +1082,265 @@ export function Prompt(props: PromptProps) {
+@@ -987,162 +1086,265 @@ export function Prompt(props: PromptProps) {
      }
  
      const variant = local.model.variant.current()
@@ -2342,7 +2409,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
      return true
    }
  
-@@ -1164,17 +1362,7 @@ export function Prompt(props: PromptProps) {
+@@ -1164,17 +1366,7 @@ export function Prompt(props: PromptProps) {
      setStore(
        produce((draft) => {
          const partIndex = draft.prompt.parts.length
@@ -2361,7 +2428,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
          draft.extmarkToPartIndex.set(extmarkId, partIndex)
        }),
      )
-@@ -1216,7 +1404,6 @@ export function Prompt(props: PromptProps) {
+@@ -1216,7 +1408,6 @@ export function Prompt(props: PromptProps) {
  
      setTimeout(() => {
        if (!input || input.isDestroyed) return
@@ -2369,7 +2436,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
        renderer.requestRender()
      }, 0)
    }
-@@ -1270,6 +1457,9 @@ export function Prompt(props: PromptProps) {
+@@ -1270,6 +1461,9 @@ export function Prompt(props: PromptProps) {
    }
  
    function clearPrompt() {
@@ -2379,7 +2446,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
      if (store.prompt.input.trim().length >= DRAFT_RETENTION_MIN_CHARS || store.prompt.parts.length > 0) {
        history.append({
          ...store.prompt,
-@@ -1421,7 +1611,11 @@ export function Prompt(props: PromptProps) {
+@@ -1421,7 +1615,11 @@ export function Prompt(props: PromptProps) {
                ref={(r: TextareaRenderable) => {
                  input = r
                  Object.assign(r, {
@@ -2392,7 +2459,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
                  })
                  setInputTarget(r)
                  if (promptPartTypeId === 0) {
-@@ -1512,7 +1706,7 @@ export function Prompt(props: PromptProps) {
+@@ -1512,7 +1710,7 @@ export function Prompt(props: PromptProps) {
          </box>
          <box width="100%" flexDirection="row" justifyContent="space-between">
            <Switch>
@@ -2401,7 +2468,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
                <box
                  flexDirection="row"
                  gap={1}
-@@ -1584,10 +1778,10 @@ export function Prompt(props: PromptProps) {
+@@ -1584,10 +1782,10 @@ export function Prompt(props: PromptProps) {
                      })()}
                    </box>
                  </box>
@@ -2415,7 +2482,7 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..8e15eb1ae7fc9c527f04d6109d0cfe0d
                    </span>
                  </text>
                </box>
-@@ -1714,3 +1908,11 @@ export function Prompt(props: PromptProps) {
+@@ -1714,3 +1912,11 @@ export function Prompt(props: PromptProps) {
      </>
    )
  }
@@ -2548,7 +2615,7 @@ index 5dd7e4b5aafe91a13d033839025b3be836f5e448..d16ac524136b1127d0b338436fe501be
    which_key_layout_toggle: "which-key.layout.toggle",
    which_key_pending_toggle: "which-key.pending.toggle",
 diff --git c/packages/tui/src/context/data.tsx i/packages/tui/src/context/data.tsx
-index 9b2e58907ad92b6b83b6c18a6de9667812fbec7c..d2022b701622421325e06ecbccd2d1c80c2227e0 100644
+index 9b2e58907ad92b6b83b6c18a6de9667812fbec7c..8abbea7ef6a76ad226a423cde402cf608343d2a3 100644
 --- c/packages/tui/src/context/data.tsx
 +++ i/packages/tui/src/context/data.tsx
 @@ -18,7 +18,7 @@ import type {
@@ -2560,8 +2627,16 @@ index 9b2e58907ad92b6b83b6c18a6de9667812fbec7c..d2022b701622421325e06ecbccd2d1c8
  import { createSimpleContext } from "./helper"
  import { useSDK } from "./sdk"
  import { useEvent } from "./event"
-@@ -36,7 +36,7 @@ type LocationData = {
+@@ -34,9 +34,15 @@ type LocationData = {
+   skill?: SkillV2Info[]
+ }
  
++export type LocationQueryState = {
++  phase: "idle" | "loading" | "ready" | "failed"
++  refreshing: boolean
++  revision: number
++}
++
  type Data = {
    session: {
 -    info: Record<string, SessionV2Info>
@@ -2569,7 +2644,20 @@ index 9b2e58907ad92b6b83b6c18a6de9667812fbec7c..d2022b701622421325e06ecbccd2d1c8
      message: Record<string, SessionMessage[]>
      permission: Record<string, PermissionV2Request[]>
      question: Record<string, QuestionV2Request[]>
-@@ -73,10 +73,61 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
+@@ -45,6 +51,7 @@ type Data = {
+     permission: Record<string, PermissionSavedInfo[]>
+   }
+   location: Record<string, LocationData>
++  query: Record<string, LocationQueryState>
+ }
+ 
+ function locationKey(location: LocationRef) {
+@@ -69,14 +76,99 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
+         permission: {},
+       },
+       location: {},
++      query: {},
+     })
  
      const sdk = useSDK()
      const events = useEvent()
@@ -2598,19 +2686,52 @@ index 9b2e58907ad92b6b83b6c18a6de9667812fbec7c..d2022b701622421325e06ecbccd2d1c8
 +      if (pending && !force) return pending
 +      const revision = (locationRevisions.get(requestKey) ?? 0) + 1
 +      locationRevisions.set(requestKey, revision)
++      const slot = store.location[requested] as Record<string, unknown> | undefined
++      const hadData = slot?.[name] !== undefined
++      setStore("query", requestKey, {
++        phase: hadData ? "ready" : "loading",
++        refreshing: true,
++        revision,
++      })
 +      const task = request()
 +        .then((result) => {
 +          if (locationRevisions.get(requestKey) !== revision) return
 +          const key = locationKey(result.location)
++          // A response belongs to the destination that was requested. A late
++          // reply for another directory or workspace must not paint this one.
++          if (key !== requested) {
++            setStore("query", requestKey, {
++              phase: hadData ? "ready" : "failed",
++              refreshing: false,
++              revision,
++            })
++            return
++          }
 +          if (!store.location[key]) setStore("location", key, {})
 +          apply(key, result.data)
 +          locationLoaded.add(requestKey)
++          setStore("query", requestKey, { phase: "ready", refreshing: false, revision })
++        })
++        .catch((error: unknown) => {
++          if (locationRevisions.get(requestKey) === revision) {
++            setStore("query", requestKey, {
++              phase: hadData ? "ready" : "failed",
++              refreshing: false,
++              revision,
++            })
++          }
++          throw error
 +        })
 +        .finally(() => {
 +          if (locationRequests.get(requestKey) === task) locationRequests.delete(requestKey)
 +        })
 +      locationRequests.set(requestKey, task)
 +      return task
++    }
++
++    function queryState(name: string, ref?: LocationRef): LocationQueryState {
++      const requestKey = `${name}:${locationKey(ref ?? defaultLocation())}`
++      return store.query[requestKey] ?? { phase: "idle", refreshing: false, revision: 0 }
 +    }
 +
 +    function locationRequested(name: string, ref?: LocationRef) {
@@ -2631,7 +2752,7 @@ index 9b2e58907ad92b6b83b6c18a6de9667812fbec7c..d2022b701622421325e06ecbccd2d1c8
      const message = {
        update(sessionID: string, fn: (messages: SessionMessage[]) => void) {
          setStore(
-@@ -125,11 +176,20 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
+@@ -125,11 +217,20 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
        switch (event.type) {
          case "catalog.updated":
            void Promise.all([
@@ -2654,7 +2775,7 @@ index 9b2e58907ad92b6b83b6c18a6de9667812fbec7c..d2022b701622421325e06ecbccd2d1c8
            message.update(event.data.sessionID, (draft) => {
              message.prepend(draft, {
                id: event.data.messageID,
-@@ -140,6 +200,7 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
+@@ -140,6 +241,7 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
            })
            break
          case "session.next.model.switched":
@@ -2662,7 +2783,7 @@ index 9b2e58907ad92b6b83b6c18a6de9667812fbec7c..d2022b701622421325e06ecbccd2d1c8
            message.update(event.data.sessionID, (draft) => {
              message.prepend(draft, {
                id: event.data.messageID,
-@@ -164,6 +225,17 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
+@@ -164,6 +266,17 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
          }
          case "session.next.prompt.admitted":
            break
@@ -2680,7 +2801,7 @@ index 9b2e58907ad92b6b83b6c18a6de9667812fbec7c..d2022b701622421325e06ecbccd2d1c8
          case "session.next.context.updated":
            message.update(event.data.sessionID, (draft) => {
              message.prepend(draft, {
-@@ -390,20 +462,50 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
+@@ -390,20 +503,50 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
            })
            break
          case "reference.updated":
@@ -2735,7 +2856,7 @@ index 9b2e58907ad92b6b83b6c18a6de9667812fbec7c..d2022b701622421325e06ecbccd2d1c8
          handleEvent({
            ...event,
            data: event.properties,
-@@ -418,9 +520,33 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
+@@ -418,9 +561,33 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
          get(sessionID: string) {
            return store.session.info[sessionID]
          },
@@ -2772,7 +2893,7 @@ index 9b2e58907ad92b6b83b6c18a6de9667812fbec7c..d2022b701622421325e06ecbccd2d1c8
          },
          message: {
            list(sessionID: string) {
-@@ -476,91 +602,129 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
+@@ -476,91 +643,135 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
            list(location?: LocationRef) {
              return store.location[locationKey(location ?? defaultLocation())]?.agent
            },
@@ -2846,6 +2967,9 @@ index 9b2e58907ad92b6b83b6c18a6de9667812fbec7c..d2022b701622421325e06ecbccd2d1c8
 -            const result = await sdk.client.v2.model.list({ location: locationQuery(ref) }, { throwOnError: true })
 -            const key = locationKey(result.data.location)
 -            setStore("location", key, "model", result.data.data)
++          state(location?: LocationRef) {
++            return queryState("model", location)
++          },
 +          refresh(ref?: LocationRef, force = false) {
 +            return refreshLocation(
 +              "model",
@@ -2868,6 +2992,9 @@ index 9b2e58907ad92b6b83b6c18a6de9667812fbec7c..d2022b701622421325e06ecbccd2d1c8
 -            const result = await sdk.client.v2.provider.list({ location: locationQuery(ref) }, { throwOnError: true })
 -            const key = locationKey(result.data.location)
 -            setStore("location", key, "provider", result.data.data)
++          state(location?: LocationRef) {
++            return queryState("provider", location)
++          },
 +          refresh(ref?: LocationRef, force = false) {
 +            return refreshLocation(
 +              "provider",
@@ -2967,7 +3094,7 @@ index b107a40b81640f778c114e1af9bcaac36765780e..5de0629f51b803149a30d2bd9bd19833
      const directory = project.instance.path().directory || paths.cwd
      const result = abbreviateHome(directory, paths.home)
 diff --git c/packages/tui/src/context/local.tsx i/packages/tui/src/context/local.tsx
-index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8c85f9e1f5e54b8ea37d0e6c19335248df7dc350 100644
+index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..cb21121bdbca3c5104e58db25d6aa3d1e883f11d 100644
 --- c/packages/tui/src/context/local.tsx
 +++ i/packages/tui/src/context/local.tsx
 @@ -1,6 +1,6 @@
@@ -2978,7 +3105,7 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8c85f9e1f5e54b8ea37d0e6c19335248
  import { useSync } from "./sync"
  import { useEvent } from "./event"
  import path from "path"
-@@ -13,6 +13,14 @@ import { useTheme } from "./theme"
+@@ -13,6 +13,36 @@ import { useTheme } from "./theme"
  import { useToast } from "../ui/toast"
  import { useRoute } from "./route"
  import { usePermission } from "./permission"
@@ -2990,10 +3117,32 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8c85f9e1f5e54b8ea37d0e6c19335248
 +export function eligibleLocationModels<T extends { api: { type: string; package?: string; url?: string }; enabled: boolean; status: string }>(items: T[]) {
 +  return items.filter((item) => item.enabled && item.status !== "deprecated" && ModelV2.supportedChatApi(item.api))
 +}
++
++export type DestinationAvailability =
++  | { status: "loading" }
++  | { status: "failed" }
++  | { status: "eligible" }
++  | { status: "connected" }
++  | { status: "unconnected" }
++
++export function destinationAvailabilityMessage(availability: DestinationAvailability) {
++  switch (availability.status) {
++    case "loading":
++      return "Loading models for this location"
++    case "failed":
++      return "Unable to load models for this location"
++    case "connected":
++      return "No eligible model is available for the connected provider"
++    case "unconnected":
++      return "Connect a provider to send prompts"
++    case "eligible":
++      return
++  }
++}
  
  export type LocalTheme = {
    secondary: RGBA
-@@ -60,10 +68,85 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -60,10 +90,85 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
      const args = useArgs()
      const event = useEvent()
      const permission = usePermission()
@@ -3081,7 +3230,7 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8c85f9e1f5e54b8ea37d0e6c19335248
      }
  
      function getFirstValidModel(...modelFns: (() => { providerID: string; modelID: string } | undefined)[]) {
-@@ -75,11 +158,19 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -75,11 +180,19 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
      }
  
      function createAgent() {
@@ -3105,7 +3254,7 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8c85f9e1f5e54b8ea37d0e6c19335248
        const colors = createMemo(() => [
          theme.secondary,
          theme.accent,
-@@ -94,27 +185,24 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -94,27 +207,24 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
            return agents()
          },
          current() {
@@ -3147,7 +3296,7 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8c85f9e1f5e54b8ea37d0e6c19335248
          },
          color(name: string) {
            const index = visibleAgents().findIndex((x) => x.name === name)
-@@ -221,19 +309,15 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -221,19 +331,15 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
            }
          }
  
@@ -3173,7 +3322,7 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8c85f9e1f5e54b8ea37d0e6c19335248
          const a = agent.current()
          return (
            getFirstValidModel(
-@@ -242,10 +326,38 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -242,10 +348,57 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
              fallbackModel,
            ) ?? undefined
          )
@@ -3192,6 +3341,24 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8c85f9e1f5e54b8ea37d0e6c19335248
 +          return
 +        }
 +        return preferredModel()
++      })
++
++      const availability = createMemo((): DestinationAvailability => {
++        const scope = location()
++        if (!scope) return { status: "loading" }
++        const catalog = data.location.model.list(scope)
++        const catalogState = data.location.model.state(scope)
++        if (catalog === undefined) {
++          return { status: catalogState.phase === "failed" && !catalogState.refreshing ? "failed" : "loading" }
++        }
++        if (eligibleLocationModels(catalog).length > 0) return { status: "eligible" }
++        const providers = data.location.provider.list(scope)
++        const providerState = data.location.provider.state(scope)
++        if (providers === undefined) {
++          return { status: providerState.phase === "failed" && !providerState.refreshing ? "failed" : "loading" }
++        }
++        const connected = providers.some((provider) => provider.disabled !== true)
++        return { status: connected ? "connected" : "unconnected" }
        })
  
        return {
@@ -3207,12 +3374,28 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8c85f9e1f5e54b8ea37d0e6c19335248
 +          const scope = location()
 +          return scope !== undefined && data.location.model.list(scope) !== undefined
 +        },
++        availability,
 +        isValid: isModelValid,
 +        location,
          get ready() {
            return modelStore.ready
          },
-@@ -264,18 +376,18 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -258,24 +411,31 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+         parsed: createMemo(() => {
+           const value = currentModel()
+           if (!value) {
++            const label = {
++              loading: { provider: "Loading models", model: "Waiting for the catalog" },
++              failed: { provider: "Models unavailable", model: "Catalog request failed" },
++              connected: { provider: "No eligible model", model: "Provider connected" },
++              unconnected: { provider: "Connect a provider", model: "No provider selected" },
++              eligible: { provider: "Select a model", model: "No model selected" },
++            }[availability().status]
+             return {
+-              provider: "Connect a provider",
+-              model: "No provider selected",
++              provider: label.provider,
++              model: label.model,
                reasoning: false,
              }
            }
@@ -3236,7 +3419,7 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8c85f9e1f5e54b8ea37d0e6c19335248
            const index = recent.findIndex((x) => x.providerID === current.providerID && x.modelID === current.modelID)
            if (index === -1) return
            let next = index + direction
-@@ -283,11 +395,9 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -283,11 +443,9 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
            if (next >= recent.length) next = 0
            const val = recent[next]
            if (!val) return
@@ -3250,7 +3433,7 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8c85f9e1f5e54b8ea37d0e6c19335248
            const favorites = modelStore.favorite.filter((item) => isModelValid(item))
            if (!favorites.length) {
              toast.show({
-@@ -311,11 +421,23 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -311,11 +469,23 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
            }
            const next = favorites[index]
            if (!next) return
@@ -3279,7 +3462,7 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8c85f9e1f5e54b8ea37d0e6c19335248
          },
          set(model: { providerID: string; modelID: string }, options?: { recent?: boolean }) {
            batch(() => {
-@@ -361,6 +483,10 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -361,6 +531,10 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
          },
          variant: {
            selected() {
@@ -3290,7 +3473,7 @@ index a05d315166ed0ae40927ab3b5b0a9ba075e0425f..8c85f9e1f5e54b8ea37d0e6c19335248
              const m = currentModel()
              if (!m) return undefined
              const key = `${m.providerID}/${m.modelID}`
-@@ -375,32 +501,22 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
+@@ -375,32 +549,22 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
            list() {
              const m = currentModel()
              if (!m) return []

@@ -1,7 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 import { testRender, useRenderer } from "@opentui/solid"
 import { createDefaultOpenTuiKeymap } from "@opentui/keymap/opentui"
-import { ErrorBoundary, createEffect, on, type JSX } from "solid-js"
+import { ErrorBoundary, type JSX } from "solid-js"
 import { ExitProvider } from "../../src/context/exit"
 import { EpilogueProvider } from "../../src/context/epilogue"
 import { ClipboardProvider } from "../../src/context/clipboard"
@@ -25,6 +25,7 @@ import { SessionTabsProvider } from "../../src/context/session-tabs"
 import { LocalProvider, useLocal } from "../../src/context/local"
 import { PromptStashProvider } from "../../src/component/prompt/stash"
 import { DialogProvider, useDialog, type DialogContext } from "../../src/ui/dialog"
+import { useToast, type ToastContext } from "../../src/ui/toast"
 import { FrecencyProvider } from "../../src/component/prompt/frecency"
 import { PromptHistoryProvider } from "../../src/component/prompt/history"
 import { PromptRefProvider, usePromptRef } from "../../src/context/prompt"
@@ -36,8 +37,8 @@ import { createTuiResolvedConfig } from "./tui-runtime"
 
 export const APP_SOURCE = new URL("../../src/app.tsx", import.meta.url)
 
-// The automatic connect dialog is opened from the Home route's empty-catalog
-// condition in packages/tui/src/app.tsx (see `sourceHasAutoOpen`).
+// Phase 4 removed the Home effect that opened the connect dialog from an empty
+// catalog. `sourceHasAutoOpen` stays so a regression fails if that effect returns.
 const AUTO_OPEN_CONDITION = "local.model.catalogReady() && local.model.list().length === 0"
 const CONNECT_DIALOG_REPLACE = "dialog.replace(() => <DialogProviderList />)"
 
@@ -47,9 +48,7 @@ export async function readAppSource() {
 
 /**
  * True while packages/tui/src/app.tsx still opens the connect dialog from the
- * Home route's empty-catalog condition. Phase 4 of plan 30 removes that
- * effect, so the fixture stops replicating it and the regression test fails
- * instead of silently passing against a stale copy of the bug.
+ * Home route's empty-catalog condition.
  */
 export function sourceHasAutoOpen(source: string) {
   const index = source.indexOf(AUTO_OPEN_CONDITION)
@@ -60,10 +59,8 @@ export function sourceHasAutoOpen(source: string) {
 export type HomeFixtureOptions = {
   fetch: typeof fetch
   events: EventSource
-  /** Element rendered when the replicated empty-catalog effect opens a dialog. */
+  /** Element rendered when the explicit /connect command opens a dialog. */
   connectDialog: () => JSX.Element
-  /** Whether the fixture replicates the automatic connect dialog of app.tsx. */
-  replicateAutoOpen: boolean
   directory?: string
   state?: string
   args?: Args
@@ -77,6 +74,7 @@ export type HomeFixtureHandle = {
   sync: ReturnType<typeof useSync>
   local: ReturnType<typeof useLocal>
   data: ReturnType<typeof useData>
+  toast: ToastContext
   destination: NonNullable<ReturnType<typeof useHomeSessionDestination>>
   errors: unknown[]
   capture: () => Promise<string>
@@ -84,9 +82,10 @@ export type HomeFixtureHandle = {
 
 /**
  * Mounts the Home route with the production provider stack of
- * packages/tui/src/app.tsx (lines 255-373). `App` itself is not exported, so
- * the fixture reproduces the automatic connect dialog effect of app.tsx
- * (lines 604-614) instead of mounting the whole application.
+ * packages/tui/src/app.tsx. `App` itself is not exported. The empty-catalog
+ * effect used to live there and is gone: this fixture must not open the
+ * connect dialog on its own. It still registers the explicit /connect command
+ * the same way the application does.
  */
 export async function mountHome(options: HomeFixtureOptions): Promise<HomeFixtureHandle> {
   const errors: unknown[] = []
@@ -103,31 +102,13 @@ export async function mountHome(options: HomeFixtureOptions): Promise<HomeFixtur
     const sync = useSync()
     const local = useLocal()
     const data = useData()
+    const toast = useToast()
     const destination = useHomeSessionDestination()!
 
-    // Replicated from packages/tui/src/app.tsx:604-614. The Home route opens
-    // the connect dialog as soon as the destination's V2 catalog is loaded
-    // without a single eligible model.
-    createEffect(
-      on(
-        () =>
-          options.replicateAutoOpen &&
-          route.data.type === "home" &&
-          sync.status === "complete" &&
-          local.model.catalogReady() &&
-          local.model.list().length === 0,
-        (isEmpty, wasEmpty) => {
-          // only trigger when we transition into an empty-provider state
-          if (!isEmpty || wasEmpty) return
-          dialog.replace(options.connectDialog)
-        },
-      ),
-    )
-
-    // Replicated from packages/tui/src/app.tsx:817-826: the explicit
-    // "provider.connect" command (slash name /connect) opens the connect
-    // dialog on demand. App is not exported, so the fixture registers the
-    // command the same way the application does.
+    // The explicit "provider.connect" command (slash name /connect) opens the
+    // connect dialog on demand. App is not exported, so the fixture registers
+    // the command the same way the application does. Passive catalog changes
+    // do not.
     useBindings(() => ({
       commands: [
         {
@@ -141,7 +122,7 @@ export async function mountHome(options: HomeFixtureOptions): Promise<HomeFixtur
       ],
     }))
 
-    contexts = { dialog, promptRef, route, sync, local, data, destination }
+    contexts = { dialog, promptRef, route, sync, local, data, toast, destination }
     resolveReady()
     return <box />
   }
