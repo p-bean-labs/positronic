@@ -1,5 +1,5 @@
 diff --git c/packages/core/src/session.ts i/packages/core/src/session.ts
-index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..f45f716d6f39e91d791fb7400392bfeb25f01dc6 100644
+index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c68e686ff 100644
 --- c/packages/core/src/session.ts
 +++ i/packages/core/src/session.ts
 @@ -1,9 +1,9 @@
@@ -57,7 +57,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..f45f716d6f39e91d791fb7400392bfeb
    agent?: AgentV2.ID
    model?: ModelV2.Ref
    location: Location.Ref
-@@ -105,14 +111,42 @@ export class PromptConflictError extends Schema.TaggedErrorClass<PromptConflictE
+@@ -105,14 +111,52 @@ export class PromptConflictError extends Schema.TaggedErrorClass<PromptConflictE
    sessionID: SessionSchema.ID,
    messageID: SessionMessage.ID,
  }) {}
@@ -77,7 +77,17 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..f45f716d6f39e91d791fb7400392bfeb
 +
 +export class CompactRejectedError extends Schema.TaggedErrorClass<CompactRejectedError>()("Session.CompactRejectedError", {
 +  sessionID: SessionSchema.ID,
-+  reason: Schema.Literals(["busy", "empty", "unavailable", "ambiguous", "delegated", "failed", "canceled", "lost"]),
++  reason: Schema.Literals([
++    "busy",
++    "empty",
++    "unavailable",
++    "ambiguous",
++    "delegated",
++    "failed",
++    "canceled",
++    "lost",
++    "invalid",
++  ]),
 +}) {}
 +
 +export type PlacementState = {
@@ -102,7 +112,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..f45f716d6f39e91d791fb7400392bfeb
    readonly get: (sessionID: SessionSchema.ID) => Effect.Effect<SessionSchema.Info, NotFoundError>
    readonly messages: (input: {
      sessionID: SessionSchema.ID
-@@ -130,6 +164,17 @@ export interface Interface {
+@@ -130,6 +174,17 @@ export interface Interface {
    readonly context: (
      sessionID: SessionSchema.ID,
    ) => Effect.Effect<SessionMessage.Message[], NotFoundError | MessageDecodeError>
@@ -120,7 +130,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..f45f716d6f39e91d791fb7400392bfeb
    readonly events: (input: {
      sessionID: SessionSchema.ID
      after?: number
-@@ -149,8 +194,10 @@ export interface Interface {
+@@ -149,8 +204,10 @@ export interface Interface {
      sessionID: SessionSchema.ID
      prompt: PromptInput.Prompt
      delivery?: SessionInput.Delivery
@@ -132,7 +142,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..f45f716d6f39e91d791fb7400392bfeb
    readonly shell: (input: {
      id?: EventV2.ID
      sessionID: SessionSchema.ID
-@@ -163,24 +210,32 @@ export interface Interface {
+@@ -163,24 +220,32 @@ export interface Interface {
      skill: string
      resume?: boolean
    }) => Effect.Effect<void, OperationUnavailableError>
@@ -169,7 +179,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..f45f716d6f39e91d791fb7400392bfeb
  const layer = Layer.effect(
    Service,
    Effect.gen(function* () {
-@@ -189,6 +244,8 @@ const layer = Layer.effect(
+@@ -189,6 +254,8 @@ const layer = Layer.effect(
      const events = yield* EventV2.Service
      const projects = yield* ProjectV2.Service
      const execution = yield* SessionExecution.Service
@@ -178,7 +188,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..f45f716d6f39e91d791fb7400392bfeb
      const store = yield* SessionStore.Service
      const locations = yield* LocationServiceMap.Service
      const decodeMessage = Schema.decodeUnknownEffect(SessionMessage.Message)
-@@ -204,11 +261,34 @@ const layer = Layer.effect(
+@@ -204,11 +271,34 @@ const layer = Layer.effect(
          ),
        )
  
@@ -214,7 +224,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..f45f716d6f39e91d791fb7400392bfeb
          const project = yield* projects.resolve(input.location.directory)
          yield* db
            .insert(ProjectTable)
-@@ -225,6 +305,7 @@ const layer = Layer.effect(
+@@ -225,6 +315,7 @@ const layer = Layer.effect(
            directory: input.location.directory,
            path: path.relative(project.directory, input.location.directory).replaceAll("\\", "/"),
            workspaceID: input.location.workspaceID ? WorkspaceV2.ID.make(input.location.workspaceID) : undefined,
@@ -222,7 +232,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..f45f716d6f39e91d791fb7400392bfeb
            title: `New session - ${new Date(now).toISOString()}`,
            agent: input.agent,
            model: input.model
-@@ -256,7 +337,7 @@ const layer = Layer.effect(
+@@ -256,7 +347,7 @@ const layer = Layer.effect(
                  )
              }),
            )
@@ -231,7 +241,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..f45f716d6f39e91d791fb7400392bfeb
          // TODO: Restore recorded sessions onto replacement synchronized workspaces in a future API slice.
          return yield* result.get(sessionID).pipe(Effect.orDie)
        }),
-@@ -274,7 +355,8 @@ const layer = Layer.effect(
+@@ -274,7 +365,8 @@ const layer = Layer.effect(
          if ("directory" in input) conditions.push(eq(SessionTable.directory, input.directory))
          if (input.workspaceID) conditions.push(eq(SessionTable.workspace_id, input.workspaceID))
          if ("project" in input) conditions.push(eq(SessionTable.project_id, input.project))
@@ -241,7 +251,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..f45f716d6f39e91d791fb7400392bfeb
          if (input.anchor) {
            conditions.push(
              order === "asc"
-@@ -289,7 +371,7 @@ const layer = Layer.effect(
+@@ -289,7 +381,7 @@ const layer = Layer.effect(
            )
          }
          const query = db
@@ -250,7 +260,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..f45f716d6f39e91d791fb7400392bfeb
            .from(SessionTable)
            .where(conditions.length > 0 ? and(...conditions) : undefined)
            .orderBy(
-@@ -343,11 +425,103 @@ const layer = Layer.effect(
+@@ -343,11 +435,103 @@ const layer = Layer.effect(
          yield* result.get(sessionID)
          return yield* store.context(sessionID)
        }),
@@ -355,7 +365,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..f45f716d6f39e91d791fb7400392bfeb
          ).pipe(Stream.filter((event): event is SessionEvent.DurableEvent => isDurableSessionEvent(event))),
        history: Effect.fn("V2Session.history")(function* (input) {
          yield* result.get(input.sessionID)
-@@ -358,18 +532,42 @@ const layer = Layer.effect(
+@@ -358,18 +542,42 @@ const layer = Layer.effect(
          })
        }),
        prompt: Effect.fn("V2Session.prompt")((input) =>
@@ -400,7 +410,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..f45f716d6f39e91d791fb7400392bfeb
              }).pipe(
                Effect.catchDefect((defect) =>
                  defect instanceof SessionInput.LifecycleConflict
-@@ -382,8 +580,11 @@ const layer = Layer.effect(
+@@ -382,8 +590,11 @@ const layer = Layer.effect(
              if (input.resume !== false) yield* execution.wake(admitted.sessionID)
              return admitted
            }),
@@ -413,7 +423,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..f45f716d6f39e91d791fb7400392bfeb
        shell: Effect.fn("V2Session.shell")(function* () {
          return yield* new OperationUnavailableError({ operation: "shell" })
        }),
-@@ -392,6 +593,8 @@ const layer = Layer.effect(
+@@ -392,6 +603,8 @@ const layer = Layer.effect(
        }),
        switchAgent: Effect.fn("V2Session.switchAgent")(function* (input) {
          yield* result.get(input.sessionID)
@@ -422,7 +432,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..f45f716d6f39e91d791fb7400392bfeb
          yield* events.publish(SessionEvent.AgentSwitched, {
            sessionID: input.sessionID,
            messageID: SessionMessage.ID.create(),
-@@ -401,6 +604,8 @@ const layer = Layer.effect(
+@@ -401,6 +614,8 @@ const layer = Layer.effect(
        }),
        switchModel: Effect.fn("V2Session.switchModel")(function* (input) {
          const session = yield* result.get(input.sessionID)
@@ -431,7 +441,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..f45f716d6f39e91d791fb7400392bfeb
          if (
            session.model?.providerID === input.model.providerID &&
            session.model.id === input.model.id &&
-@@ -415,37 +620,113 @@ const layer = Layer.effect(
+@@ -415,37 +630,113 @@ const layer = Layer.effect(
          })
        }),
        compact: Effect.fn("V2Session.compact")(function* (input) {
@@ -564,7 +574,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..f45f716d6f39e91d791fb7400392bfeb
          commit: Effect.fn("V2Session.revert.commit")(function* (sessionID) {
            const session = yield* result.get(sessionID)
            yield* SessionRevert.commit(session).pipe(Effect.provideService(EventV2.Service, events))
-@@ -479,6 +760,8 @@ export const node = makeGlobalNode({
+@@ -479,6 +770,8 @@ export const node = makeGlobalNode({
      EventV2.node,
      ProjectV2.node,
      SessionExecution.node,
@@ -574,11 +584,14 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..f45f716d6f39e91d791fb7400392bfeb
      LocationServiceMap.node,
      SessionProjector.node,
 diff --git c/packages/core/src/session/compaction.ts i/packages/core/src/session/compaction.ts
-index f714633295a5879f2a99cb7934fa9b3c66cee3ab..860e88b62a38389f67c7263321a9188675bf9a26 100644
+index f714633295a5879f2a99cb7934fa9b3c66cee3ab..de5cea7f284c8ec988f55291172189d2b8ffaf47 100644
 --- c/packages/core/src/session/compaction.ts
 +++ i/packages/core/src/session/compaction.ts
-@@ -3,12 +3,16 @@ export * as SessionCompaction from "./compaction"
- import { LLM, LLMError, LLMEvent, Message, type LLMRequest, type Model } from "@opencode-ai/llm"
+@@ -1,49 +1,23 @@
+ export * as SessionCompaction from "./compaction"
+ 
+-import { LLM, LLMError, LLMEvent, Message, type LLMRequest, type Model } from "@opencode-ai/llm"
++import { LLM, LLMError, LLMEvent, Message, type FinishReason, type LLMRequest, type Model } from "@opencode-ai/llm"
  import { DateTime, Effect, Stream } from "effect"
  import type { Config } from "../config"
 +import type { Database } from "../database/database"
@@ -587,6 +600,7 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..860e88b62a38389f67c7263321a91886
 +import { SessionHistory } from "./history"
  import { SessionMessage } from "./message"
  import { SessionSchema } from "./schema"
++import { SessionSummary } from "./summary"
  import { Token } from "../util/token"
  
 +type DatabaseService = Database.Interface["db"]
@@ -594,7 +608,42 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..860e88b62a38389f67c7263321a91886
  const DEFAULT_BUFFER = 20_000
  const DEFAULT_KEEP_TOKENS = 8_000
  const TOOL_OUTPUT_MAX_CHARS = 2_000
-@@ -54,11 +58,6 @@ When combining:
+ const SUMMARY_OUTPUT_TOKENS = 4_096
+-const SUMMARY_TEMPLATE = `Output exactly the Markdown structure shown inside <template> and keep the section order unchanged. Do not include the <template> tags in your response.
+-<template>
+-## Objective
+-- [one or two brief sentences describing what the user is trying to accomplish]
+-
+-## Important Details
+-- [constraints/preferences, decisions and why, important facts/assumptions, exact context needed to continue, or "(none)"]
+-
+-## Work State
+-### Completed
+-- [finished work, verified facts, or changes made; otherwise "(none)"]
+-
+-### Active
+-- [current work, partial changes, or investigation state; otherwise "(none)"]
+-
+-### Blocked
+-- [blockers, failing commands, or unknowns; otherwise "(none)"]
+-
+-## Next Move
+-1. [immediate concrete action, or "(none)"]
+-2. [next action if known, or "(none)"]
+-
+-## Relevant Files
+-- [file or directory path: why it matters, or "(none)"]
+-</template>
+-
+-Rules:
+-- Keep every section, even when empty.
+-- Use terse bullets, not prose paragraphs.
+-- Preserve exact file paths, symbols, commands, error strings, URLs, and identifiers when known.
+-- Do not mention the summary process or that context was compacted.`
+ const SUMMARY_UPDATE_INSTRUCTIONS = `The <prior-summary> summarizes everything that happened before the <conversation>. Construct a new summary that combines both. The <prior-summary> is discarded after this: anything you do not carry into the new summary is lost.
+ 
+ When combining:
+@@ -54,11 +28,6 @@ When combining:
  - If a blocker has been resolved, update the summary to reflect that while keeping any details still needed to continue the work.
  - Update "Objective" and "Next Move" to reflect the current work state.`
  
@@ -606,7 +655,7 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..860e88b62a38389f67c7263321a91886
  type Settings = {
    readonly auto: boolean
    readonly buffer: number
-@@ -71,16 +70,49 @@ type Dependencies = {
+@@ -71,16 +40,49 @@ type Dependencies = {
      readonly stream: (request: LLMRequest) => Stream.Stream<LLMEvent, LLMError>
    }
    readonly config: readonly Config.Entry[]
@@ -629,7 +678,7 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..860e88b62a38389f67c7263321a91886
  }
  
 -const estimate = (value: unknown) => Token.estimate(JSON.stringify(value))
-+export type ManualOutcome = "compacted" | "empty" | "unavailable" | "ambiguous" | "failed" | "lost"
++export type ManualOutcome = "compacted" | "empty" | "unavailable" | "ambiguous" | "failed" | "lost" | "invalid"
 +
 +/** JSON length of one value, matching `JSON.stringify(value).length`. */
 +const jsonLength = (value: unknown) => {
@@ -659,7 +708,7 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..860e88b62a38389f67c7263321a91886
  
  const truncate = (value: string) =>
    value.length <= TOOL_OUTPUT_MAX_CHARS ? value : `${value.slice(0, TOOL_OUTPUT_MAX_CHARS)}\n[truncated]`
-@@ -134,19 +166,40 @@ const settings = (documents: readonly Config.Entry[]) => {
+@@ -134,19 +136,40 @@ const settings = (documents: readonly Config.Entry[]) => {
    )
  }
  
@@ -706,7 +755,7 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..860e88b62a38389f67c7263321a91886
      if (next > tokens) break
      total = next
      split = index
-@@ -157,6 +210,22 @@ const select = (
+@@ -157,53 +180,76 @@ const select = (
    }
  }
  
@@ -729,7 +778,20 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..860e88b62a38389f67c7263321a91886
  export const buildPrompt = (input: { readonly previousSummary?: string; readonly context: readonly string[] }) => {
    const conversation = `Here is the conversation so far:\n\n<conversation>\n${input.context.join("\n\n")}\n</conversation>`
    if (!input.previousSummary)
-@@ -175,25 +244,31 @@ export const buildPrompt = (input: { readonly previousSummary?: string; readonly
+     return [
+       conversation,
+       "Create a new anchored summary from the conversation history in the <conversation> tags above so another coding agent can continue the work.",
+-      SUMMARY_TEMPLATE,
++      SessionSummary.TEMPLATE,
+     ].join("\n\n")
+   return [
+     conversation,
+     `Here is the summary of the conversation before the <conversation> above:\n\n<prior-summary>\n${input.previousSummary}\n</prior-summary>`,
+     SUMMARY_UPDATE_INSTRUCTIONS,
+-    SUMMARY_TEMPLATE,
++    SessionSummary.TEMPLATE,
+   ].join("\n\n")
+ }
  
  export const make = (dependencies: Dependencies) => {
    const config = settings(dependencies.config)
@@ -773,7 +835,9 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..860e88b62a38389f67c7263321a91886
      })
  
      const chunks: string[] = []
-@@ -202,8 +277,8 @@ export const make = (dependencies: Dependencies) => {
+     let failed = false
++    let finish: FinishReason | undefined
+     const summarized = yield* dependencies.llm
        .stream(
          LLM.request({
            model: input.model,
@@ -784,12 +848,13 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..860e88b62a38389f67c7263321a91886
            tools: [],
            generation: { maxTokens: summaryOutput },
          }),
-@@ -211,38 +286,99 @@ export const make = (dependencies: Dependencies) => {
+@@ -211,38 +257,114 @@ export const make = (dependencies: Dependencies) => {
        .pipe(
          Stream.runForEach((event) => {
            if (LLMEvent.is.providerError(event)) failed = true
 -          if (LLMEvent.is.textDelta(event)) chunks.push(event.text)
 -          return Effect.void
++          if (LLMEvent.is.finish(event)) finish = event.reason
 +          if (!LLMEvent.is.textDelta(event)) return Effect.void
 +          chunks.push(event.text)
 +          if (input.reason !== "manual") return Effect.void
@@ -807,10 +872,25 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..860e88b62a38389f67c7263321a91886
          Effect.as(true),
          Effect.catchTag("LLM.Error", () => Effect.succeed(false)),
        )
-     const summary = chunks.join("")
+-    const summary = chunks.join("")
 -    if (!summarized || failed || !summary.trim()) return false
-+    if (!summarized || failed || !summary.trim()) return "failed" as const
++    const summary = chunks.join("").trim()
++    if (!summarized || failed || !summary) return "failed" as const
 +    if (input.owns && !(yield* input.owns)) return "lost" as const
++    // The manual path is the one the operator asked for, so an answer that
++    // cannot carry the work state is refused instead of becoming the
++    // boundary the next turn consumes.
++    if (input.reason === "manual") {
++      const validation = SessionSummary.validate({ text: summary, finish })
++      if (!validation.ok) {
++        yield* Effect.logWarning("manual compaction refused an unusable summary", {
++          sessionID: input.sessionID,
++          reason: validation.reason,
++          finish: finish ?? "missing",
++        })
++        return "invalid" as const
++      }
++    }
      yield* dependencies.events.publish(SessionEvent.Compaction.Ended, {
        sessionID: input.sessionID,
        messageID,

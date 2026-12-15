@@ -117,7 +117,7 @@ class Llm(http.server.BaseHTTPRequestHandler):
         # in the PTY; a timeout here fails the scenario below.
         if not scenario["gate"].wait(timeout=PARTIAL_TIMEOUT):
             scenario["gate_timeout"] = True
-        write_event({"content": text[first:]}, finish="stop")
+        write_event({"content": text[first:]}, finish=scenario.get("finish", "stop"))
         self.wfile.write(b"data: [DONE]\n\n")
         self.wfile.flush()
 

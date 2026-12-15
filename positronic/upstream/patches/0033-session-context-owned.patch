@@ -1667,6 +1667,234 @@ index 0000000000000000000000000000000000000000..267f1faad24bc5e3eadc70db32820a49
 +    defaults: { providerOptions: { openai: { store: false } } },
 +  })
 +}
+diff --git c/packages/core/src/session/summary.ts i/packages/core/src/session/summary.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3c9add36cbb9a5cd7d451e359fef63e7109ad84e
+--- /dev/null
++++ i/packages/core/src/session/summary.ts
+@@ -0,0 +1,222 @@
++export * as SessionSummary from "./summary"
++
++import { type FinishReason } from "@opencode-ai/llm"
++
++/**
++ * The structure the summarizer asks the model for.
++ *
++ * The prompt and the validator read the same definition. The validator
++ * derives the sections it requires and the placeholders it rejects from the
++ * template inside `<template>`, so a change to the template cannot leave the
++ * validator checking an older shape.
++ */
++export const TEMPLATE = `Output exactly the Markdown structure shown inside <template> and keep the section order unchanged. Do not include the <template> tags in your response.
++<template>
++## Objective
++- [one or two brief sentences describing what the user is trying to accomplish]
++
++## Important Details
++- [constraints/preferences, decisions and why, important facts/assumptions, exact context needed to continue, or "(none)"]
++
++## Work State
++### Completed
++- [finished work, verified facts, or changes made; otherwise "(none)"]
++
++### Active
++- [current work, partial changes, or investigation state; otherwise "(none)"]
++
++### Blocked
++- [blockers, failing commands, or unknowns; otherwise "(none)"]
++
++## Next Move
++1. [immediate concrete action, or "(none)"]
++2. [next action if known, or "(none)"]
++
++## Relevant Files
++- [file or directory path: why it matters, or "(none)"]
++</template>
++
++Rules:
++- Keep every section, even when empty.
++- Use terse bullets, not prose paragraphs.
++- Preserve exact file paths, symbols, commands, error strings, URLs, and identifiers when known.
++- Do not mention the summary process or that context was compacted.`
++
++/** Why a provider answer cannot become the compaction boundary. */
++export type Rejection = "sections" | "placeholder" | "objective" | "history" | "termination"
++
++export type Validation = { readonly ok: true } | { readonly ok: false; readonly reason: Rejection }
++
++type Expected = { readonly title: string; readonly depth: number }
++
++type Section = {
++  readonly title: string
++  readonly level: number
++  readonly items: readonly string[]
++}
++
++const HEADING = /^(#{1,6})\s+(.+?)\s*#*$/
++const MARKER = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/
++const FENCE = /^\s*(`{3,}|~{3,})/
++const OUTER_FENCE = /^(`{3,}|~{3,})[^\n]*\n([\s\S]*)\n\1\s*$/
++const BRACKETED = /^\[([^\]]+)\]$/
++
++const normalize = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase()
++
++const templateBody = /<template>\n([\s\S]*?)\n<\/template>/.exec(TEMPLATE)?.[1] ?? ""
++
++/** The sections the template asks for, in order, with their depth below the top level. */
++const structure: readonly Expected[] = (() => {
++  const entries = templateBody
++    .split("\n")
++    .flatMap((line) => {
++      const heading = HEADING.exec(line)
++      if (!heading) return []
++      return [{ title: normalize(heading[2]!), level: heading[1]!.length }]
++    })
++  const base = Math.min(...entries.map((entry) => entry.level))
++  return entries.map((entry) => ({ title: entry.title, depth: entry.level - base }))
++})()
++
++/** The guidance the template shows inside brackets, which an answer must not repeat. */
++const placeholders = new Set(
++  templateBody
++    .split("\n")
++    .flatMap((line) => {
++      const item = (MARKER.exec(line)?.[1] ?? line).trim()
++      const bracketed = BRACKETED.exec(item)
++      return bracketed ? [normalize(bracketed[1]!)] : []
++    }),
++)
++
++/**
++ * Terminal reasons that publish a boundary.
++ *
++ * `stop` is the provider confirming the end of the turn. `unknown` is a
++ * terminal event whose reason the protocol could not map: the supported
++ * routes emit it when the provider ends the turn with a reason they do not
++ * recognize, such as an OpenAI-compatible server with its own `finish_reason`,
++ * an Anthropic delta without a stop reason, or an unrecognized Bedrock stop
++ * reason. The turn ended in both cases, so the shape of the answer decides
++ * whether it is usable.
++ *
++ * `length`, `content-filter`, `tool-calls` and `error` describe an answer
++ * that cannot be a summary. A missing terminal event means the stream ended
++ * without the protocol closing the turn: the connection was lost.
++ */
++const PUBLISHABLE: Record<FinishReason, boolean> = {
++  stop: true,
++  unknown: true,
++  length: false,
++  "content-filter": false,
++  "tool-calls": false,
++  error: false,
++}
++
++const isNone = (item: string) => item.trim().toLowerCase() === "(none)"
++
++const isPlaceholder = (item: string) => {
++  const bracketed = BRACKETED.exec(item.trim())
++  if (!bracketed) return false
++  if (placeholders.has(normalize(bracketed[1]!))) return true
++  // A bracketed phrase with words reads as guidance left in place. A short
++  // bracket such as "[config.json]" is a real path.
++  return bracketed[1]!.includes(" ") && bracketed[1]!.length > 12
++}
++
++/** A line of an answer that carries information. */
++const isSubstantive = (item: string) => !isNone(item)
++
++/**
++ * Remove a fence that wraps the whole answer.
++ *
++ * A model that answers inside a fenced block still described the same
++ * summary, so the fence is not part of the structure.
++ */
++const stripOuterFence = (text: string) => {
++  const trimmed = text.trim()
++  const fenced = OUTER_FENCE.exec(trimmed)
++  return fenced ? fenced[2]! : trimmed
++}
++
++/**
++ * Read the sections of an answer.
++ *
++ * Headings inside a fenced block belong to the block, not to the structure.
++ */
++const parse = (text: string): readonly Section[] => {
++  const sections: { title: string; level: number; items: string[] }[] = []
++  let fence: string | undefined
++  let current: (typeof sections)[number] | undefined
++  for (const line of text.split("\n")) {
++    const marker = FENCE.exec(line)
++    if (fence) {
++      if (marker && marker[1]![0] === fence[0] && marker[1]!.length >= fence.length) fence = undefined
++      continue
++    }
++    if (marker) {
++      fence = marker[1]!
++      continue
++    }
++    const heading = HEADING.exec(line)
++    if (heading) {
++      current = { title: heading[2]!.trim(), level: heading[1]!.length, items: [] }
++      sections.push(current)
++      continue
++    }
++    const item = (MARKER.exec(line)?.[1] ?? line).trim()
++    if (item) current?.items.push(item)
++  }
++  return sections
++}
++
++/**
++ * Match the sections of an answer against the structure the template asks for.
++ *
++ * A section the template does not name is tolerated. A named section that is
++ * missing, repeated or out of order is not.
++ */
++const match = (sections: readonly Section[]) => {
++  const positions = new Map(structure.map((entry, index) => [entry.title, index]))
++  const matched: { readonly entry: Expected; readonly section: Section }[] = []
++  let cursor = 0
++  let base: number | undefined
++  for (const section of sections) {
++    const position = positions.get(normalize(section.title))
++    if (position === undefined) continue
++    if (position !== cursor) return undefined
++    const entry = structure[position]!
++    if (entry.depth === 0) {
++      if (base === undefined) base = section.level
++      else if (section.level !== base) return undefined
++    } else if (section.level !== (base ?? 0) + 1) return undefined
++    matched.push({ entry, section })
++    cursor = position + 1
++  }
++  if (cursor !== structure.length) return undefined
++  return matched
++}
++
++/**
++ * Decide whether a provider answer can become the compaction boundary.
++ *
++ * The validator reads the shape of the answer and the way the provider ended
++ * the turn. It does not read the quality of the summary: the facts the answer
++ * preserves are checked against the window the next turn consumes.
++ */
++export const validate = (input: {
++  readonly text: string
++  readonly finish: FinishReason | undefined
++}): Validation => {
++  if (input.finish === undefined || !PUBLISHABLE[input.finish]) return { ok: false, reason: "termination" }
++  const matched = match(parse(stripOuterFence(input.text)))
++  if (!matched) return { ok: false, reason: "sections" }
++  if (matched.some((entry) => entry.section.items.some(isPlaceholder))) return { ok: false, reason: "placeholder" }
++  const objective = matched[0]!
++  if (!objective.section.items.some(isSubstantive)) return { ok: false, reason: "objective" }
++  // The window the manual path summarizes always carries material, so an
++  // answer that reports no work state denies a history that exists.
++  if (!matched.slice(1).some((entry) => entry.section.items.some(isSubstantive)))
++    return { ok: false, reason: "history" }
++  return { ok: true }
++}
 diff --git c/packages/core/src/session/title.ts i/packages/core/src/session/title.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..42cbed2ad3f4dc4bf2fa034ac45765c4b2f1ac03
@@ -1699,10 +1927,10 @@ index 0000000000000000000000000000000000000000..42cbed2ad3f4dc4bf2fa034ac45765c4
 +}
 diff --git c/packages/core/test/session-compaction-budget-0052.test.ts i/packages/core/test/session-compaction-budget-0052.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..e2fd689f4ee6f68e98277fe59c96aef22d65fcb5
+index 0000000000000000000000000000000000000000..66879d8ead77d176e95d55d343d340018fce0e31
 --- /dev/null
 +++ i/packages/core/test/session-compaction-budget-0052.test.ts
-@@ -0,0 +1,670 @@
+@@ -0,0 +1,699 @@
 +import { describe, expect, test } from "bun:test"
 +import { LLM, LLMClient, LLMEvent, Message, Model, type LLMClientShape, type LLMRequest } from "@opencode-ai/llm"
 +import * as AnthropicMessages from "@opencode-ai/llm/protocols/anthropic-messages"
@@ -1904,6 +2132,35 @@ index 0000000000000000000000000000000000000000..e2fd689f4ee6f68e98277fe59c96aef2
 +  LLMEvent.stepFinish({ index: 0, reason: "stop" }),
 +  LLMEvent.finish({ reason: "stop" }),
 +]
++
++/** A provider summary that follows the template the manual path validates. */
++const summaryTurn = (id: string, marker: string): LLMEvent[] =>
++  textTurn(
++    id,
++    [
++      "## Objective",
++      `- Continue the work recorded by ${marker}`,
++      "",
++      "## Important Details",
++      `- ${marker}`,
++      "",
++      "## Work State",
++      "### Completed",
++      `- ${marker}`,
++      "",
++      "### Active",
++      "- (none)",
++      "",
++      "### Blocked",
++      "- (none)",
++      "",
++      "## Next Move",
++      "1. (none)",
++      "",
++      "## Relevant Files",
++      "- (none)",
++    ].join("\n"),
++  )
 +
 +const overflowTurn = (): LLMEvent[] => [
 +  LLMEvent.stepStart({ index: 0 }),
@@ -2284,7 +2541,7 @@ index 0000000000000000000000000000000000000000..e2fd689f4ee6f68e98277fe59c96aef2
 +        const session = yield* SessionV2.Service
 +        responses = [
 +          textTurn("text-turn", "Answer"),
-+          textTurn("text-summary", "SUMMARY_MARKER of the older turn"),
++          summaryTurn("text-summary", "SUMMARY_MARKER of the older turn"),
 +          textTurn("text-next", "next"),
 +        ]
 +        yield* session.prompt({
@@ -2304,11 +2561,11 @@ index 0000000000000000000000000000000000000000..e2fd689f4ee6f68e98277fe59c96aef2
 +        expect(summary).toContain("OLDER_MARKER")
 +        expect(summary).toContain("LATEST_MARKER")
 +        const boundary = (yield* session.context(sessionID)).find((message) => message.type === "compaction")
-+        expect(boundary).toMatchObject({
-+          reason: "manual",
-+          summary: "SUMMARY_MARKER of the older turn",
-+        })
-+        if (boundary?.type === "compaction") expect(boundary.recent).toContain("[Assistant]: Answer")
++        expect(boundary).toMatchObject({ reason: "manual" })
++        if (boundary?.type === "compaction") {
++          expect(boundary.summary).toContain("SUMMARY_MARKER of the older turn")
++          expect(boundary.recent).toContain("[Assistant]: Answer")
++        }
 +
 +        const refused = yield* session.compact({ sessionID }).pipe(Effect.flip)
 +        expect(refused).toMatchObject({ _tag: "Session.CompactRejectedError", reason: "empty" })
@@ -2371,6 +2628,436 @@ index 0000000000000000000000000000000000000000..e2fd689f4ee6f68e98277fe59c96aef2
 +        yield* session.resume(sessionID)
 +        expect(userTexts(requests.at(-1)!).join("\n")).toContain("still here")
 +      }),
++  )
++})
+diff --git c/packages/core/test/session-compaction-validation-0032.test.ts i/packages/core/test/session-compaction-validation-0032.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..5bbe697f2a18194db00f67a3858e2fb264b393fa
+--- /dev/null
++++ i/packages/core/test/session-compaction-validation-0032.test.ts
+@@ -0,0 +1,424 @@
++import { describe, expect } from "bun:test"
++import { LLMEvent, Message, Model, type LLMRequest } from "@opencode-ai/llm"
++import * as OpenAIChat from "@opencode-ai/llm/protocols/openai-chat"
++import { Database } from "@opencode-ai/core/database/database"
++import { AppNodeBuilder } from "@opencode-ai/core/effect/app-node-builder"
++import { LayerNode } from "@opencode-ai/core/effect/layer-node"
++import { EventV2 } from "@opencode-ai/core/event"
++import { Project } from "@opencode-ai/core/project"
++import { ProjectTable } from "@opencode-ai/core/project/sql"
++import { AbsolutePath } from "@opencode-ai/core/schema"
++import { SessionCompaction } from "@opencode-ai/core/session/compaction"
++import { SessionHistory } from "@opencode-ai/core/session/history"
++import { SessionMessage } from "@opencode-ai/core/session/message"
++import { SessionMessageTable, SessionTable } from "@opencode-ai/core/session/sql"
++import { SessionSchema } from "@opencode-ai/core/session/schema"
++import { SessionRunnerContext } from "@opencode-ai/core/session/runner/context"
++import { Effect, Stream } from "effect"
++import { testEffect } from "./lib/effect"
++
++/**
++ * Plan 32, phase 0 and phase 1.
++ *
++ * The manual V2 summarizer accepted any non-empty provider output. A summary
++ * that does not follow the template reached `Compaction.Ended` and became the
++ * boundary the next turn consumes, so the transcript lost its history behind
++ * a summary that carries no work state.
++ *
++ * Phase 0 reproduced the defect and left the assertion marked `failing`.
++ * Phase 1 aligns the validator with the template and removes the marker: the
++ * manual path now refuses an unusable answer with its own reason, and the
++ * controls record the guarantees that keep holding.
++ */
++
++const it = testEffect(AppNodeBuilder.build(LayerNode.group([Database.node]), []))
++const sessionID = SessionSchema.ID.make("ses_compaction_validation_0032")
++const model = Model.make({
++  id: "fake-model",
++  provider: "fake",
++  route: OpenAIChat.route.with({ limits: { context: 200_000, output: 4_096 } }),
++})
++
++/** A summary that carries none of the template sections. */
++const OUTSIDE_TEMPLATE = "the summary skipped the whole template"
++
++/** A summary that follows the template the summarizer asks for. */
++const VALID_SUMMARY = `## Objective
++- Keep the manual compaction window honest
++
++## Important Details
++- (none)
++
++## Work State
++### Completed
++- (none)
++
++### Active
++- Keep the window honest
++
++### Blocked
++- (none)
++
++## Next Move
++1. (none)
++
++## Relevant Files
++- (none)`
++
++const PRIOR_SUMMARY = "PLAN32-PRIOR-SUMMARY"
++const PRIOR_RECENT = "PLAN32-PRIOR-RECENT"
++const HEAD = "PLAN32-HEAD"
++const TAIL = "PLAN32-TAIL"
++
++/** The head has to exceed the keep budget so the tail stays in the window. */
++const HEAD_FILLER = "h".repeat(40_000)
++
++type Seeded = { readonly seq: number; readonly type: SessionMessage.Type; readonly text?: string }
++
++const seed = Effect.fnUntraced(function* (messages: readonly Seeded[]) {
++  const { db } = yield* Database.Service
++  yield* db
++    .insert(ProjectTable)
++    .values({ id: Project.ID.global, worktree: AbsolutePath.make("/project"), sandboxes: [] })
++    .onConflictDoNothing()
++    .run()
++    .pipe(Effect.orDie)
++  yield* db
++    .insert(SessionTable)
++    .values({
++      id: sessionID,
++      project_id: Project.ID.global,
++      slug: "compaction-validation-0032",
++      directory: "/project",
++      title: "Compaction validation",
++      version: "test",
++    })
++    .onConflictDoNothing()
++    .run()
++    .pipe(Effect.orDie)
++  for (const message of messages) {
++    const data =
++      message.type === "compaction"
++        ? { reason: "manual", summary: PRIOR_SUMMARY, recent: PRIOR_RECENT, time: { created: message.seq * 1000 } }
++        : { text: message.text ?? `message ${message.seq}`, time: { created: message.seq * 1000 } }
++    yield* db
++      .insert(SessionMessageTable)
++      .values({
++        id: SessionMessage.ID.make(`msg_${String(message.seq).padStart(6, "0")}`),
++        session_id: sessionID,
++        type: message.type,
++        seq: message.seq,
++        data: data as never,
++      })
++      .run()
++      .pipe(Effect.orDie)
++  }
++})
++
++/** The events the summarizer published, in order. */
++const published: { readonly type: string; readonly data: unknown }[] = []
++
++const events = EventV2.Service.of({
++  publish: (definition, data) =>
++    Effect.sync(() => {
++      const event = { id: EventV2.ID.create(), type: definition.type, data } as EventV2.Payload<typeof definition>
++      published.push({ type: definition.type, data })
++      return event
++    }),
++  subscribe: () => Stream.empty,
++  all: () => Stream.empty,
++  durable: () => Stream.empty,
++  listen: () => Effect.succeed(Effect.void),
++  project: () => Effect.void,
++  replay: () => Effect.void,
++  replayAll: () => Effect.succeed(undefined),
++  remove: () => Effect.void,
++  claim: () => Effect.void,
++})
++
++/** The provider requests the summarizer sent. */
++const requests: LLMRequest[] = []
++
++let reply: LLMEvent[] = []
++
++const llm = {
++  stream: (request: LLMRequest) => {
++    requests.push(request)
++    return Stream.fromIterable(reply)
++  },
++}
++
++const promptText = (request: LLMRequest | undefined) =>
++  request?.messages.flatMap((message) =>
++    message.role === "user"
++      ? message.content.flatMap((content) => (content.type === "text" ? [content.text] : []))
++      : [],
++  )[0] ?? ""
++
++const providerText = (messages: readonly Message[]) =>
++  messages
++    .flatMap((message) => message.content)
++    .flatMap((content) => (content.type === "text" ? [content.text] : []))
++    .join("\n")
++
++const textReply = (text: string) => [
++  LLMEvent.textStart({ id: "prt_summary" }),
++  LLMEvent.textDelta({ id: "prt_summary", text }),
++  LLMEvent.textEnd({ id: "prt_summary" }),
++  LLMEvent.finish({ reason: "stop" }),
++]
++
++/** A provider answer that ends with the given reason. */
++const replyWith = (text: string, reason: "stop" | "unknown" | "length" | "content-filter" | "tool-calls" | "error") => [
++  LLMEvent.textStart({ id: "prt_summary" }),
++  LLMEvent.textDelta({ id: "prt_summary", text }),
++  LLMEvent.textEnd({ id: "prt_summary" }),
++  LLMEvent.finish({ reason }),
++]
++
++/** A provider answer whose stream ends without the terminal event. */
++const replyWithoutFinish = (text: string) => [
++  LLMEvent.textStart({ id: "prt_summary" }),
++  LLMEvent.textDelta({ id: "prt_summary", text }),
++  LLMEvent.textEnd({ id: "prt_summary" }),
++]
++
++const run = Effect.fnUntraced(function* (input: { readonly owns?: Effect.Effect<boolean> }) {
++  const { db } = yield* Database.Service
++  published.length = 0
++  requests.length = 0
++  const reader = yield* SessionHistory.openReader(db, sessionID, 0)
++  return yield* SessionCompaction.make({ events, llm, config: [], db }).compactManual({
++    sessionID,
++    model,
++    reader,
++    http: undefined,
++    output: 4_096,
++    estimated: 0,
++    ...(input.owns ? { owns: input.owns } : {}),
++  })
++})
++
++/** The automatic trigger and the overflow recovery share the same summarizer. */
++const runAutomatic = Effect.fnUntraced(function* (input: {
++  readonly path: "auto" | "overflow"
++  readonly estimated: number
++}) {
++  const { db } = yield* Database.Service
++  published.length = 0
++  requests.length = 0
++  const reader = yield* SessionHistory.openReader(db, sessionID, 0)
++  const compaction = SessionCompaction.make({ events, llm, config: [], db })
++  const call = {
++    sessionID,
++    model,
++    reader,
++    http: undefined,
++    output: 4_096,
++    estimated: input.estimated,
++  }
++  if (input.path === "auto") return yield* compaction.compactIfNeeded(call)
++  return yield* compaction.compactAfterOverflow(call)
++})
++
++/** The boundaries the projected history holds. */
++const boundaries = Effect.fnUntraced(function* () {
++  const { db } = yield* Database.Service
++  const reader = yield* SessionHistory.openReader(db, sessionID, 0)
++  const rows: SessionHistory.Entry[] = []
++  yield* SessionHistory.forEachEntryPage(db, reader, SessionHistory.PageSize, (page) =>
++    Effect.sync(() => {
++      rows.push(...page)
++    }),
++  )
++  return rows.flatMap((entry) => (entry.message.type === "compaction" ? [entry.message] : []))
++})
++
++/** The provider messages the next turn would carry. */
++const nextTurn = Effect.fnUntraced(function* () {
++  const { db } = yield* Database.Service
++  const reader = yield* SessionHistory.openReader(db, sessionID, 0)
++  const context = yield* SessionRunnerContext.build(db, reader, model, SessionHistory.PageSize)
++  return providerText(context.messages)
++})
++
++const ended = () => published.filter((event) => event.type === "session.next.compaction.ended")
++
++describe("manual V2 summary validation (plan 32 phase 1)", () => {
++  it.effect("refuses a summary that does not follow the template", () =>
++    Effect.gen(function* () {
++      yield* seed([{ seq: 1, type: "user", text: `${HEAD} request` }])
++      reply = textReply(OUTSIDE_TEMPLATE)
++
++      const outcome = yield* run({})
++
++      expect(OUTSIDE_TEMPLATE.length).toBe(38)
++      expect(outcome).toBe("invalid")
++      expect(outcome).not.toBe("failed")
++      expect(ended()).toHaveLength(0)
++    }),
++  )
++
++  it.effect("refuses a summary the provider truncated", () =>
++    Effect.gen(function* () {
++      yield* seed([{ seq: 1, type: "user", text: `${HEAD} request` }])
++      reply = replyWith(VALID_SUMMARY, "length")
++
++      const outcome = yield* run({})
++
++      expect(outcome).toBe("invalid")
++      expect(ended()).toHaveLength(0)
++    }),
++  )
++
++  it.effect("refuses a summary whose stream lost the terminal event", () =>
++    Effect.gen(function* () {
++      yield* seed([{ seq: 1, type: "user", text: `${HEAD} request` }])
++      reply = replyWithoutFinish(VALID_SUMMARY)
++
++      const outcome = yield* run({})
++
++      expect(outcome).toBe("invalid")
++      expect(ended()).toHaveLength(0)
++    }),
++  )
++
++  it.effect("accepts a summary whose terminal reason the protocol could not map", () =>
++    Effect.gen(function* () {
++      yield* seed([{ seq: 1, type: "user", text: `${HEAD} request` }])
++      reply = replyWith(VALID_SUMMARY, "unknown")
++
++      const outcome = yield* run({})
++
++      expect(outcome).toBe("compacted")
++      expect(ended()).toHaveLength(1)
++    }),
++  )
++
++  it.effect("accepts a summary that follows the template and publishes the boundary", () =>
++    Effect.gen(function* () {
++      yield* seed([{ seq: 1, type: "user", text: `${HEAD} request` }])
++      reply = textReply(VALID_SUMMARY)
++
++      const outcome = yield* run({})
++
++      expect(outcome).toBe("compacted")
++      expect(ended()).toHaveLength(1)
++      expect(ended()[0]!.data).toMatchObject({ reason: "manual", text: VALID_SUMMARY })
++    }),
++  )
++
++  it.effect("keeps the previous summary and the boundary when the attempt fails", () =>
++    Effect.gen(function* () {
++      yield* seed([
++        { seq: 1, type: "compaction" },
++        { seq: 2, type: "user", text: `${HEAD} request` },
++      ])
++      reply = textReply(OUTSIDE_TEMPLATE)
++
++      const outcome = yield* run({})
++
++      expect(outcome).toBe("invalid")
++      expect(ended()).toHaveLength(0)
++      const kept = yield* boundaries()
++      expect(kept).toHaveLength(1)
++      expect(kept[0]!.summary).toBe(PRIOR_SUMMARY)
++      const window = yield* nextTurn()
++      expect(window).toContain(PRIOR_SUMMARY)
++      expect(window).not.toContain(OUTSIDE_TEMPLATE)
++    }),
++  )
++
++  it.effect("keeps the previous summary and the retained tail out of the summarized head", () =>
++    Effect.gen(function* () {
++      yield* seed([
++        { seq: 1, type: "compaction" },
++        { seq: 2, type: "user", text: `${HEAD} ${HEAD_FILLER}` },
++        { seq: 3, type: "user", text: `${TAIL} request` },
++      ])
++      reply = textReply(VALID_SUMMARY)
++
++      const outcome = yield* run({})
++
++      expect(outcome).toBe("compacted")
++      const prompt = promptText(requests[0])
++      expect(prompt).toContain(PRIOR_SUMMARY)
++      expect(prompt).toContain(PRIOR_RECENT)
++      expect(prompt).toContain(HEAD)
++      expect(prompt).not.toContain(TAIL)
++      expect(ended()[0]!.data).toMatchObject({ reason: "manual", recent: `[User]: ${TAIL} request` })
++    }),
++  )
++
++  it.effect("fails without a boundary when the provider reports an error", () =>
++    Effect.gen(function* () {
++      yield* seed([{ seq: 1, type: "user", text: `${HEAD} request` }])
++      reply = [LLMEvent.providerError({ message: "provider refused" })]
++
++      const outcome = yield* run({})
++
++      expect(outcome).toBe("failed")
++      expect(ended()).toHaveLength(0)
++    }),
++  )
++
++  it.effect("fails without a boundary when the summary is blank", () =>
++    Effect.gen(function* () {
++      yield* seed([{ seq: 1, type: "user", text: `${HEAD} request` }])
++      reply = textReply("   ")
++
++      const outcome = yield* run({})
++
++      expect(outcome).toBe("failed")
++      expect(ended()).toHaveLength(0)
++    }),
++  )
++
++  it.effect("loses the ownership without publishing a boundary", () =>
++    Effect.gen(function* () {
++      yield* seed([{ seq: 1, type: "user", text: `${HEAD} request` }])
++      reply = textReply(VALID_SUMMARY)
++
++      const outcome = yield* run({ owns: Effect.succeed(false) })
++
++      expect(outcome).toBe("lost")
++      expect(ended()).toHaveLength(0)
++    }),
++  )
++
++  it.effect("refuses a session without eligible material without calling the provider", () =>
++    Effect.gen(function* () {
++      yield* seed([])
++
++      const outcome = yield* run({})
++
++      expect(outcome).toBe("empty")
++      expect(requests).toHaveLength(0)
++      expect(ended()).toHaveLength(0)
++    }),
++  )
++
++  it.effect("keeps the automatic trigger publishing the summary it receives", () =>
++    Effect.gen(function* () {
++      yield* seed([{ seq: 1, type: "user", text: `${HEAD} ${HEAD_FILLER}` }])
++      reply = textReply(OUTSIDE_TEMPLATE)
++
++      const compacted = yield* runAutomatic({ path: "auto", estimated: 190_000 })
++
++      expect(compacted).toBe(true)
++      expect(ended()).toHaveLength(1)
++    }),
++  )
++
++  it.effect("keeps the overflow recovery publishing the summary it receives", () =>
++    Effect.gen(function* () {
++      yield* seed([{ seq: 1, type: "user", text: `${HEAD} ${HEAD_FILLER}` }])
++      reply = replyWith(VALID_SUMMARY, "length")
++
++      const compacted = yield* runAutomatic({ path: "overflow", estimated: 0 })
++
++      expect(compacted).toBe(true)
++      expect(ended()).toHaveLength(1)
++    }),
 +  )
 +})
 diff --git c/packages/core/test/session-delegation-tool.test.ts i/packages/core/test/session-delegation-tool.test.ts
@@ -4860,6 +5547,226 @@ index 0000000000000000000000000000000000000000..f89a681bc7e5e67e94daa83575612753
 +      }),
 +    ),
 +  )
++})
+diff --git c/packages/core/test/session-summary-validation.test.ts i/packages/core/test/session-summary-validation.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d98882db494a4b8801fae83340ef52974aae0d7e
+--- /dev/null
++++ i/packages/core/test/session-summary-validation.test.ts
+@@ -0,0 +1,214 @@
++import { describe, expect, test } from "bun:test"
++import { SessionSummary } from "@opencode-ai/core/session/summary"
++
++/**
++ * Plan 32, phase 1.
++ *
++ * The manual summarizer publishes whatever the provider answers, so a
++ * summary without the work state becomes the boundary the next turn
++ * consumes. The validator reads the shape of the answer and the way the
++ * provider ended the turn.
++ */
++
++const VALID = `## Objective
++- Keep the manual compaction window honest
++
++## Important Details
++- (none)
++
++## Work State
++### Completed
++- (none)
++
++### Active
++- Keep the window honest
++
++### Blocked
++- (none)
++
++## Next Move
++1. (none)
++
++## Relevant Files
++- (none)`
++
++const validate = (text: string, finish: "stop" | "unknown" | "length" | "content-filter" | "tool-calls" | "error" = "stop") =>
++  SessionSummary.validate({ text, finish })
++
++describe("summary validator", () => {
++  test("accepts the structure the template asks for", () => {
++    expect(validate(VALID)).toEqual({ ok: true })
++  })
++
++  test("accepts a concise summary that carries one fact", () => {
++    const concise = `## Objective
++- Continue the compaction work
++
++## Important Details
++- (none)
++
++## Work State
++### Completed
++- The validator landed
++
++### Active
++- (none)
++
++### Blocked
++- (none)
++
++## Next Move
++1. (none)
++
++## Relevant Files
++- (none)`
++    expect(validate(concise)).toEqual({ ok: true })
++  })
++
++  test("accepts equivalent Markdown variations", () => {
++    const variation = `# Objective
++* Continue the compaction work
++
++# Important Details
++* (none)
++
++# Work State
++## Completed
++* The validator landed
++
++## Active
++* (none)
++
++## Blocked
++* (none)
++
++# Next Move
++1. (none)
++
++# Relevant Files
++* (none)`
++    expect(validate(variation)).toEqual({ ok: true })
++  })
++
++  test("accepts an answer wrapped in an outer fence", () => {
++    expect(validate(`\`\`\`markdown
++${VALID}
++\`\`\``)).toEqual({ ok: true })
++  })
++
++  test("ignores a heading inside a code block", () => {
++    const withCode = `## Objective
++- Continue the compaction work
++
++## Important Details
++- The next turn reads the summary
++
++## Work State
++### Completed
++\`\`\`md
++## Objective
++- this heading belongs to the block
++\`\`\`
++
++### Active
++- (none)
++
++### Blocked
++- (none)
++
++## Next Move
++1. (none)
++
++## Relevant Files
++- (none)`
++    expect(validate(withCode)).toEqual({ ok: true })
++  })
++
++  test("rejects a missing section", () => {
++    const missing = VALID.replace("## Relevant Files\n- (none)", "")
++    expect(validate(missing)).toEqual({ ok: false, reason: "sections" })
++  })
++
++  test("rejects sections out of order", () => {
++    const outOfOrder = `## Important Details
++- (none)
++
++## Objective
++- Continue the compaction work
++
++## Work State
++### Completed
++- The validator landed
++
++### Active
++- (none)
++
++### Blocked
++- (none)
++
++## Next Move
++1. (none)
++
++## Relevant Files
++- (none)`
++    expect(validate(outOfOrder)).toEqual({ ok: false, reason: "sections" })
++  })
++
++  test("rejects a repeated section", () => {
++    const repeated = VALID.replace("## Relevant Files", "## Objective\n- A second objective\n\n## Relevant Files")
++    expect(validate(repeated)).toEqual({ ok: false, reason: "sections" })
++  })
++
++  test("rejects a subsection at the level of its parent", () => {
++    const flat = VALID.replace("### Completed", "## Completed").replace("### Active", "## Active").replace("### Blocked", "## Blocked")
++    expect(validate(flat)).toEqual({ ok: false, reason: "sections" })
++  })
++
++  test("rejects the guidance of the template left in the answer", () => {
++    const placeholder = VALID.replace("- Keep the window honest", "- [current work, partial changes, or investigation state; otherwise \"(none)\"]")
++    expect(validate(placeholder)).toEqual({ ok: false, reason: "placeholder" })
++  })
++
++  test("rejects an empty objective", () => {
++    const empty = VALID.replace("- Keep the manual compaction window honest", "- (none)")
++    expect(validate(empty)).toEqual({ ok: false, reason: "objective" })
++  })
++
++  test("rejects an answer that reports an empty history", () => {
++    const emptyHistory = VALID.replace("- Keep the window honest", "- (none)")
++    expect(validate(emptyHistory)).toEqual({ ok: false, reason: "history" })
++  })
++
++  test("rejects loose text outside the template", () => {
++    const loose = "the summary skipped the whole template"
++    expect(loose.length).toBe(38)
++    expect(validate(loose)).toEqual({ ok: false, reason: "sections" })
++  })
++
++  test("rejects an answer the provider truncated", () => {
++    expect(validate(VALID, "length")).toEqual({ ok: false, reason: "termination" })
++  })
++
++  test("rejects an answer the provider filtered", () => {
++    expect(validate(VALID, "content-filter")).toEqual({ ok: false, reason: "termination" })
++  })
++
++  test("rejects an answer that ended in a tool call", () => {
++    expect(validate(VALID, "tool-calls")).toEqual({ ok: false, reason: "termination" })
++  })
++
++  test("rejects an answer the provider reported as an error", () => {
++    expect(validate(VALID, "error")).toEqual({ ok: false, reason: "termination" })
++  })
++
++  test("rejects an answer without a terminal event", () => {
++    expect(SessionSummary.validate({ text: VALID, finish: undefined })).toEqual({
++      ok: false,
++      reason: "termination",
++    })
++  })
++
++  test("accepts a terminal reason the protocol could not map", () => {
++    expect(validate(VALID, "unknown")).toEqual({ ok: true })
++  })
 +})
 diff --git c/packages/core/test/session-title.test.ts i/packages/core/test/session-title.test.ts
 new file mode 100644

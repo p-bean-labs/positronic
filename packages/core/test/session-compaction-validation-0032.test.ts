@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test"
-import { LLMEvent, Model, type LLMRequest } from "@opencode-ai/llm"
+import { LLMEvent, Message, Model, type LLMRequest } from "@opencode-ai/llm"
 import * as OpenAIChat from "@opencode-ai/llm/protocols/openai-chat"
 import { Database } from "@opencode-ai/core/database/database"
 import { AppNodeBuilder } from "@opencode-ai/core/effect/app-node-builder"
@@ -13,21 +13,22 @@ import { SessionHistory } from "@opencode-ai/core/session/history"
 import { SessionMessage } from "@opencode-ai/core/session/message"
 import { SessionMessageTable, SessionTable } from "@opencode-ai/core/session/sql"
 import { SessionSchema } from "@opencode-ai/core/session/schema"
+import { SessionRunnerContext } from "@opencode-ai/core/session/runner/context"
 import { Effect, Stream } from "effect"
 import { testEffect } from "./lib/effect"
 
 /**
- * Plan 32, phase 0.
+ * Plan 32, phase 0 and phase 1.
  *
- * The manual V2 summarizer accepts any non-empty provider output. A summary
- * that does not follow the template reaches `Compaction.Ended` and becomes the
- * boundary the next turn consumes, so the transcript loses its history behind
+ * The manual V2 summarizer accepted any non-empty provider output. A summary
+ * that does not follow the template reached `Compaction.Ended` and became the
+ * boundary the next turn consumes, so the transcript lost its history behind
  * a summary that carries no work state.
  *
- * The regression asserts the behavior the defect breaks and is marked
- * `failing`, so it passes while the defect exists and asks for the marker to
- * be removed once the validation lands. The controls record the guarantees
- * that already hold.
+ * Phase 0 reproduced the defect and left the assertion marked `failing`.
+ * Phase 1 aligns the validator with the template and removes the marker: the
+ * manual path now refuses an unusable answer with its own reason, and the
+ * controls record the guarantees that keep holding.
  */
 
 const it = testEffect(AppNodeBuilder.build(LayerNode.group([Database.node]), []))
@@ -53,7 +54,7 @@ const VALID_SUMMARY = `## Objective
 - (none)
 
 ### Active
-- (none)
+- Keep the window honest
 
 ### Blocked
 - (none)
@@ -154,11 +155,32 @@ const promptText = (request: LLMRequest | undefined) =>
       : [],
   )[0] ?? ""
 
+const providerText = (messages: readonly Message[]) =>
+  messages
+    .flatMap((message) => message.content)
+    .flatMap((content) => (content.type === "text" ? [content.text] : []))
+    .join("\n")
+
 const textReply = (text: string) => [
   LLMEvent.textStart({ id: "prt_summary" }),
   LLMEvent.textDelta({ id: "prt_summary", text }),
   LLMEvent.textEnd({ id: "prt_summary" }),
   LLMEvent.finish({ reason: "stop" }),
+]
+
+/** A provider answer that ends with the given reason. */
+const replyWith = (text: string, reason: "stop" | "unknown" | "length" | "content-filter" | "tool-calls" | "error") => [
+  LLMEvent.textStart({ id: "prt_summary" }),
+  LLMEvent.textDelta({ id: "prt_summary", text }),
+  LLMEvent.textEnd({ id: "prt_summary" }),
+  LLMEvent.finish({ reason }),
+]
+
+/** A provider answer whose stream ends without the terminal event. */
+const replyWithoutFinish = (text: string) => [
+  LLMEvent.textStart({ id: "prt_summary" }),
+  LLMEvent.textDelta({ id: "prt_summary", text }),
+  LLMEvent.textEnd({ id: "prt_summary" }),
 ]
 
 const run = Effect.fnUntraced(function* (input: { readonly owns?: Effect.Effect<boolean> }) {
@@ -177,10 +199,53 @@ const run = Effect.fnUntraced(function* (input: { readonly owns?: Effect.Effect<
   })
 })
 
+/** The automatic trigger and the overflow recovery share the same summarizer. */
+const runAutomatic = Effect.fnUntraced(function* (input: {
+  readonly path: "auto" | "overflow"
+  readonly estimated: number
+}) {
+  const { db } = yield* Database.Service
+  published.length = 0
+  requests.length = 0
+  const reader = yield* SessionHistory.openReader(db, sessionID, 0)
+  const compaction = SessionCompaction.make({ events, llm, config: [], db })
+  const call = {
+    sessionID,
+    model,
+    reader,
+    http: undefined,
+    output: 4_096,
+    estimated: input.estimated,
+  }
+  if (input.path === "auto") return yield* compaction.compactIfNeeded(call)
+  return yield* compaction.compactAfterOverflow(call)
+})
+
+/** The boundaries the projected history holds. */
+const boundaries = Effect.fnUntraced(function* () {
+  const { db } = yield* Database.Service
+  const reader = yield* SessionHistory.openReader(db, sessionID, 0)
+  const rows: SessionHistory.Entry[] = []
+  yield* SessionHistory.forEachEntryPage(db, reader, SessionHistory.PageSize, (page) =>
+    Effect.sync(() => {
+      rows.push(...page)
+    }),
+  )
+  return rows.flatMap((entry) => (entry.message.type === "compaction" ? [entry.message] : []))
+})
+
+/** The provider messages the next turn would carry. */
+const nextTurn = Effect.fnUntraced(function* () {
+  const { db } = yield* Database.Service
+  const reader = yield* SessionHistory.openReader(db, sessionID, 0)
+  const context = yield* SessionRunnerContext.build(db, reader, model, SessionHistory.PageSize)
+  return providerText(context.messages)
+})
+
 const ended = () => published.filter((event) => event.type === "session.next.compaction.ended")
 
-describe("manual V2 summary validation (plan 32 phase 0)", () => {
-  it.effect.failing("refuses a summary that does not follow the template", () =>
+describe("manual V2 summary validation (plan 32 phase 1)", () => {
+  it.effect("refuses a summary that does not follow the template", () =>
     Effect.gen(function* () {
       yield* seed([{ seq: 1, type: "user", text: `${HEAD} request` }])
       reply = textReply(OUTSIDE_TEMPLATE)
@@ -188,8 +253,45 @@ describe("manual V2 summary validation (plan 32 phase 0)", () => {
       const outcome = yield* run({})
 
       expect(OUTSIDE_TEMPLATE.length).toBe(38)
-      expect(outcome).not.toBe("compacted")
+      expect(outcome).toBe("invalid")
+      expect(outcome).not.toBe("failed")
       expect(ended()).toHaveLength(0)
+    }),
+  )
+
+  it.effect("refuses a summary the provider truncated", () =>
+    Effect.gen(function* () {
+      yield* seed([{ seq: 1, type: "user", text: `${HEAD} request` }])
+      reply = replyWith(VALID_SUMMARY, "length")
+
+      const outcome = yield* run({})
+
+      expect(outcome).toBe("invalid")
+      expect(ended()).toHaveLength(0)
+    }),
+  )
+
+  it.effect("refuses a summary whose stream lost the terminal event", () =>
+    Effect.gen(function* () {
+      yield* seed([{ seq: 1, type: "user", text: `${HEAD} request` }])
+      reply = replyWithoutFinish(VALID_SUMMARY)
+
+      const outcome = yield* run({})
+
+      expect(outcome).toBe("invalid")
+      expect(ended()).toHaveLength(0)
+    }),
+  )
+
+  it.effect("accepts a summary whose terminal reason the protocol could not map", () =>
+    Effect.gen(function* () {
+      yield* seed([{ seq: 1, type: "user", text: `${HEAD} request` }])
+      reply = replyWith(VALID_SUMMARY, "unknown")
+
+      const outcome = yield* run({})
+
+      expect(outcome).toBe("compacted")
+      expect(ended()).toHaveLength(1)
     }),
   )
 
@@ -203,6 +305,27 @@ describe("manual V2 summary validation (plan 32 phase 0)", () => {
       expect(outcome).toBe("compacted")
       expect(ended()).toHaveLength(1)
       expect(ended()[0]!.data).toMatchObject({ reason: "manual", text: VALID_SUMMARY })
+    }),
+  )
+
+  it.effect("keeps the previous summary and the boundary when the attempt fails", () =>
+    Effect.gen(function* () {
+      yield* seed([
+        { seq: 1, type: "compaction" },
+        { seq: 2, type: "user", text: `${HEAD} request` },
+      ])
+      reply = textReply(OUTSIDE_TEMPLATE)
+
+      const outcome = yield* run({})
+
+      expect(outcome).toBe("invalid")
+      expect(ended()).toHaveLength(0)
+      const kept = yield* boundaries()
+      expect(kept).toHaveLength(1)
+      expect(kept[0]!.summary).toBe(PRIOR_SUMMARY)
+      const window = yield* nextTurn()
+      expect(window).toContain(PRIOR_SUMMARY)
+      expect(window).not.toContain(OUTSIDE_TEMPLATE)
     }),
   )
 
@@ -272,6 +395,30 @@ describe("manual V2 summary validation (plan 32 phase 0)", () => {
       expect(outcome).toBe("empty")
       expect(requests).toHaveLength(0)
       expect(ended()).toHaveLength(0)
+    }),
+  )
+
+  it.effect("keeps the automatic trigger publishing the summary it receives", () =>
+    Effect.gen(function* () {
+      yield* seed([{ seq: 1, type: "user", text: `${HEAD} ${HEAD_FILLER}` }])
+      reply = textReply(OUTSIDE_TEMPLATE)
+
+      const compacted = yield* runAutomatic({ path: "auto", estimated: 190_000 })
+
+      expect(compacted).toBe(true)
+      expect(ended()).toHaveLength(1)
+    }),
+  )
+
+  it.effect("keeps the overflow recovery publishing the summary it receives", () =>
+    Effect.gen(function* () {
+      yield* seed([{ seq: 1, type: "user", text: `${HEAD} ${HEAD_FILLER}` }])
+      reply = replyWith(VALID_SUMMARY, "length")
+
+      const compacted = yield* runAutomatic({ path: "overflow", estimated: 0 })
+
+      expect(compacted).toBe(true)
+      expect(ended()).toHaveLength(1)
     }),
   )
 })

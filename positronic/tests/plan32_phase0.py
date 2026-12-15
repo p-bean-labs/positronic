@@ -102,6 +102,37 @@ def held(name, text):
     }
 
 
+def summary(marker):
+    """A provider answer that follows the summary template the Core validates.
+
+    The marker identifies the boundary in the transcript, in the window the
+    next turn reads and in the provider request that carries it.
+    """
+    return "\n".join([
+        "## Objective",
+        f"- Continue the work recorded by {marker}",
+        "",
+        "## Important Details",
+        f"- {marker}",
+        "",
+        "## Work State",
+        "### Completed",
+        f"- {marker}",
+        "",
+        "### Active",
+        "- (none)",
+        "",
+        "### Blocked",
+        "- (none)",
+        "",
+        "## Next Move",
+        "1. (none)",
+        "",
+        "## Relevant Files",
+        "- (none)",
+    ])
+
+
 def provider_bodies(start):
     return [json.dumps(call.get("body")) for call in chat.Llm.calls[start:]]
 
@@ -248,7 +279,7 @@ def control_window(project, request, attach, record, proxy, database):
 
     wait_idle(request, session)
     started = len(chat.Llm.calls)
-    chat.Llm.next_scenario = stream("manual-summary", SUMMARY)
+    chat.Llm.next_scenario = stream("manual-summary", summary(SUMMARY))
     client.submit("/compact")
     wait_for(
         lambda: any(row.get("reason") == "manual" for row in compactions(database, session)),
@@ -267,7 +298,7 @@ def control_window(project, request, attach, record, proxy, database):
     assert "<prior-summary>" not in bodies[0], "the first compaction had a previous summary"
 
     boundary = [row for row in compactions(database, session) if row.get("reason") == "manual"][-1]
-    assert boundary.get("summary") == SUMMARY, boundary
+    assert SUMMARY in boundary.get("summary", ""), boundary
     assert TAIL in boundary.get("recent", ""), boundary
     assert SYSTEM in boundary.get("recent", ""), boundary
 
@@ -307,7 +338,7 @@ def control_previous_summary(project, request, attach, record, proxy, database):
     admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
     admit(request, session, f"{TAIL} request", "plan32-answer-tail")
     wait_idle(request, session)
-    chat.Llm.next_scenario = stream("first-summary", SUMMARY_PREVIOUS)
+    chat.Llm.next_scenario = stream("first-summary", summary(SUMMARY_PREVIOUS))
     request(f"/api/session/{session}/compact", method="POST", expected=204, timeout=120)
     wait_for(
         lambda: any(row.get("reason") == "manual" for row in compactions(database, session)),
@@ -318,7 +349,7 @@ def control_previous_summary(project, request, attach, record, proxy, database):
 
     wait_idle(request, session)
     started = len(chat.Llm.calls)
-    chat.Llm.next_scenario = stream("second-summary", SUMMARY)
+    chat.Llm.next_scenario = stream("second-summary", summary(SUMMARY))
     client.submit("/compact")
     wait_for(
         lambda: len([row for row in compactions(database, session) if row.get("reason") == "manual"]) >= 2,
@@ -339,8 +370,8 @@ def control_previous_summary(project, request, attach, record, proxy, database):
     })
 
 
-def defect_short_summary(project, request, attach, record, proxy, database):
-    """The summarizer accepts a summary that does not follow the template."""
+def control_invalid_summary(project, request, attach, record, proxy, database):
+    """A summary outside the template is refused and the boundary is preserved."""
     session = new_session(request, project)
     seed_system(database, session)
     client = attach(None, session, "plan32-short")
@@ -349,29 +380,83 @@ def defect_short_summary(project, request, attach, record, proxy, database):
     admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
     admit(request, session, f"{TAIL} request", "plan32-answer-tail")
 
+    # A boundary published before the attempt, so the refusal can be shown to
+    # leave the previous one alone.
+    wait_idle(request, session)
+    chat.Llm.next_scenario = stream("first-summary", summary(SUMMARY))
+    request(f"/api/session/{session}/compact", method="POST", expected=204, timeout=120)
+    wait_for(
+        lambda: any(row.get("reason") == "manual" for row in compactions(database, session)),
+        "the first boundary was not published",
+        40,
+    )
+    before = compactions(database, session)
+
     started = len(chat.Llm.calls)
     wait_idle(request, session)
     chat.Llm.next_scenario = stream("manual-short", SHORT)
     client.submit("/compact")
     wait_for(
-        lambda: any(row.get("reason") == "manual" for row in compactions(database, session)),
-        "the manual boundary was not published",
-        40,
+        lambda: (compact_call(proxy, session) or {}).get("status") is not None,
+        "the compaction request never returned",
+        30,
     )
     call = compact_call(proxy, session)
-    boundary = [row for row in compactions(database, session) if row.get("reason") == "manual"][-1]
     bodies = provider_bodies(started)
-    # DEFECT: a free text outside the template became the boundary of the session.
+    after = compactions(database, session)
+    # CONTROL: the free text outside the template is refused with its own
+    # reason, and the boundary published before it stays.
     assert len(SHORT) == 38, len(SHORT)
-    assert call and call.get("status") == 204, call
-    assert boundary.get("summary") == SHORT, boundary
+    assert call.get("status") == 400, call
+    assert "invalid" in call.get("body", ""), call
     assert len(bodies) == 1, bodies
-    record("defect-short-summary", {
+    assert len(after) == len(before), after
+    assert all(row.get("summary") != SHORT for row in after), after
+    record("control-invalid-summary", {
         "session": session,
         "http": call.get("status"),
         "length": len(SHORT),
-        "published": boundary.get("summary"),
+        "kind": "invalid",
         "providerCalls": len(bodies),
+        "boundaries": len(after),
+    })
+
+
+def control_invalid_termination(project, request, attach, record, proxy, database):
+    """A summary the provider truncated is refused and no boundary is published."""
+    session = new_session(request, project)
+    seed_system(database, session)
+    client = attach(None, session, "plan32-truncated")
+    assert client.visible("Alpha", seconds=30)
+
+    admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
+    admit(request, session, f"{TAIL} request", "plan32-answer-tail")
+
+    started = len(chat.Llm.calls)
+    wait_idle(request, session)
+    scenario = stream("manual-truncated", summary(SUMMARY))
+    scenario["finish"] = "length"
+    chat.Llm.next_scenario = scenario
+    client.submit("/compact")
+    wait_for(
+        lambda: (compact_call(proxy, session) or {}).get("status") is not None,
+        "the compaction request never returned",
+        30,
+    )
+    call = compact_call(proxy, session)
+    bodies = provider_bodies(started)
+    # CONTROL: a truncated answer never becomes the boundary.
+    assert call.get("status") == 400, call
+    assert "invalid" in call.get("body", ""), call
+    assert len(bodies) == 1, bodies
+    assert not compactions(database, session), compactions(database, session)
+    record("control-invalid-termination", {
+        "session": session,
+        "http": call.get("status"),
+        "finish": "length",
+        "kind": "invalid",
+        "providerCalls": len(bodies),
+        "boundaries": 0,
     })
 
 
@@ -386,7 +471,7 @@ def defect_no_indicator(project, request, attach, record, proxy, database):
     admit(request, session, f"{TAIL} request", "plan32-answer-tail")
 
     wait_idle(request, session)
-    scenario = held("manual-slow", DRAFT)
+    scenario = held("manual-slow", summary(DRAFT))
     chat.Llm.next_scenario = scenario
     client.submit("/compact")
     wait_for(
@@ -429,7 +514,7 @@ def defect_omitted_summary(project, request, attach, record, proxy, database):
     admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
     admit(request, session, f"{TAIL} request", "plan32-answer-tail")
 
-    chat.Llm.next_scenario = stream("manual-summary", SUMMARY)
+    chat.Llm.next_scenario = stream("manual-summary", summary(SUMMARY))
     client.submit("/compact")
     wait_for(
         lambda: any(row.get("reason") == "manual" for row in compactions(database, session)),
@@ -468,7 +553,7 @@ def defect_reconciliation_page(project, request, attach, record, proxy, database
     assert client.visible("Alpha", seconds=30)
 
     wait_idle(request, session)
-    chat.Llm.next_scenario = stream("manual-summary", SUMMARY)
+    chat.Llm.next_scenario = stream("manual-summary", summary(SUMMARY))
     proxy.faults[f"/api/session/{session}/compact"] = "drop"
     reads = len(reconciliation_reads(proxy))
     client.submit("/compact")
@@ -509,7 +594,7 @@ def control_reconciliation_page(project, request, attach, record, proxy, databas
     admit(request, session, f"{TAIL} request", "plan32-answer-tail")
 
     wait_idle(request, session)
-    chat.Llm.next_scenario = stream("manual-summary", SUMMARY)
+    chat.Llm.next_scenario = stream("manual-summary", summary(SUMMARY))
     proxy.faults[f"/api/session/{session}/compact"] = "drop"
     reads = len(reconciliation_reads(proxy))
     client.submit("/compact")
@@ -542,7 +627,7 @@ def defect_reconciliation_foreign(project, request, attach, record, proxy, datab
 
     # A boundary published by another origin, before this request starts.
     wait_idle(request, session)
-    chat.Llm.next_scenario = stream("foreign-summary", "plan32-foreign-summary")
+    chat.Llm.next_scenario = stream("foreign-summary", summary("plan32-foreign-summary"))
     request(f"/api/session/{session}/compact", method="POST", expected=204, timeout=120)
     wait_for(
         lambda: any(row.get("reason") == "manual" for row in compactions(database, session)),
@@ -584,7 +669,7 @@ def defect_reconciliation_first_query(project, request, attach, record, proxy, d
     admit(request, session, f"{TAIL} request", "plan32-answer-tail")
 
     wait_idle(request, session)
-    chat.Llm.next_scenario = stream("foreign-summary", "plan32-foreign-summary")
+    chat.Llm.next_scenario = stream("foreign-summary", summary("plan32-foreign-summary"))
     request(f"/api/session/{session}/compact", method="POST", expected=204, timeout=120)
     wait_for(
         lambda: any(row.get("reason") == "manual" for row in compactions(database, session)),
@@ -622,7 +707,7 @@ def control_cancel(project, request, attach, record, proxy, database):
     admit(request, session, f"{TAIL} request", "plan32-answer-tail")
 
     wait_idle(request, session)
-    scenario = held("manual-cancel", SUMMARY)
+    scenario = held("manual-cancel", summary(SUMMARY))
     chat.Llm.next_scenario = scenario
     client.submit("/compact")
     wait_for(
@@ -652,7 +737,7 @@ def control_busy(project, request, attach, record, proxy, database):
     admit(request, session, f"{TAIL} request", "plan32-answer-tail")
 
     wait_idle(request, session)
-    scenario = held("manual-busy", SUMMARY)
+    scenario = held("manual-busy", summary(SUMMARY))
     chat.Llm.next_scenario = scenario
     started = len(chat.Llm.calls)
 
@@ -700,7 +785,8 @@ def control_empty(project, request, attach, record, proxy, database):
 SCENARIOS = (
     ("control-window", control_window),
     ("control-previous-summary", control_previous_summary),
-    ("defect-short-summary", defect_short_summary),
+    ("control-invalid-summary", control_invalid_summary),
+    ("control-invalid-termination", control_invalid_termination),
     ("defect-no-indicator", defect_no_indicator),
     ("defect-omitted-summary", defect_omitted_summary),
     ("defect-reconciliation-page", defect_reconciliation_page),

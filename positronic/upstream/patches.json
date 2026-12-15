@@ -1671,6 +1671,7 @@
     "packages/core/src/session/schema.ts",
     "packages/core/src/session/sql.ts",
     "packages/core/src/session/store.ts",
+    "packages/core/src/session/summary.ts",
     "packages/core/src/session/title.ts",
     "packages/core/src/session/todo.ts",
     "packages/core/src/share/sql.ts",
@@ -1880,6 +1881,7 @@
     "packages/core/test/repository.test.ts",
     "packages/core/test/ripgrep.test.ts",
     "packages/core/test/session-compaction-budget-0052.test.ts",
+    "packages/core/test/session-compaction-validation-0032.test.ts",
     "packages/core/test/session-compaction.test.ts",
     "packages/core/test/session-create.test.ts",
     "packages/core/test/session-delegation-tool.test.ts",
@@ -1902,6 +1904,7 @@
     "packages/core/test/session-runner-tool-output.test.ts",
     "packages/core/test/session-runner-tool-registry.test.ts",
     "packages/core/test/session-runner.test.ts",
+    "packages/core/test/session-summary-validation.test.ts",
     "packages/core/test/session-title.test.ts",
     "packages/core/test/session-todo.test.ts",
     "packages/core/test/session-tool-progress.test.ts",
@@ -4911,6 +4914,7 @@
     "packages/tui/test/prompt/persistence.test.ts",
     "packages/tui/test/prompt/traits.test.ts",
     "packages/tui/test/routes/home-connect-0051.test.tsx",
+    "packages/tui/test/routes/session-compaction-0032.test.tsx",
     "packages/tui/test/routes/session-permissions.test.ts",
     "packages/tui/test/routes/session-submit-scroll.test.tsx",
     "packages/tui/test/runtime.test.tsx",
@@ -7950,7 +7954,7 @@
       "adr": "positronic/docs/decisions/0033-session-context.md",
       "kind": "owned",
       "path": "patches/0033-session-context-owned.patch",
-      "sha256": "45632496694af7c936c4320b109fa2faeabcf74fbb198fbd8fb8ecc694aab5b2",
+      "sha256": "ecd6a7a8c878b6ebc1abfa367df5f0bddd04d12d85294494b9b033a981695aa4",
       "files": [
         {
           "path": "packages/core/src/database/migration/20261114000000_session_placement.ts",
@@ -8037,6 +8041,12 @@
           "mode": "100644"
         },
         {
+          "path": "packages/core/src/session/summary.ts",
+          "status": "A",
+          "sha256": "75eb9eeebe4bd65c51ed1a0b56b87790bc95fa70ccc6197700cf661018a592c9",
+          "mode": "100644"
+        },
+        {
           "path": "packages/core/src/session/title.ts",
           "status": "A",
           "sha256": "5376c3cdcc7a74a136e5ec6144afde7e60025f51090c698e6fa6fdebb68ced09",
@@ -8045,7 +8055,13 @@
         {
           "path": "packages/core/test/session-compaction-budget-0052.test.ts",
           "status": "A",
-          "sha256": "0912d955a27b2f696a1c4b48168f023fca153e2388228f97b2563825066ffb20",
+          "sha256": "fb68a24e1e456de06631fd87167ccdc2864f8d7ab4330a5a9efe18396c6007ea",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/core/test/session-compaction-validation-0032.test.ts",
+          "status": "A",
+          "sha256": "605157ffb2167f57b621a13aa96b75ce62dc095fa1c380a54bfd7e9d77716eef",
           "mode": "100644"
         },
         {
@@ -8109,6 +8125,12 @@
           "mode": "100644"
         },
         {
+          "path": "packages/core/test/session-summary-validation.test.ts",
+          "status": "A",
+          "sha256": "3549b89c51250d56b056f4e1aa52ca4d85c23acee361d248a792262d09529db4",
+          "mode": "100644"
+        },
+        {
           "path": "packages/core/test/session-title.test.ts",
           "status": "A",
           "sha256": "5d1c8421bacb947b7de43252296ef0e91485909d9a2c74ff570e5cfc875658c2",
@@ -8139,18 +8161,18 @@
       "adr": "positronic/docs/decisions/0033-session-context.md",
       "kind": "upstream",
       "path": "patches/0033-session-context-upstream.patch",
-      "sha256": "0220c3e9c7178263e46d4a5ec1d06040d0be1847e8b9309cc22b5f5b37f836cc",
+      "sha256": "0d809280f68560e582e4b2a4df047f64af638a39bb0745a13ae50971e2f2b070",
       "files": [
         {
           "path": "packages/core/src/session.ts",
           "status": "M",
-          "sha256": "4609eef0d230d5e3ffa565e44d34bd09147b0bcd2ee1a7d898b37a527adcde10",
+          "sha256": "5f099e1eeb69d80794f716cf21acbdeeb67416c55f547f641fd67d071b339640",
           "mode": "100644"
         },
         {
           "path": "packages/core/src/session/compaction.ts",
           "status": "M",
-          "sha256": "118bdab12612bb896264106bd55d9cba0cf4b273616a7e8658ebef4cfa735422",
+          "sha256": "d742ca5fe9dda1f423eb37ed8fbcdbb4742bf2c126b7b1f72ebf90ae70bf42bf",
           "mode": "100644"
         },
         {
@@ -10437,7 +10459,7 @@
       "adr": "positronic/docs/decisions/0038-http-sdk.md",
       "kind": "upstream",
       "path": "patches/0038-http-sdk-upstream.patch",
-      "sha256": "093847faccbd4ac15eb87961a790bfbc5c6b12be99613ccc40218fbe48585be5",
+      "sha256": "1ebe5b57eecf6dbb9a8185b7f68d872550e67ae52509b1da07183c4cdbf16970",
       "files": [
         {
           "path": "packages/opencode/src/server/auth.ts",
@@ -10646,7 +10668,7 @@
         {
           "path": "packages/server/src/handlers/session.ts",
           "status": "M",
-          "sha256": "798c630d0013d9c2205345d7f36c8a7d3b51dcd03db64718707e92a71974cb2e",
+          "sha256": "25c31acf929a6b911cae32f43386396e35820154bf5d658c3edd2ef1ea8b1459",
           "mode": "100644"
         },
         {
@@ -10794,7 +10816,7 @@
       "adr": "positronic/docs/decisions/0040-tui-capabilities.md",
       "kind": "owned",
       "path": "patches/0040-tui-capabilities-owned.patch",
-      "sha256": "a016b623150c7a3fcbfceb3b66abbd84405557b4ff82a24d25e11fe8ce43104d",
+      "sha256": "6ed9e33a27ce5e36ca9f6836107ed525e4476de0556bb8d7245e0acecaf2f998",
       "files": [
         {
           "path": "packages/tui/src/component/prompt/commands.ts",
@@ -12252,6 +12274,12 @@
           "path": "packages/tui/test/routes/home-connect-0051.test.tsx",
           "status": "A",
           "sha256": "03498ac148446eec754026bac86628ef96810794a5fda07d8feba090dafb6cb3",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/tui/test/routes/session-compaction-0032.test.tsx",
+          "status": "A",
+          "sha256": "1b725297d2286e5617abb0210b1008b00d096f4029a862200e6a108fd9ecefb8",
           "mode": "100644"
         },
         {

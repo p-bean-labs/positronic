@@ -200,6 +200,35 @@ const textTurn = (id: string, text: string): LLMEvent[] => [
   LLMEvent.finish({ reason: "stop" }),
 ]
 
+/** A provider summary that follows the template the manual path validates. */
+const summaryTurn = (id: string, marker: string): LLMEvent[] =>
+  textTurn(
+    id,
+    [
+      "## Objective",
+      `- Continue the work recorded by ${marker}`,
+      "",
+      "## Important Details",
+      `- ${marker}`,
+      "",
+      "## Work State",
+      "### Completed",
+      `- ${marker}`,
+      "",
+      "### Active",
+      "- (none)",
+      "",
+      "### Blocked",
+      "- (none)",
+      "",
+      "## Next Move",
+      "1. (none)",
+      "",
+      "## Relevant Files",
+      "- (none)",
+    ].join("\n"),
+  )
+
 const overflowTurn = (): LLMEvent[] => [
   LLMEvent.stepStart({ index: 0 }),
   LLMEvent.providerError({ message: "prompt too long", classification: "context-overflow" }),
@@ -579,7 +608,7 @@ describe("manual V2 compaction (issue 0049)", () => {
         const session = yield* SessionV2.Service
         responses = [
           textTurn("text-turn", "Answer"),
-          textTurn("text-summary", "SUMMARY_MARKER of the older turn"),
+          summaryTurn("text-summary", "SUMMARY_MARKER of the older turn"),
           textTurn("text-next", "next"),
         ]
         yield* session.prompt({
@@ -599,11 +628,11 @@ describe("manual V2 compaction (issue 0049)", () => {
         expect(summary).toContain("OLDER_MARKER")
         expect(summary).toContain("LATEST_MARKER")
         const boundary = (yield* session.context(sessionID)).find((message) => message.type === "compaction")
-        expect(boundary).toMatchObject({
-          reason: "manual",
-          summary: "SUMMARY_MARKER of the older turn",
-        })
-        if (boundary?.type === "compaction") expect(boundary.recent).toContain("[Assistant]: Answer")
+        expect(boundary).toMatchObject({ reason: "manual" })
+        if (boundary?.type === "compaction") {
+          expect(boundary.summary).toContain("SUMMARY_MARKER of the older turn")
+          expect(boundary.recent).toContain("[Assistant]: Answer")
+        }
 
         const refused = yield* session.compact({ sessionID }).pipe(Effect.flip)
         expect(refused).toMatchObject({ _tag: "Session.CompactRejectedError", reason: "empty" })

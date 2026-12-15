@@ -95,12 +95,89 @@ As regressões marcam com `failing` a asserção do comportamento desejado. O ma
 
 ## Fase 1 — Validar a saída manual
 
-- [ ] Alinhar o validador ao `SUMMARY_TEMPLATE`. Exigir a hierarquia e ordem de `Objective`, `Important Details`, `Work State` com `Completed`, `Active` e `Blocked`, `Next Move` e `Relevant Files`. Exigir objetivo preenchido e aceitar `(none)` nos campos em que o template o permite. Aceitar resumo conciso e variações equivalentes de Markdown. Reconhecer uma cerca externa, se suportada, sem contar cabeçalhos de trechos de código internos como seções.
-- [ ] Rejeitar cancelamento, erro no stream e término conhecido por limite de saída, filtro ou estado incompatível com resumo. Definir, com fixtures das rotas suportadas, quando um término ausente ou `unknown` é aceitável. Distinguir esse caso de um protocolo que deveria ter enviado o evento terminal, mas perdeu a conexão. Cobrir um template completo seguido de `length` e outro seguido de erro.
-- [ ] Rejeitar seções ausentes, placeholders do template, texto solto de 38 caracteres e a saída de falso histórico vazio reproduzida com entrada não vazia. O validador verifica forma e término. A preservação de fatos no resumo e no próximo turno é verificada com marcadores em fixtures representativas.
-- [ ] Aplicar a validação ao caminho `manual` antes de `Ended`, pois o resumidor também atende ao fluxo automático e à recuperação por estouro. Dar à saída inválida um motivo tipado distinto de falha do provedor, cancelamento, falta de material e orçamento insuficiente. Manter o resumo anterior, a época e a fronteira quando a tentativa falhar. Fixar regressões da compactação automática e da recuperação por estouro, inclusive com provedores que reportam finalização de formas diferentes.
+- [x] Alinhar o validador ao `SUMMARY_TEMPLATE`. Exigir a hierarquia e ordem de `Objective`, `Important Details`, `Work State` com `Completed`, `Active` e `Blocked`, `Next Move` e `Relevant Files`. Exigir objetivo preenchido e aceitar `(none)` nos campos em que o template o permite. Aceitar resumo conciso e variações equivalentes de Markdown. Reconhecer uma cerca externa, se suportada, sem contar cabeçalhos de trechos de código internos como seções.
+- [x] Rejeitar cancelamento, erro no stream e término conhecido por limite de saída, filtro ou estado incompatível com resumo. Definir, com fixtures das rotas suportadas, quando um término ausente ou `unknown` é aceitável. Distinguir esse caso de um protocolo que deveria ter enviado o evento terminal, mas perdeu a conexão. Cobrir um template completo seguido de `length` e outro seguido de erro.
+- [x] Rejeitar seções ausentes, placeholders do template, texto solto de 38 caracteres e a saída de falso histórico vazio reproduzida com entrada não vazia. O validador verifica forma e término. A preservação de fatos no resumo e no próximo turno é verificada com marcadores em fixtures representativas.
+- [x] Aplicar a validação ao caminho `manual` antes de `Ended`, pois o resumidor também atende ao fluxo automático e à recuperação por estouro. Dar à saída inválida um motivo tipado distinto de falha do provedor, cancelamento, falta de material e orçamento insuficiente. Manter o resumo anterior, a época e a fronteira quando a tentativa falhar. Fixar regressões da compactação automática e da recuperação por estouro, inclusive com provedores que reportam finalização de formas diferentes.
 
 **Entrega.** Validação do Core coberta, com o próximo turno inalterado nas tentativas inválidas e livre para continuar com um resumo válido e conciso.
+
+O validador vive em `packages/core/src/session/summary.ts`, ao lado do próprio `SUMMARY_TEMPLATE`. As seções exigidas e os placeholders recusados são lidos do template, e não escritos de novo: uma mudança no template não pode deixar o validador conferindo uma forma antiga. O resumidor passou a importar o template de lá, e a requisição enviada ao provedor continua byte a byte igual.
+
+### Regras do validador
+
+| Regra | Comportamento |
+| --- | --- |
+| Estrutura | `Objective`, `Important Details`, `Work State` com `Completed`, `Active` e `Blocked`, `Next Move` e `Relevant Files`, nesta ordem. Seção ausente, repetida ou fora de ordem é recusada. |
+| Hierarquia | As seções de primeiro nível usam o mesmo nível de título; as três seções de `Work State` usam exatamente um nível abaixo. |
+| Objetivo | `Objective` precisa de conteúdo real. `(none)` e os placeholders do template são recusados. |
+| Seções opcionais | Uma seção que o template não nomeia é tolerada; a leitura ignora o conteúdo dela. |
+| Variações | `*`, `+` e `1.` são equivalentes a `-`. Um nível de título diferente do template é aceito se a hierarquia for preservada. |
+| Cerca externa | Uma cerca que envolve a resposta inteira é aberta antes da leitura. |
+| Bloco de código | Um cabeçalho dentro de um bloco cercado pertence ao bloco e não conta como seção. |
+| Placeholders | O texto de orientação entre colchetes é recusado. Um colchete curto, como `[config.json]`, é lido como caminho. |
+| Histórico vazio | A janela resumida do caminho manual é sempre não vazia, então o resumo precisa carregar ao menos um fato. Se todas as seções de estado dizem `(none)`, a resposta nega um histórico que existe e é recusada. |
+
+### Término do provedor
+
+O validador separa o fim do turno da forma da resposta. As rotas suportadas emitem o evento terminal `Finish`, e a razão que ele carrega decide.
+
+| Término | Decisão | Fundamento nas rotas suportadas |
+| --- | --- | --- |
+| `stop` | publica | o provedor confirma o fim do turno |
+| `unknown` | publica | o turno terminou, mas o protocolo não mapeou a razão: servidor compatível com OpenAI com `finish_reason` próprio, delta do Anthropic sem `stop_reason`, razão de parada não mapeada no Bedrock ou no Gemini |
+| `length` | recusa | a saída foi truncada pelo limite de tokens |
+| `content-filter` | recusa | o provedor filtrou a resposta |
+| `tool-calls` | recusa | o modelo pediu ferramenta em vez de resumir |
+| `error` | recusa | o provedor reportou erro no turno |
+| evento terminal ausente | recusa | o fluxo terminou sem o protocolo fechar o turno: a conexão se perdeu antes do evento final |
+
+A distinção pedida pelo plano é essa: `unknown` é um evento terminal que chegou, e o formato da resposta decide se ele serve; a ausência do evento terminal é uma conexão perdida, e a recusa é obrigatória.
+
+### Motivo tipado
+
+A recusa da saída inválida tem um motivo próprio, distinto dos motivos que já existiam.
+
+| Motivo | Origem | Resposta HTTP |
+| --- | --- | --- |
+| `invalid` | a resposta do provedor não serve como resumo | 400 `InvalidRequestError` com `kind` `invalid` |
+| `failed` | erro no stream do provedor | 500 `UnknownError` |
+| `canceled` | a operação foi interrompida | 400 `InvalidRequestError` |
+| `lost` | a posse da sessão foi perdida | 400 `InvalidRequestError` |
+| `empty` | não há material elegível | 400 `InvalidRequestError` |
+| `unavailable` | modelo ou orçamento indisponível | 503 `ServiceUnavailableError` |
+
+O motivo mais fino, que distingue forma, término, objetivo e histórico vazio, fica no aviso do Core com a sessão e o término observados. Ele chega à TUI quando a Fase 2 der ao desfecho um registro consultável.
+
+### Escopo da validação
+
+A validação vale para o caminho `manual`, antes de `Ended`. O fluxo automático e a recuperação por estouro seguem publicando a resposta que receberam. A razão é o efeito de uma recusa nesses dois caminhos: sem fronteira nova, a sessão continua crescendo e o próximo turno estoura o contexto, o que é pior do que uma fronteira imperfeita. A recusa é segura no caminho manual, porque o operador pediu a compactação e a sessão não precisa do resumo para continuar. Regressões fixam esse limite nos dois caminhos.
+
+### Regressões automatizadas
+
+| Regressão | Arquivo | O que fixa |
+| --- | --- | --- |
+| Forma e término do validador | [Validador do resumo](../../../packages/core/test/session-summary-validation.test.ts) | Estrutura, hierarquia, objetivo, placeholders, histórico vazio, texto solto, cerca externa, bloco de código, variações de Markdown e as seis decisões de término |
+| Caminho manual do resumidor | [Validação do resumo](../../../packages/core/test/session-compaction-validation-0032.test.ts) | Resposta fora do template, truncada e sem evento terminal recusadas com `invalid`; resumo no template publicado; término `unknown` aceito; resumo anterior, época e fronteira preservados na falha; caminho automático e recuperação por estouro seguem publicando |
+
+O marcador `failing` que a Fase 0 deixou na regressão do resumo de 38 caracteres foi removido: a asserção do comportamento desejado passa a ser a asserção normal do teste.
+
+### Fixture
+
+O harness da Fase 0 serve, a partir de agora, uma resposta no template para a compactação, com o marcador do plano dentro das seções de estado. O cenário `defect-short-summary` virou o controle `control-invalid-summary`: a mesma resposta de 38 caracteres é recusada com `400` e `kind` `invalid`, a fronteira publicada antes continua valendo e nenhuma fronteira nova aparece. O cenário novo `control-invalid-termination` termina a resposta do provedor com `length` e registra a mesma recusa sem fronteira.
+
+| Cenário | Resultado observado |
+| --- | --- |
+| `control-window` | `204`, uma chamada ao provedor, fronteira com o resumo no template, e o turno seguinte com o resumo, a cauda e a atualização de contexto de sistema, sem a cabeça resumida |
+| `control-invalid-summary` | `400`, `kind` `invalid`, uma chamada ao provedor, uma fronteira, que é a publicada antes da tentativa |
+| `control-invalid-termination` | `400`, `kind` `invalid`, término `length`, uma chamada ao provedor, nenhuma fronteira |
+
+### Limites
+
+- A prova é do checkout, sem release nativa candidata. A versão reportada pela autoridade é `local`.
+- A recusa do histórico vazio atinge também a conversa triviais cujo resumo legítimo não carrega nenhum fato. O operador recebe a recusa e pode repetir a compactação.
+- O motivo tipado chega à TUI como `invalid`, sem a distinção entre forma e término. A distinção fina depende do registro de operação da Fase 2.
+- O caminho automático e a recuperação por estouro seguem sem validação, por decisão de escopo e pelo efeito de uma recusa nesses caminhos.
 
 ## Fase 2 — Registrar a operação sem alterar a janela do runner
 
@@ -153,3 +230,4 @@ As regressões marcam com `failing` a asserção do comportamento desejado. O ma
 
 - **Revisão documental no checkout `58b8f7396e`.** Confirmados no código o descarte de mensagens de compactação V2 pelo adaptador da tela, a seleção de fronteira só pelo tipo da linha e a limitação da heurística de reconciliação à primeira página. Fixadas as decisões de manter o POST síncrono e separar o registro da operação da fronteira. As fases acima seguem pendentes de execução.
 - **Fase 0 executada no checkout `cf832051af21e192ee8419898a49c123967adfd5`.** Harness novo `positronic/tests/plan32_phase0.py`, acionado pela flag `--plan32` do harness do Plano 30, com servidor, TUI, banco e provedor de fixture sob Bun 1.4.2 e marcadores sintéticos `plan32-previous-summary`, `plan32-head`, `plan32-tail`, `plan32-system` e `plan32-v1`. Os doze cenários passaram e a evidência ficou em `/tmp/positronic-plan29-7ukk4j9e`. Defeitos reproduzidos: o resumidor aceitou uma saída de 38 caracteres fora do template e a fronteira `manual` a publicou; a tela não mostrou indicador durante a chamada lenta; a fronteira concluída não apareceu na sessão viva, na reaberta nem na página antiga; a reconciliação perdeu a fronteira fora da primeira página de 50, atribuiu a fronteira de outra origem e transformou a falha 500 da primeira consulta em conjunto vazio. Controles fixados: seleção de janela V2 em sessão mista, correlação de resposta, eventos, projeção e próximo turno, resumo anterior com cauda, reconciliação de resposta perdida dentro da primeira página, cancelamento antes da publicação, 409 por posse concorrente e recusa sem chamada ao modelo quando falta material elegível. Regressões automatizadas com marcador `failing`: `packages/core/test/session-compaction-validation-0032.test.ts` (7 testes) e `packages/tui/test/routes/session-compaction-0032.test.tsx` (4 testes). Verificado com Bun 1.4.2: `packages/core` com 1281 testes e 10 falhas pré-existentes, idênticas às 10 da árvore sem a regressão nova (1274 testes); `packages/tui` com 993 testes, 992 passando, 1 ignorado e nenhuma falha; `bun typecheck` limpo em `core` e `tui`. Nenhum código de produção mudou, então o SDK e o catálogo do fork não foram regenerados. Limites: a prova é do checkout, sem release nativa candidata; a corrida entre as duas leituras da reconciliação é reproduzida por respostas de fixture, porque a corrida real não é determinística; a omissão da tela é lida por reconstrução do viewport a partir das escritas de cursor, porque o fluxo bruto de bytes perde caracteres sobrescritos; o defeito do indicador é observado com o provedor aberto e a espera de 30 segundos da fixture. As Fases 1 a 5 seguem pendentes de execução.
+- **Fase 1 executada no checkout `95836c6e5bdf85f79f70ebe4c61e777affc9fd10`.** Validador novo em `packages/core/src/session/summary.ts`, com o `SUMMARY_TEMPLATE` movido para lá e as seções exigidas e os placeholders recusados lidos do próprio template; o texto entregue ao provedor continua byte a byte igual. O caminho `manual` valida a resposta antes de `Ended`: forma, hierarquia, objetivo, placeholders, histórico vazio e término. Termo aceito: `stop` e `unknown`; recusados: `length`, `content-filter`, `tool-calls`, `error` e a ausência do evento terminal, que é a conexão perdida. Motivo novo e tipado `invalid`, com 400 e `kind` `invalid` na rota HTTP, distinto de `failed`, `canceled`, `empty` e `unavailable`. O marcador `failing` da regressão da Fase 0 foi removido. Regressões: `packages/core/test/session-summary-validation.test.ts` (19 testes) e `packages/core/test/session-compaction-validation-0032.test.ts` (13 testes); a fixture da regressão de 0049 em `packages/core/test/session-compaction-budget-0052.test.ts` passou a servir um resumo no template, porque o texto solto que ela usava deixou de ser uma resposta aceitável. Fixture: o harness serve um resumo no template e tem os cenários `control-invalid-summary` e `control-invalid-termination`; os treze cenários passaram e a evidência ficou em `/tmp/positronic-plan29-yrp9jpjv`. Verificado com Bun 1.4.2: `packages/core` com 1306 testes, 1296 passando e as mesmas 10 falhas pré-existentes; `packages/tui` com 993 testes, 992 passando, 1 ignorado e nenhuma falha; `bun typecheck` limpo em `core`, `server` e `tui`; `check:arch` e `docs:capabilities:check` verdes. O catálogo do fork foi regenerado, porque a regressão de 0049 é fonte incorporada, e a ADR 0033 registra a mudança. Limites: a recusa do histórico vazio alcança a conversa triviais; o motivo chega à TUI como `invalid`, sem a distinção fina entre forma e término; o caminho automático e a recuperação por estouro seguem sem validação, por decisão de escopo. As Fases 2 a 5 seguem pendentes de execução.

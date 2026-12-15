@@ -18032,7 +18032,7 @@ index c3f25ab0dfc395295f46637debe31960bec2cd29..9b3fe90b86933098551d22fe18419453
        )
    }),
 diff --git c/packages/server/src/handlers/session.ts i/packages/server/src/handlers/session.ts
-index 5b7d354b04fc32567e41582e6a8e74537be6e57d..c0db13114458cbd309e553a9f02395ab2cc81b45 100644
+index 5b7d354b04fc32567e41582e6a8e74537be6e57d..1c6959dc562ffbbf8a643f8e7a4b8ec6d340e021 100644
 --- c/packages/server/src/handlers/session.ts
 +++ i/packages/server/src/handlers/session.ts
 @@ -6,6 +6,7 @@ import { SessionsCursor } from "@opencode-ai/protocol/groups/session"
@@ -18094,7 +18094,7 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..c0db13114458cbd309e553a9f02395ab
                ),
            }
          }),
-@@ -189,6 +205,27 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+@@ -189,6 +205,28 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                  }),
                ),
              ),
@@ -18111,6 +18111,7 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..c0db13114458cbd309e553a9f02395ab
 +                failed: "The summary request failed",
 +                canceled: "The summary was canceled",
 +                lost: "The summary was canceled",
++                invalid: "The summary was invalid and no boundary was published",
 +              }[error.reason]
 +              if (error.reason === "busy" || error.reason === "delegated")
 +                return Effect.fail(new ConflictError({ message, resource: error.sessionID }))
@@ -18122,7 +18123,7 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..c0db13114458cbd309e553a9f02395ab
            )
            return HttpApiSchema.NoContent.make()
          }),
-@@ -222,6 +259,9 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+@@ -222,6 +260,9 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
          Effect.fn(function* (ctx) {
            return {
              data: yield* session.revert.stage({ ...ctx.params, ...ctx.payload }).pipe(
@@ -18132,7 +18133,7 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..c0db13114458cbd309e553a9f02395ab
                Effect.catchTag(
                  "Session.NotFoundError",
                  (error) =>
-@@ -239,6 +279,10 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+@@ -239,6 +280,10 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                      message: `Message not found: ${error.messageID}`,
                    }),
                ),
@@ -18143,7 +18144,7 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..c0db13114458cbd309e553a9f02395ab
                Effect.catchTag("Snapshot.Error", (error) => {
                  const ref = `err_${crypto.randomUUID().slice(0, 8)}`
                  return Effect.logError("failed to stage session revert", { cause: error }).pipe(
-@@ -260,6 +304,9 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+@@ -260,6 +305,9 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
          "session.revert.clear",
          Effect.fn(function* (ctx) {
            yield* session.revert.clear(ctx.params.sessionID).pipe(
@@ -18153,7 +18154,7 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..c0db13114458cbd309e553a9f02395ab
              Effect.catchTag(
                "Session.NotFoundError",
                (error) =>
-@@ -268,6 +315,10 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+@@ -268,6 +316,10 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                    message: `Session not found: ${error.sessionID}`,
                  }),
              ),
@@ -18164,7 +18165,7 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..c0db13114458cbd309e553a9f02395ab
              Effect.catchTag("Snapshot.Error", (error) => {
                const ref = `err_${crypto.randomUUID().slice(0, 8)}`
                return Effect.logError("failed to clear session revert", { cause: error }).pipe(
-@@ -365,7 +416,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+@@ -365,7 +417,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
        .handle(
          "session.interrupt",
          Effect.fn(function* (ctx) {

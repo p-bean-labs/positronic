@@ -218,6 +218,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                 failed: "The summary request failed",
                 canceled: "The summary was canceled",
                 lost: "The summary was canceled",
+                invalid: "The summary was invalid and no boundary was published",
               }[error.reason]
               if (error.reason === "busy" || error.reason === "delegated")
                 return Effect.fail(new ConflictError({ message, resource: error.sessionID }))

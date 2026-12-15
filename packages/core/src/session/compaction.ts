@@ -1,6 +1,6 @@
 export * as SessionCompaction from "./compaction"
 
-import { LLM, LLMError, LLMEvent, Message, type LLMRequest, type Model } from "@opencode-ai/llm"
+import { LLM, LLMError, LLMEvent, Message, type FinishReason, type LLMRequest, type Model } from "@opencode-ai/llm"
 import { DateTime, Effect, Stream } from "effect"
 import type { Config } from "../config"
 import type { Database } from "../database/database"
@@ -9,6 +9,7 @@ import { SessionEvent } from "./event"
 import { SessionHistory } from "./history"
 import { SessionMessage } from "./message"
 import { SessionSchema } from "./schema"
+import { SessionSummary } from "./summary"
 import { Token } from "../util/token"
 
 type DatabaseService = Database.Interface["db"]
@@ -17,37 +18,6 @@ const DEFAULT_BUFFER = 20_000
 const DEFAULT_KEEP_TOKENS = 8_000
 const TOOL_OUTPUT_MAX_CHARS = 2_000
 const SUMMARY_OUTPUT_TOKENS = 4_096
-const SUMMARY_TEMPLATE = `Output exactly the Markdown structure shown inside <template> and keep the section order unchanged. Do not include the <template> tags in your response.
-<template>
-## Objective
-- [one or two brief sentences describing what the user is trying to accomplish]
-
-## Important Details
-- [constraints/preferences, decisions and why, important facts/assumptions, exact context needed to continue, or "(none)"]
-
-## Work State
-### Completed
-- [finished work, verified facts, or changes made; otherwise "(none)"]
-
-### Active
-- [current work, partial changes, or investigation state; otherwise "(none)"]
-
-### Blocked
-- [blockers, failing commands, or unknowns; otherwise "(none)"]
-
-## Next Move
-1. [immediate concrete action, or "(none)"]
-2. [next action if known, or "(none)"]
-
-## Relevant Files
-- [file or directory path: why it matters, or "(none)"]
-</template>
-
-Rules:
-- Keep every section, even when empty.
-- Use terse bullets, not prose paragraphs.
-- Preserve exact file paths, symbols, commands, error strings, URLs, and identifiers when known.
-- Do not mention the summary process or that context was compacted.`
 const SUMMARY_UPDATE_INSTRUCTIONS = `The <prior-summary> summarizes everything that happened before the <conversation>. Construct a new summary that combines both. The <prior-summary> is discarded after this: anything you do not carry into the new summary is lost.
 
 When combining:
@@ -86,7 +56,7 @@ type Input = {
   readonly owns?: Effect.Effect<boolean>
 }
 
-export type ManualOutcome = "compacted" | "empty" | "unavailable" | "ambiguous" | "failed" | "lost"
+export type ManualOutcome = "compacted" | "empty" | "unavailable" | "ambiguous" | "failed" | "lost" | "invalid"
 
 /** JSON length of one value, matching `JSON.stringify(value).length`. */
 const jsonLength = (value: unknown) => {
@@ -232,13 +202,13 @@ export const buildPrompt = (input: { readonly previousSummary?: string; readonly
     return [
       conversation,
       "Create a new anchored summary from the conversation history in the <conversation> tags above so another coding agent can continue the work.",
-      SUMMARY_TEMPLATE,
+      SessionSummary.TEMPLATE,
     ].join("\n\n")
   return [
     conversation,
     `Here is the summary of the conversation before the <conversation> above:\n\n<prior-summary>\n${input.previousSummary}\n</prior-summary>`,
     SUMMARY_UPDATE_INSTRUCTIONS,
-    SUMMARY_TEMPLATE,
+    SessionSummary.TEMPLATE,
   ].join("\n\n")
 }
 
@@ -273,6 +243,7 @@ export const make = (dependencies: Dependencies) => {
 
     const chunks: string[] = []
     let failed = false
+    let finish: FinishReason | undefined
     const summarized = yield* dependencies.llm
       .stream(
         LLM.request({
@@ -286,6 +257,7 @@ export const make = (dependencies: Dependencies) => {
       .pipe(
         Stream.runForEach((event) => {
           if (LLMEvent.is.providerError(event)) failed = true
+          if (LLMEvent.is.finish(event)) finish = event.reason
           if (!LLMEvent.is.textDelta(event)) return Effect.void
           chunks.push(event.text)
           if (input.reason !== "manual") return Effect.void
@@ -303,9 +275,23 @@ export const make = (dependencies: Dependencies) => {
         Effect.as(true),
         Effect.catchTag("LLM.Error", () => Effect.succeed(false)),
       )
-    const summary = chunks.join("")
-    if (!summarized || failed || !summary.trim()) return "failed" as const
+    const summary = chunks.join("").trim()
+    if (!summarized || failed || !summary) return "failed" as const
     if (input.owns && !(yield* input.owns)) return "lost" as const
+    // The manual path is the one the operator asked for, so an answer that
+    // cannot carry the work state is refused instead of becoming the
+    // boundary the next turn consumes.
+    if (input.reason === "manual") {
+      const validation = SessionSummary.validate({ text: summary, finish })
+      if (!validation.ok) {
+        yield* Effect.logWarning("manual compaction refused an unusable summary", {
+          sessionID: input.sessionID,
+          reason: validation.reason,
+          finish: finish ?? "missing",
+        })
+        return "invalid" as const
+      }
+    }
     yield* dependencies.events.publish(SessionEvent.Compaction.Ended, {
       sessionID: input.sessionID,
       messageID,

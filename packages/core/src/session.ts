@@ -127,7 +127,17 @@ export class PlacementRevertError extends Schema.TaggedErrorClass<PlacementRever
 
 export class CompactRejectedError extends Schema.TaggedErrorClass<CompactRejectedError>()("Session.CompactRejectedError", {
   sessionID: SessionSchema.ID,
-  reason: Schema.Literals(["busy", "empty", "unavailable", "ambiguous", "delegated", "failed", "canceled", "lost"]),
+  reason: Schema.Literals([
+    "busy",
+    "empty",
+    "unavailable",
+    "ambiguous",
+    "delegated",
+    "failed",
+    "canceled",
+    "lost",
+    "invalid",
+  ]),
 }) {}
 
 export type PlacementState = {
