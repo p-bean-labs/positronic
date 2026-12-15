@@ -21,12 +21,77 @@ A cópia local em `~/Work/opencode-dev/` declara a versão 2.5.1 e está sem met
 
 ## Fase 0 — Reproduzir os defeitos e fixar os controles
 
-- [ ] Usar o harness do Plano 30 com servidor, TUI, banco e provedor de fixture sob Bun 1.4.2. Registrar SHA e versão do artefato que atende à tela. Usar marcadores sintéticos no resumo anterior, trecho resumido, cauda, mensagens V1 e atualizações do contexto de sistema. [Harness](../../tests/tui_harmonization_phase6.py)
-- [ ] Correlacionar resposta HTTP, eventos, projeção e janela do próximo turno. Reproduzir como defeitos o aceite de saída curta fora do template, a falta de indicador numa chamada lenta e a omissão de um resumo concluído na tela, inclusive após reabertura e Page Up.
-- [ ] Reproduzir a reconciliação incorreta com mais de 50 mensagens, resposta HTTP perdida após a publicação e outra compactação ocorrendo entre as leituras. Validar também a falha da primeira consulta.
-- [ ] Fixar como controles os comportamentos que já funcionam. Conferir a seleção de janela V2 em sessão mista, o resumo anterior e a cauda, o cancelamento antes da publicação, o 409 por posse concorrente e a recusa sem chamada ao modelo quando faltar material elegível. Reusar evidência existente quando o contrato e o caminho exercitado forem os mesmos.
+- [x] Usar o harness do Plano 30 com servidor, TUI, banco e provedor de fixture sob Bun 1.4.2. Registrar SHA e versão do artefato que atende à tela. Usar marcadores sintéticos no resumo anterior, trecho resumido, cauda, mensagens V1 e atualizações do contexto de sistema. [Harness](../../tests/tui_harmonization_phase6.py)
+- [x] Correlacionar resposta HTTP, eventos, projeção e janela do próximo turno. Reproduzir como defeitos o aceite de saída curta fora do template, a falta de indicador numa chamada lenta e a omissão de um resumo concluído na tela, inclusive após reabertura e Page Up.
+- [x] Reproduzir a reconciliação incorreta com mais de 50 mensagens, resposta HTTP perdida após a publicação e outra compactação ocorrendo entre as leituras. Validar também a falha da primeira consulta.
+- [x] Fixar como controles os comportamentos que já funcionam. Conferir a seleção de janela V2 em sessão mista, o resumo anterior e a cauda, o cancelamento antes da publicação, o 409 por posse concorrente e a recusa sem chamada ao modelo quando faltar material elegível. Reusar evidência existente quando o contrato e o caminho exercitado forem os mesmos.
 
 **Entrega.** Regressões que falham pelo mecanismo esperado e controles que registram as garantias atuais.
+
+### Baseline registrado
+
+| Item | Valor |
+| --- | --- |
+| SHA do checkout | `cf832051af21e192ee8419898a49c123967adfd5` |
+| Bun | 1.4.2, pin de `packageManager` e do script de build nativo |
+| Autoridade | Servida a partir do checkout, sem build de release. `/global/health` reporta a versão `local`. |
+| Comando | `python3 positronic/tests/tui-harmonization-baseline.py --bun /home/bill/.bun/bin/bun --plan32` |
+| Evidência | `/tmp/positronic-plan29-7ukk4j9e`, com `result.json`, `traffic.json`, `provider-calls.jsonl` e uma transcrição ANSI por cliente |
+| Ambiente | HOME, XDG, projeto, SQLite, porta e credenciais descartáveis por ensaio. O provedor é a fixture de chat do Plano 30, que registra ordem, URL e corpo de cada pedido. |
+
+O harness novo é `positronic/tests/plan32_phase0.py`, acionado pela flag `--plan32` do harness do Plano 30. Ele reutiliza o proxy e o provedor existentes e acrescenta três recursos opt-in: a falha de antes da autoridade (`drop-before`), uma sequência de respostas de fixture por rota e leitura, e o registro dos corpos enviados ao provedor. Nenhum outro caminho do harness muda.
+
+A janela V2 é construída com prompts reais, porque a sequência projetada de uma mensagem é a sequência do evento durável que a produziu. Uma fronteira publicada pelo runner fica acima dos turnos que resume, e o turno seguinte consome o resumo e a cauda em vez da cabeça resumida.
+
+### Marcadores sintéticos
+
+| Peça | Marcador | Onde |
+| --- | --- | --- |
+| Resumo anterior | `plan32-previous-summary` | fronteira publicada pela primeira compactação, lida como `<prior-summary>` |
+| Trecho resumido | `plan32-head` | turno de usuário com 40 mil caracteres de preenchimento, acima do orçamento de retenção |
+| Cauda | `plan32-tail` | último turno de usuário, retido |
+| Atualização de contexto de sistema | `plan32-system` | linha projetada de tipo `system` acima da janela resumida |
+| Mensagens V1 | `plan32-v1` | linhas legadas de `message` e `part`, legíveis só pela rota V1 |
+
+### Defeitos reproduzidos
+
+| Defeito | Mecanismo observado | Evidência |
+| --- | --- | --- |
+| Saída curta fora do template vira fronteira | O resumidor aceita qualquer texto não vazio: o POST devolveu 204 e a fronteira `manual` passou a carregar as 38 caracteres de `the summary skipped the whole template`. | `defect-short-summary` |
+| Falta indicador na chamada lenta | Com o provedor aberto, a tela não mostra `compact`, `summar` nem o rascunho do resumo enquanto o POST está em voo. | `defect-no-indicator` |
+| Resumo concluído ausente da tela | A fronteira é durável e a projeção a grava, mas o divisor não aparece na sessão viva, na sessão reaberta nem na página antiga. | `defect-omitted-summary` |
+| Reconciliação perde a fronteira fora da primeira página | Com 55 mensagens, a fronteira publicada fica fora da página de 50 que a reconciliação lê. O cliente respondeu com o erro, não com a publicação. | `defect-reconciliation-page` |
+| Reconciliação atribui a fronteira de outra origem | A leitura de antes da requisição devolveu o conjunto vazio e a de depois devolveu a fronteira de outra origem. O cliente anunciou "published" sem ter publicado nada. | `defect-reconciliation-foreign` |
+| Falha da primeira consulta vira conjunto vazio | A primeira leitura devolveu 500 e virou conjunto vazio; a fronteira de outra origem bastou para o cliente afirmar a publicação. | `defect-reconciliation-first-query` |
+
+### Controles fixados
+
+| Controle | Resultado | Evidência |
+| --- | --- | --- |
+| Seleção de janela V2 em sessão mista | Uma chamada ao provedor, com a cabeça e a atualização de contexto de sistema, sem a cauda e sem o histórico V1. | `control-window` |
+| Correlação de resposta, eventos, projeção e próximo turno | POST 204, `session.next.compaction.started.1` e `session.next.compaction.ended.1` duráveis, fronteira `manual` com o resumo e a cauda, e o turno seguinte com o resumo, a cauda e a atualização de sistema, sem a cabeça resumida. | `control-window` |
+| Resumo anterior e cauda | A segunda compactação leu o resumo da primeira em `<prior-summary>` e a cauda retida no contexto anterior. | `control-previous-summary` |
+| Resposta HTTP perdida dentro da primeira página | O cliente informou a publicação depois de reconciliar. | `control-reconciliation-page` |
+| Cancelamento antes da publicação | A interrupção deixou zero fronteiras. | `control-cancel` |
+| Posse concorrente | O segundo pedido recebeu 409 e nenhuma chamada ao provedor. | `control-busy` |
+| Falta de material elegível | O pedido recebeu 400 e nenhuma chamada ao provedor. | `control-empty` |
+
+### Regressões automatizadas
+
+As regressões marcam com `failing` a asserção do comportamento desejado. O marcador faz o teste passar enquanto o defeito existe e falhar quando a correção chegar, exigindo a remoção do marcador.
+
+| Regressão | Arquivo | Controles no mesmo arquivo |
+| --- | --- | --- |
+| O resumidor recusa um resumo de 38 caracteres fora do template | [Validação do resumo](../../../packages/core/test/session-compaction-validation-0032.test.ts) | Resumo no template aceito e publicado; resumo anterior e cauda fora da cabeça; erro do provedor; resumo em branco; posse perdida; sessão sem material elegível |
+| Uma compactação V2 concluída vira linha da transcrição | [Tela da compactação](../../../packages/tui/test/routes/session-compaction-0032.test.tsx) | Turnos de usuário e assistente preservados; a compactação nunca vira turno fictício |
+
+### Limites
+
+- A prova é do checkout. Não houve release nativa candidata, e a versão reportada pela autoridade é `local`.
+- O defeito da reconciliação com outra origem usa respostas de fixture para as duas leituras da reconciliação, porque a corrida real entre leituras não é determinística. A fronteira publicada por outra origem é real, do mesmo banco e da mesma autoridade.
+- A omissão da tela é observada por reconstrução do viewport a partir das escritas de cursor do cliente. O fluxo bruto de bytes perde caracteres que um quadro seguinte sobrescreve, e por isso não serve para ler a tela.
+- O defeito do indicador é observado com o provedor aberto e sem resposta final. O tempo de espera do provedor da fixture é de 30 segundos.
+- A fase não observa a qualidade do resumo: o validador do template é matéria da Fase 1.
 
 ## Fase 1 — Validar a saída manual
 
@@ -87,3 +152,4 @@ A cópia local em `~/Work/opencode-dev/` declara a versão 2.5.1 e está sem met
 ## Registro de revisão
 
 - **Revisão documental no checkout `58b8f7396e`.** Confirmados no código o descarte de mensagens de compactação V2 pelo adaptador da tela, a seleção de fronteira só pelo tipo da linha e a limitação da heurística de reconciliação à primeira página. Fixadas as decisões de manter o POST síncrono e separar o registro da operação da fronteira. As fases acima seguem pendentes de execução.
+- **Fase 0 executada no checkout `cf832051af21e192ee8419898a49c123967adfd5`.** Harness novo `positronic/tests/plan32_phase0.py`, acionado pela flag `--plan32` do harness do Plano 30, com servidor, TUI, banco e provedor de fixture sob Bun 1.4.2 e marcadores sintéticos `plan32-previous-summary`, `plan32-head`, `plan32-tail`, `plan32-system` e `plan32-v1`. Os doze cenários passaram e a evidência ficou em `/tmp/positronic-plan29-7ukk4j9e`. Defeitos reproduzidos: o resumidor aceitou uma saída de 38 caracteres fora do template e a fronteira `manual` a publicou; a tela não mostrou indicador durante a chamada lenta; a fronteira concluída não apareceu na sessão viva, na reaberta nem na página antiga; a reconciliação perdeu a fronteira fora da primeira página de 50, atribuiu a fronteira de outra origem e transformou a falha 500 da primeira consulta em conjunto vazio. Controles fixados: seleção de janela V2 em sessão mista, correlação de resposta, eventos, projeção e próximo turno, resumo anterior com cauda, reconciliação de resposta perdida dentro da primeira página, cancelamento antes da publicação, 409 por posse concorrente e recusa sem chamada ao modelo quando falta material elegível. Regressões automatizadas com marcador `failing`: `packages/core/test/session-compaction-validation-0032.test.ts` (7 testes) e `packages/tui/test/routes/session-compaction-0032.test.tsx` (4 testes). Verificado com Bun 1.4.2: `packages/core` com 1281 testes e 10 falhas pré-existentes, idênticas às 10 da árvore sem a regressão nova (1274 testes); `packages/tui` com 993 testes, 992 passando, 1 ignorado e nenhuma falha; `bun typecheck` limpo em `core` e `tui`. Nenhum código de produção mudou, então o SDK e o catálogo do fork não foram regenerados. Limites: a prova é do checkout, sem release nativa candidata; a corrida entre as duas leituras da reconciliação é reproduzida por respostas de fixture, porque a corrida real não é determinística; a omissão da tela é lida por reconstrução do viewport a partir das escritas de cursor, porque o fluxo bruto de bytes perde caracteres sobrescritos; o defeito do indicador é observado com o provedor aberto e a espera de 30 segundos da fixture. As Fases 1 a 5 seguem pendentes de execução.

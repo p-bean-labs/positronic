@@ -201,6 +201,10 @@ class Proxy:
         self.catalog_gate = None
         self.drop_types = set()
         self.overrides = {}
+        # Fixture responses for one route, consumed in order by the reads whose
+        # query contains the match. They let a scenario control what a client
+        # observes on a specific read without touching the real authority.
+        self.responses = {}
         self.max_readers = 0
         self.readers = set()
         self.lock = threading.Lock()
@@ -236,9 +240,28 @@ class Proxy:
                     self.end_headers()
                     self.wfile.write(payload)
                     return
+                if self.command == "GET":
+                    fixture = proxy.responses.get(path.path)
+                    if fixture and fixture["match"] in path.query and fixture["payloads"]:
+                        entry = fixture["payloads"].pop(0)
+                        status = entry.get("status", 200) if isinstance(entry, dict) else 200
+                        body = entry.get("body", entry) if isinstance(entry, dict) else entry
+                        payload = json.dumps(body).encode()
+                        record.update(status=status, fixtureOverride=True)
+                        self.send_response(status)
+                        self.send_header("Content-Type", "application/json")
+                        self.send_header("Content-Length", str(len(payload)))
+                        self.end_headers()
+                        self.wfile.write(payload)
+                        return
                 if isinstance(fault, int):
                     self.send_error(fault)
                     record["status"] = fault
+                    return
+                if fault == "drop-before":
+                    # The transport fails before the authority sees the request.
+                    record["status"] = "dropped-before-authority"
+                    self.close_connection = True
                     return
                 connection = http.client.HTTPConnection("127.0.0.1", proxy.authority, timeout=30)
                 started = time.monotonic()
@@ -363,7 +386,7 @@ def seed_history(database, session, sources):
             )
 
 
-def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase5_clients=None, phase5_focus=False, ime_capture=None, phase6=False, plan30=False, worker=False, binary=None, previous=None):
+def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase5_clients=None, phase5_focus=False, ime_capture=None, phase6=False, plan30=False, plan32=False, worker=False, binary=None, previous=None):
     project, other = root / "project", root / "other"
     database = root / "fixture.db"
     state = root / "state"
@@ -425,7 +448,7 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase
                          **({"session_quick_switch_1": "ctrl+o", "session_quick_switch_2": "ctrl+s",
                              "session_interrupt": "escape,ctrl+t", "variant_cycle": "none", "prompt_stash": "none"} if phase1 else {}),
                          **({"command_list": "ctrl+p", "messages_page_down": "ctrl+f",
-                             "messages_page_up": "pageup,ctrl+b" if plan30 else "ctrl+b"} if phase3 or phase4 or phase5_clients or phase6 or plan30 else {})},
+                             "messages_page_up": "pageup,ctrl+b" if plan30 or plan32 else "ctrl+b"} if phase3 or phase4 or phase5_clients or phase6 or plan30 or plan32 else {})},
         }))
         if plan30:
             home_config = root / ".config" / "opencode"
@@ -552,6 +575,11 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase
             from plan30_phase6 import qualify
             note = root / "plan30-external-note.txt"
             qualify(root, project, note, request, lambda _port, session, name, **kwargs: attach(proxy_port, session, name, **kwargs), record, proxy, database, seed_history)
+            return
+
+        if plan32:
+            from plan32_phase0 import qualify
+            qualify(root, project, request, lambda _port, session, name, **kwargs: attach(proxy_port, session, name, **kwargs), record, proxy, database, bun)
             return
 
         if phase6:
@@ -987,6 +1015,7 @@ def main():
     phase.add_argument("--phase5-focus", action="store_true")
     phase.add_argument("--phase6", action="store_true")
     phase.add_argument("--plan30", action="store_true")
+    phase.add_argument("--plan32", action="store_true")
     parser.add_argument("--worker", action="store_true", help="use the local worker as the Phase 6 authority")
     parser.add_argument("--release", type=Path, help="native candidate release directory for Phase 6")
     parser.add_argument("--previous-release", type=Path, help="native rollback release directory for Phase 6")
@@ -1009,7 +1038,7 @@ def main():
     print(f"Fixture evidence: {root}", flush=True)
     run(str(Path(args.bun).resolve()), root, phase1=args.phase1, phase2=args.phase2, phase3=args.phase3, phase4=args.phase4,
         phase5_clients=clients, phase5_focus=args.phase5_focus, ime_capture=args.ime_capture, phase6=args.phase6,
-        plan30=args.plan30,
+        plan30=args.plan30, plan32=args.plan32,
         worker=args.worker, binary=(args.release / "opencode").resolve(strict=True) if args.release else None,
         previous=args.previous_release.resolve(strict=True) if args.previous_release else None)
 
