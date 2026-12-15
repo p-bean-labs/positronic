@@ -49,6 +49,8 @@ export type Event =
   | EventSessionNextCompactionStarted
   | EventSessionNextCompactionDelta
   | EventSessionNextCompactionEnded
+  | EventSessionNextCompactionFailed
+  | EventSessionNextCompactionCancelled
   | EventSessionNextRevertStaged
   | EventSessionNextRevertCleared
   | EventSessionNextRevertCommitted
@@ -1217,6 +1219,20 @@ export type GlobalEvent = {
           sessionID: string
           messageID: string
           reason: "auto" | "manual"
+          operation?: {
+            id: string
+            params: {
+              reason: "manual" | "auto"
+              model?: string
+            }
+            authority: {
+              directory: string
+              workspaceID?: string
+              selection: "global" | "project"
+              projectKey?: string
+            }
+            owner: string
+          }
         }
       }
     | {
@@ -1239,6 +1255,74 @@ export type GlobalEvent = {
           reason: "auto" | "manual"
           text: string
           recent: string
+          operation?: {
+            id: string
+            params: {
+              reason: "manual" | "auto"
+              model?: string
+            }
+            authority: {
+              directory: string
+              workspaceID?: string
+              selection: "global" | "project"
+              projectKey?: string
+            }
+            owner: string
+          }
+        }
+      }
+    | {
+        id: string
+        type: "session.next.compaction.failed"
+        properties: {
+          timestamp: number
+          sessionID: string
+          operation: {
+            id: string
+            params: {
+              reason: "manual" | "auto"
+              model?: string
+            }
+            authority: {
+              directory: string
+              workspaceID?: string
+              selection: "global" | "project"
+              projectKey?: string
+            }
+            owner: string
+          }
+          cause:
+            | "busy"
+            | "empty"
+            | "unavailable"
+            | "ambiguous"
+            | "delegated"
+            | "failed"
+            | "canceled"
+            | "lost"
+            | "invalid"
+        }
+      }
+    | {
+        id: string
+        type: "session.next.compaction.cancelled"
+        properties: {
+          timestamp: number
+          sessionID: string
+          operation: {
+            id: string
+            params: {
+              reason: "manual" | "auto"
+              model?: string
+            }
+            authority: {
+              directory: string
+              workspaceID?: string
+              selection: "global" | "project"
+              projectKey?: string
+            }
+            owner: string
+          }
         }
       }
     | {
@@ -1722,6 +1806,8 @@ export type GlobalEvent = {
     | SyncEventSessionNextRetried
     | SyncEventSessionNextCompactionStarted
     | SyncEventSessionNextCompactionEnded
+    | SyncEventSessionNextCompactionFailed
+    | SyncEventSessionNextCompactionCancelled
     | SyncEventSessionNextRevertStaged
     | SyncEventSessionNextRevertCleared
     | SyncEventSessionNextRevertCommitted
@@ -4280,6 +4366,7 @@ export type ConflictError = {
   _tag: "ConflictError"
   message: string
   resource?: string
+  kind?: string
 }
 
 export type SessionActive = {
@@ -4299,17 +4386,24 @@ export type PromptInput = {
   agents?: Array<PromptAgentAttachment>
 }
 
+export type UnknownError1 = {
+  _tag: "UnknownError"
+  message: string
+  ref?: string
+}
+
+export type OperationNotFoundError = {
+  _tag: "OperationNotFoundError"
+  sessionID: string
+  operationID: string
+  message: string
+}
+
 export type MessageNotFoundError = {
   _tag: "MessageNotFoundError"
   sessionID: string
   messageID: string
   message: string
-}
-
-export type UnknownError1 = {
-  _tag: "UnknownError"
-  message: string
-  ref?: string
 }
 
 export type SessionDurableEvent =
@@ -4342,6 +4436,8 @@ export type SessionDurableEvent =
   | SessionNextRetried
   | SessionNextCompactionStarted
   | SessionNextCompactionEnded
+  | SessionNextCompactionFailed
+  | SessionNextCompactionCancelled
   | SessionNextRevertStaged
   | SessionNextRevertCleared
   | SessionNextRevertCommitted
@@ -4477,6 +4573,8 @@ export type V2Event =
   | SessionNextCompactionStarted
   | SessionNextCompactionDelta
   | SessionNextCompactionEnded
+  | SessionNextCompactionFailed
+  | SessionNextCompactionCancelled
   | SessionNextRevertStaged
   | SessionNextRevertCleared
   | SessionNextRevertCommitted
@@ -5520,6 +5618,20 @@ export type SyncEventSessionNextCompactionStarted = {
       sessionID: string
       messageID: string
       reason: "auto" | "manual"
+      operation?: {
+        id: string
+        params: {
+          reason: "manual" | "auto"
+          model?: string
+        }
+        authority: {
+          directory: string
+          workspaceID?: string
+          selection: "global" | "project"
+          projectKey?: string
+        }
+        owner: string
+      }
     }
   }
 }
@@ -5539,6 +5651,79 @@ export type SyncEventSessionNextCompactionEnded = {
       reason: "auto" | "manual"
       text: string
       recent: string
+      operation?: {
+        id: string
+        params: {
+          reason: "manual" | "auto"
+          model?: string
+        }
+        authority: {
+          directory: string
+          workspaceID?: string
+          selection: "global" | "project"
+          projectKey?: string
+        }
+        owner: string
+      }
+    }
+  }
+}
+
+export type SyncEventSessionNextCompactionFailed = {
+  type: "sync"
+  id: string
+  syncEvent: {
+    type: "session.next.compaction.failed.1"
+    id: string
+    seq: number
+    aggregateID: string
+    data: {
+      timestamp: number
+      sessionID: string
+      operation: {
+        id: string
+        params: {
+          reason: "manual" | "auto"
+          model?: string
+        }
+        authority: {
+          directory: string
+          workspaceID?: string
+          selection: "global" | "project"
+          projectKey?: string
+        }
+        owner: string
+      }
+      cause: "busy" | "empty" | "unavailable" | "ambiguous" | "delegated" | "failed" | "canceled" | "lost" | "invalid"
+    }
+  }
+}
+
+export type SyncEventSessionNextCompactionCancelled = {
+  type: "sync"
+  id: string
+  syncEvent: {
+    type: "session.next.compaction.cancelled.1"
+    id: string
+    seq: number
+    aggregateID: string
+    data: {
+      timestamp: number
+      sessionID: string
+      operation: {
+        id: string
+        params: {
+          reason: "manual" | "auto"
+          model?: string
+        }
+        authority: {
+          directory: string
+          workspaceID?: string
+          selection: "global" | "project"
+          projectKey?: string
+        }
+        owner: string
+      }
     }
   }
 }
@@ -6565,6 +6750,20 @@ export type SessionNextCompactionStarted = {
     sessionID: string
     messageID: string
     reason: "auto" | "manual"
+    operation?: {
+      id: string
+      params: {
+        reason: "manual" | "auto"
+        model?: string
+      }
+      authority: {
+        directory: string
+        workspaceID?: string
+        selection: "global" | "project"
+        projectKey?: string
+      }
+      owner: string
+    }
   }
 }
 
@@ -6587,6 +6786,85 @@ export type SessionNextCompactionEnded = {
     reason: "auto" | "manual"
     text: string
     recent: string
+    operation?: {
+      id: string
+      params: {
+        reason: "manual" | "auto"
+        model?: string
+      }
+      authority: {
+        directory: string
+        workspaceID?: string
+        selection: "global" | "project"
+        projectKey?: string
+      }
+      owner: string
+    }
+  }
+}
+
+export type SessionNextCompactionFailed = {
+  id: string
+  metadata?: {
+    [key: string]: unknown
+  }
+  type: "session.next.compaction.failed"
+  durable?: {
+    aggregateID: string
+    seq: number
+    version: number
+  }
+  location?: LocationRef
+  data: {
+    timestamp: number
+    sessionID: string
+    operation: {
+      id: string
+      params: {
+        reason: "manual" | "auto"
+        model?: string
+      }
+      authority: {
+        directory: string
+        workspaceID?: string
+        selection: "global" | "project"
+        projectKey?: string
+      }
+      owner: string
+    }
+    cause: "busy" | "empty" | "unavailable" | "ambiguous" | "delegated" | "failed" | "canceled" | "lost" | "invalid"
+  }
+}
+
+export type SessionNextCompactionCancelled = {
+  id: string
+  metadata?: {
+    [key: string]: unknown
+  }
+  type: "session.next.compaction.cancelled"
+  durable?: {
+    aggregateID: string
+    seq: number
+    version: number
+  }
+  location?: LocationRef
+  data: {
+    timestamp: number
+    sessionID: string
+    operation: {
+      id: string
+      params: {
+        reason: "manual" | "auto"
+        model?: string
+      }
+      authority: {
+        directory: string
+        workspaceID?: string
+        selection: "global" | "project"
+        projectKey?: string
+      }
+      owner: string
+    }
   }
 }
 
@@ -8744,6 +9022,20 @@ export type EventSessionNextCompactionStarted = {
     sessionID: string
     messageID: string
     reason: "auto" | "manual"
+    operation?: {
+      id: string
+      params: {
+        reason: "manual" | "auto"
+        model?: string
+      }
+      authority: {
+        directory: string
+        workspaceID?: string
+        selection: "global" | "project"
+        projectKey?: string
+      }
+      owner: string
+    }
   }
 }
 
@@ -8768,6 +9060,67 @@ export type EventSessionNextCompactionEnded = {
     reason: "auto" | "manual"
     text: string
     recent: string
+    operation?: {
+      id: string
+      params: {
+        reason: "manual" | "auto"
+        model?: string
+      }
+      authority: {
+        directory: string
+        workspaceID?: string
+        selection: "global" | "project"
+        projectKey?: string
+      }
+      owner: string
+    }
+  }
+}
+
+export type EventSessionNextCompactionFailed = {
+  id: string
+  type: "session.next.compaction.failed"
+  properties: {
+    timestamp: number
+    sessionID: string
+    operation: {
+      id: string
+      params: {
+        reason: "manual" | "auto"
+        model?: string
+      }
+      authority: {
+        directory: string
+        workspaceID?: string
+        selection: "global" | "project"
+        projectKey?: string
+      }
+      owner: string
+    }
+    cause: "busy" | "empty" | "unavailable" | "ambiguous" | "delegated" | "failed" | "canceled" | "lost" | "invalid"
+  }
+}
+
+export type EventSessionNextCompactionCancelled = {
+  id: string
+  type: "session.next.compaction.cancelled"
+  properties: {
+    timestamp: number
+    sessionID: string
+    operation: {
+      id: string
+      params: {
+        reason: "manual" | "auto"
+        model?: string
+      }
+      authority: {
+        directory: string
+        workspaceID?: string
+        selection: "global" | "project"
+        projectKey?: string
+      }
+      owner: string
+    }
   }
 }
 
@@ -20942,7 +21295,9 @@ export type V2SessionCompactData = {
   path: {
     sessionID: string
   }
-  query?: never
+  query?: {
+    operationID?: string
+  }
   url: "/api/session/{sessionID}/compact"
 }
 
@@ -20960,6 +21315,14 @@ export type V2SessionCompactErrors = {
    */
   404: SessionNotFoundError
   /**
+   * ConflictError
+   */
+  409: ConflictError
+  /**
+   * UnknownError
+   */
+  500: UnknownError1
+  /**
    * ServiceUnavailableError
    */
   503: ServiceUnavailableError
@@ -20975,6 +21338,56 @@ export type V2SessionCompactResponses = {
 }
 
 export type V2SessionCompactResponse = V2SessionCompactResponses[keyof V2SessionCompactResponses]
+
+export type V2SessionOperationData = {
+  body?: never
+  path: {
+    sessionID: string
+    operationID: string
+  }
+  query?: never
+  url: "/api/session/{sessionID}/operation/{operationID}"
+}
+
+export type V2SessionOperationErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+  /**
+   * SessionNotFoundError | OperationNotFoundError
+   */
+  404: OperationNotFoundError | SessionNotFoundError
+}
+
+export type V2SessionOperationError = V2SessionOperationErrors[keyof V2SessionOperationErrors]
+
+export type V2SessionOperationResponses = {
+  /**
+   * Success
+   */
+  200: {
+    data: {
+      sessionID: string
+      operationID: string
+      kind: "compact"
+      state: "running" | "completed" | "failed" | "cancelled"
+      cause?: "busy" | "empty" | "unavailable" | "ambiguous" | "delegated" | "failed" | "canceled" | "lost" | "invalid"
+      messageID?: string
+      time: {
+        created: number
+        updated: number
+        completed?: number
+      }
+    }
+  }
+}
+
+export type V2SessionOperationResponse = V2SessionOperationResponses[keyof V2SessionOperationResponses]
 
 export type V2SessionWaitData = {
   body?: never

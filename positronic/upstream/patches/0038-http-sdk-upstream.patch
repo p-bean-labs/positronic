@@ -2496,7 +2496,7 @@ index 2b6be2ab6ad7fc5f9b37a1cf8d9928ebf0076c8e..909285981b69d18dab66a49588ac92cc
 +  }),
 +)
 diff --git c/packages/opencode/test/server/httpapi-exercise/index.ts i/packages/opencode/test/server/httpapi-exercise/index.ts
-index c8e11ea8451b84c674a650ab01e004dd958cf96c..881d666b515f862dcf025ebe055697e9bc905acd 100644
+index c8e11ea8451b84c674a650ab01e004dd958cf96c..d8e80e29d6228dc6d48540ebfed59f184ba33b5e 100644
 --- c/packages/opencode/test/server/httpapi-exercise/index.ts
 +++ i/packages/opencode/test/server/httpapi-exercise/index.ts
 @@ -372,6 +372,27 @@ const scenarios: Scenario[] = [
@@ -2527,6 +2527,34 @@ index c8e11ea8451b84c674a650ab01e004dd958cf96c..881d666b515f862dcf025ebe055697e9
    http.protected
      .post("/mcp", "mcp.add")
      .mutating()
+@@ -1142,6 +1163,27 @@ const scenarios: Scenario[] = [
+       headers: ctx.headers(),
+     }))
+     .status(404, undefined, "status"),
++  http.protected
++    .get("/api/session/{sessionID}/operation/{operationID}", "v2.session.operation.missing")
++    .at((ctx) => ({
++      path: route("/api/session/{sessionID}/operation/{operationID}", {
++        sessionID: "ses_httpapi_missing",
++        operationID: "op_httpapi_missing",
++      }),
++      headers: ctx.headers(),
++    }))
++    .status(404, undefined, "status"),
++  http.protected
++    .get("/api/session/{sessionID}/operation/{operationID}", "v2.session.operation.unknown")
++    .seeded((ctx) => ctx.session({ title: "Unknown operation" }))
++    .at((ctx) => ({
++      path: route("/api/session/{sessionID}/operation/{operationID}", {
++        sessionID: ctx.state.id,
++        operationID: "op_httpapi_unknown",
++      }),
++      headers: ctx.headers(),
++    }))
++    .status(404, undefined, "status"),
+   http.protected
+     .post("/api/session/{sessionID}/wait", "v2.session.wait")
+     .at((ctx) => ({
 diff --git c/packages/opencode/test/server/httpapi-global.test.ts i/packages/opencode/test/server/httpapi-global.test.ts
 index 55bdcff4f59fbac80b0df6e4191c2e97a45d8633..b0ba9ee0e4f86cdedfa7da8a30ac89506f3159e7 100644
 --- c/packages/opencode/test/server/httpapi-global.test.ts
@@ -2919,7 +2947,7 @@ index 29c22038c3b6aaf7f4c26a38a4b8f95e0a819375..d9d3f70417e4364a8878894cf257ec53
      const url = new URL("http://localhost/session/status")
      expect(getWorkspaceRouteSessionID(url)).toBeNull()
 diff --git c/packages/sdk/js/src/v2/gen/sdk.gen.ts i/packages/sdk/js/src/v2/gen/sdk.gen.ts
-index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f5543bcf6d4 100644
+index a2bcd4252c6d8a185469dcda23a8cccc819218f0..926899fcae15712e259095875001a05388cb31ef 100644
 --- c/packages/sdk/js/src/v2/gen/sdk.gen.ts
 +++ i/packages/sdk/js/src/v2/gen/sdk.gen.ts
 @@ -38,6 +38,252 @@ import type {
@@ -3210,7 +3238,16 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
    ProjectCommands,
    ProjectCurrentErrors,
    ProjectCurrentResponses,
-@@ -922,6 +1196,4433 @@ export class Resource extends HeyApiClient {
+@@ -355,6 +629,8 @@ import type {
+   V2SessionMessageResponses,
+   V2SessionMessagesErrors,
+   V2SessionMessagesResponses,
++  V2SessionOperationErrors,
++  V2SessionOperationResponses,
+   V2SessionPermissionCreateErrors,
+   V2SessionPermissionCreateResponses,
+   V2SessionPermissionGetErrors,
+@@ -922,6 +1198,4433 @@ export class Resource extends HeyApiClient {
    }
  }
  
@@ -7644,7 +7681,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
  export class ProjectCopy extends HeyApiClient {
    /**
     * Generate project copy name
-@@ -1266,6 +5967,11 @@ export class Experimental extends HeyApiClient {
+@@ -1266,6 +5969,11 @@ export class Experimental extends HeyApiClient {
      return (this._resource ??= new Resource({ client: this.client }))
    }
  
@@ -7656,7 +7693,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
    private _projectCopy?: ProjectCopy
    get projectCopy(): ProjectCopy {
      return (this._projectCopy ??= new ProjectCopy({ client: this.client }))
-@@ -1331,7 +6037,7 @@ export class Global extends HeyApiClient {
+@@ -1331,7 +6039,7 @@ export class Global extends HeyApiClient {
    /**
     * Get global events
     *
@@ -7665,7 +7702,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
     */
    public event<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
      return (options?.client ?? this.client).sse.get<GlobalEventResponses, GlobalEventErrors, ThrowOnError>({
-@@ -1826,7 +6532,7 @@ export class Find extends HeyApiClient {
+@@ -1826,7 +6534,7 @@ export class Find extends HeyApiClient {
    }
  }
  
@@ -7674,7 +7711,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
    /**
     * List files
     *
-@@ -2391,7 +7097,7 @@ export class Auth2 extends HeyApiClient {
+@@ -2391,7 +7099,7 @@ export class Auth2 extends HeyApiClient {
    }
  }
  
@@ -7683,7 +7720,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
    /**
     * Get MCP status
     *
-@@ -2527,7 +7233,7 @@ export class Mcp extends HeyApiClient {
+@@ -2527,7 +7235,7 @@ export class Mcp extends HeyApiClient {
    }
  }
  
@@ -7692,7 +7729,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
    /**
     * List all projects
     *
-@@ -3359,7 +8065,7 @@ export class Provider extends HeyApiClient {
+@@ -3359,7 +8067,7 @@ export class Provider extends HeyApiClient {
    }
  }
  
@@ -7701,7 +7738,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
    /**
     * List sessions
     *
-@@ -3375,6 +8081,7 @@ export class Session2 extends HeyApiClient {
+@@ -3375,6 +8083,7 @@ export class Session2 extends HeyApiClient {
        start?: number
        search?: string
        limit?: number
@@ -7709,7 +7746,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
      },
      options?: Options<never, ThrowOnError>,
    ) {
-@@ -3391,6 +8098,7 @@ export class Session2 extends HeyApiClient {
+@@ -3391,6 +8100,7 @@ export class Session2 extends HeyApiClient {
              { in: "query", key: "start" },
              { in: "query", key: "search" },
              { in: "query", key: "limit" },
@@ -7717,7 +7754,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
            ],
          },
        ],
-@@ -3675,6 +8383,7 @@ export class Session2 extends HeyApiClient {
+@@ -3675,6 +8385,7 @@ export class Session2 extends HeyApiClient {
        directory?: string
        workspace?: string
        messageID?: string
@@ -7725,7 +7762,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
      },
      options?: Options<never, ThrowOnError>,
    ) {
-@@ -3687,6 +8396,7 @@ export class Session2 extends HeyApiClient {
+@@ -3687,6 +8398,7 @@ export class Session2 extends HeyApiClient {
              { in: "query", key: "directory" },
              { in: "query", key: "workspace" },
              { in: "query", key: "messageID" },
@@ -7733,7 +7770,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
            ],
          },
        ],
-@@ -3908,13 +8618,14 @@ export class Session2 extends HeyApiClient {
+@@ -3908,13 +8620,14 @@ export class Session2 extends HeyApiClient {
    /**
     * Abort session
     *
@@ -7749,7 +7786,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
      },
      options?: Options<never, ThrowOnError>,
    ) {
-@@ -3926,6 +8637,7 @@ export class Session2 extends HeyApiClient {
+@@ -3926,6 +8639,7 @@ export class Session2 extends HeyApiClient {
              { in: "path", key: "sessionID" },
              { in: "query", key: "directory" },
              { in: "query", key: "workspace" },
@@ -7757,7 +7794,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
            ],
          },
        ],
-@@ -5059,7 +9771,7 @@ export class Location extends HeyApiClient {
+@@ -5059,7 +9773,7 @@ export class Location extends HeyApiClient {
    }
  }
  
@@ -7766,7 +7803,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
    /**
     * List agents
     *
-@@ -5423,7 +10135,7 @@ export class Question2 extends HeyApiClient {
+@@ -5423,7 +10137,7 @@ export class Question2 extends HeyApiClient {
    }
  }
  
@@ -7775,7 +7812,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
    /**
     * List sessions
     *
-@@ -5474,6 +10186,7 @@ export class Session3 extends HeyApiClient {
+@@ -5474,6 +10188,7 @@ export class Session3 extends HeyApiClient {
    public create<ThrowOnError extends boolean = false>(
      parameters?: {
        id?: string
@@ -7783,7 +7820,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
        agent?: string
        model?: ModelRef
        location?: LocationRef
-@@ -5486,6 +10199,7 @@ export class Session3 extends HeyApiClient {
+@@ -5486,6 +10201,7 @@ export class Session3 extends HeyApiClient {
          {
            args: [
              { in: "body", key: "id" },
@@ -7791,7 +7828,73 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
              { in: "body", key: "agent" },
              { in: "body", key: "model" },
              { in: "body", key: "location" },
-@@ -5777,15 +10491,26 @@ export class Session3 extends HeyApiClient {
+@@ -5658,15 +10374,26 @@ export class Session3 extends HeyApiClient {
+   /**
+    * Compact session
+    *
+-   * Compact a session conversation.
++   * Summarize the V2 window the next turn would consume. Explicit compaction ignores the automatic trigger. The optional operationID is the durable identity of the operator intent: a repeated request for the same identity observes the original result, and the identity is read back from the operation route. The server creates an identity when the client omits one.
+    */
+   public compact<ThrowOnError extends boolean = false>(
+     parameters: {
+       sessionID: string
++      operationID?: string
+     },
+     options?: Options<never, ThrowOnError>,
+   ) {
+-    const params = buildClientParams([parameters], [{ args: [{ in: "path", key: "sessionID" }] }])
++    const params = buildClientParams(
++      [parameters],
++      [
++        {
++          args: [
++            { in: "path", key: "sessionID" },
++            { in: "query", key: "operationID" },
++          ],
++        },
++      ],
++    )
+     return (options?.client ?? this.client).post<V2SessionCompactResponses, V2SessionCompactErrors, ThrowOnError>({
+       url: "/api/session/{sessionID}/compact",
+       ...options,
+@@ -5674,6 +10401,36 @@ export class Session3 extends HeyApiClient {
+     })
+   }
+ 
++  /**
++   * Get session operation
++   *
++   * Read the receipt of one recorded operation. The receipt carries the outcome, the typed cause of a refusal and the boundary message of a completion. A server without this route cannot confirm an operation.
++   */
++  public operation<ThrowOnError extends boolean = false>(
++    parameters: {
++      sessionID: string
++      operationID: string
++    },
++    options?: Options<never, ThrowOnError>,
++  ) {
++    const params = buildClientParams(
++      [parameters],
++      [
++        {
++          args: [
++            { in: "path", key: "sessionID" },
++            { in: "path", key: "operationID" },
++          ],
++        },
++      ],
++    )
++    return (options?.client ?? this.client).get<V2SessionOperationResponses, V2SessionOperationErrors, ThrowOnError>({
++      url: "/api/session/{sessionID}/operation/{operationID}",
++      ...options,
++      ...params,
++    })
++  }
++
+   /**
+    * Wait for session
+    *
+@@ -5777,15 +10534,26 @@ export class Session3 extends HeyApiClient {
    /**
     * Interrupt session execution
     *
@@ -7820,7 +7923,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
      return (options?.client ?? this.client).post<V2SessionInterruptResponses, V2SessionInterruptErrors, ThrowOnError>({
        url: "/api/session/{sessionID}/interrupt",
        ...options,
-@@ -6522,7 +11247,7 @@ export class Command2 extends HeyApiClient {
+@@ -6522,7 +11290,7 @@ export class Command2 extends HeyApiClient {
    }
  }
  
@@ -7829,7 +7932,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
    /**
     * List skills
     *
-@@ -6998,14 +11723,14 @@ export class V2 extends HeyApiClient {
+@@ -6998,14 +11766,14 @@ export class V2 extends HeyApiClient {
      return (this._location ??= new Location({ client: this.client }))
    }
  
@@ -7850,7 +7953,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
    }
  
    private _model?: Model
-@@ -7043,9 +11768,9 @@ export class V2 extends HeyApiClient {
+@@ -7043,9 +11811,9 @@ export class V2 extends HeyApiClient {
      return (this._command ??= new Command2({ client: this.client }))
    }
  
@@ -7863,7 +7966,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
    }
  
    private _event?: Event2
-@@ -7127,9 +11852,9 @@ export class OpencodeClient extends HeyApiClient {
+@@ -7127,9 +11895,9 @@ export class OpencodeClient extends HeyApiClient {
      return (this._find ??= new Find({ client: this.client }))
    }
  
@@ -7876,7 +7979,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
    }
  
    private _instance?: Instance
-@@ -7162,14 +11887,14 @@ export class OpencodeClient extends HeyApiClient {
+@@ -7162,14 +11930,14 @@ export class OpencodeClient extends HeyApiClient {
      return (this._formatter ??= new Formatter({ client: this.client }))
    }
  
@@ -7897,7 +8000,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
    }
  
    private _pty?: Pty
-@@ -7192,9 +11917,9 @@ export class OpencodeClient extends HeyApiClient {
+@@ -7192,9 +11960,9 @@ export class OpencodeClient extends HeyApiClient {
      return (this._provider ??= new Provider({ client: this.client }))
    }
  
@@ -7911,7 +8014,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..cbbc980f416b3917d8a78e966f7c7f55
  
    private _part?: Part
 diff --git c/packages/sdk/js/src/v2/gen/types.gen.ts i/packages/sdk/js/src/v2/gen/types.gen.ts
-index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa4e001bb4 100644
+index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..319c231cf5be60830e6501357768641fc5681c3a 100644
 --- c/packages/sdk/js/src/v2/gen/types.gen.ts
 +++ i/packages/sdk/js/src/v2/gen/types.gen.ts
 @@ -19,8 +19,12 @@ export type Event =
@@ -7927,7 +8030,16 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
    | EventSessionNextContextUpdated
    | EventSessionNextSynthetic
    | EventSessionNextShellStarted
-@@ -57,6 +61,7 @@ export type Event =
+@@ -45,6 +49,8 @@ export type Event =
+   | EventSessionNextCompactionStarted
+   | EventSessionNextCompactionDelta
+   | EventSessionNextCompactionEnded
++  | EventSessionNextCompactionFailed
++  | EventSessionNextCompactionCancelled
+   | EventSessionNextRevertStaged
+   | EventSessionNextRevertCleared
+   | EventSessionNextRevertCommitted
+@@ -57,6 +63,7 @@ export type Event =
    | EventReferenceUpdated
    | EventPermissionV2Asked
    | EventPermissionV2Replied
@@ -7935,7 +8047,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
    | EventPluginAdded
    | EventProjectDirectoriesUpdated
    | EventFileWatcherUpdated
-@@ -155,6 +160,7 @@ export type SnapshotFileDiff = {
+@@ -155,6 +162,7 @@ export type SnapshotFileDiff = {
    additions: number
    deletions: number
    status?: "added" | "deleted" | "modified"
@@ -7943,7 +8055,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
  }
  
  export type PermissionAction = "allow" | "deny" | "ask"
-@@ -676,6 +682,7 @@ export type SessionStatus =
+@@ -676,6 +684,7 @@ export type SessionStatus =
      }
    | {
        type: "retry"
@@ -7951,7 +8063,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
        attempt: number
        message: string
        action?: {
-@@ -690,6 +697,7 @@ export type SessionStatus =
+@@ -690,6 +699,7 @@ export type SessionStatus =
      }
    | {
        type: "busy"
@@ -7959,7 +8071,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      }
  
  export type QuestionOption = {
-@@ -848,6 +856,22 @@ export type GlobalEvent = {
+@@ -848,6 +858,22 @@ export type GlobalEvent = {
            subdirectory?: string
          }
        }
@@ -7982,7 +8094,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      | {
          id: string
          type: "session.next.prompted"
-@@ -857,6 +881,7 @@ export type GlobalEvent = {
+@@ -857,6 +883,7 @@ export type GlobalEvent = {
            messageID: string
            prompt: Prompt
            delivery: "steer" | "queue"
@@ -7990,7 +8102,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
          }
        }
      | {
-@@ -868,6 +893,44 @@ export type GlobalEvent = {
+@@ -868,6 +895,44 @@ export type GlobalEvent = {
            messageID: string
            prompt: Prompt
            delivery: "steer" | "queue"
@@ -8035,7 +8147,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
          }
        }
      | {
-@@ -920,6 +983,8 @@ export type GlobalEvent = {
+@@ -920,6 +985,8 @@ export type GlobalEvent = {
            assistantMessageID: string
            agent: string
            model: ModelRef
@@ -8044,7 +8156,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
            snapshot?: string
          }
        }
-@@ -952,7 +1017,7 @@ export type GlobalEvent = {
+@@ -952,7 +1019,7 @@ export type GlobalEvent = {
            timestamp: number
            sessionID: string
            assistantMessageID: string
@@ -8053,7 +8165,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
          }
        }
      | {
-@@ -1029,6 +1094,7 @@ export type GlobalEvent = {
+@@ -1029,6 +1096,7 @@ export type GlobalEvent = {
            sessionID: string
            assistantMessageID: string
            callID: string
@@ -8061,7 +8173,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
            name: string
          }
        }
-@@ -1040,6 +1106,7 @@ export type GlobalEvent = {
+@@ -1040,6 +1108,7 @@ export type GlobalEvent = {
            sessionID: string
            assistantMessageID: string
            callID: string
@@ -8069,7 +8181,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
            delta: string
          }
        }
-@@ -1051,6 +1118,7 @@ export type GlobalEvent = {
+@@ -1051,6 +1120,7 @@ export type GlobalEvent = {
            sessionID: string
            assistantMessageID: string
            callID: string
@@ -8077,7 +8189,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
            text: string
          }
        }
-@@ -1062,6 +1130,7 @@ export type GlobalEvent = {
+@@ -1062,6 +1132,7 @@ export type GlobalEvent = {
            sessionID: string
            assistantMessageID: string
            callID: string
@@ -8085,7 +8197,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
            tool: string
            input: {
              [key: string]: unknown
-@@ -1080,6 +1149,7 @@ export type GlobalEvent = {
+@@ -1080,6 +1151,7 @@ export type GlobalEvent = {
            sessionID: string
            assistantMessageID: string
            callID: string
@@ -8093,7 +8205,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
            structured: {
              [key: string]: unknown
            }
-@@ -1094,6 +1164,7 @@ export type GlobalEvent = {
+@@ -1094,6 +1166,7 @@ export type GlobalEvent = {
            sessionID: string
            assistantMessageID: string
            callID: string
@@ -8101,7 +8213,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
            structured: {
              [key: string]: unknown
            }
-@@ -1114,7 +1185,13 @@ export type GlobalEvent = {
+@@ -1114,7 +1187,13 @@ export type GlobalEvent = {
            sessionID: string
            assistantMessageID: string
            callID: string
@@ -8116,7 +8228,103 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
            result?: unknown
            provider: {
              executed: boolean
-@@ -1277,6 +1354,14 @@ export type GlobalEvent = {
+@@ -1140,6 +1219,20 @@ export type GlobalEvent = {
+           sessionID: string
+           messageID: string
+           reason: "auto" | "manual"
++          operation?: {
++            id: string
++            params: {
++              reason: "manual" | "auto"
++              model?: string
++            }
++            authority: {
++              directory: string
++              workspaceID?: string
++              selection: "global" | "project"
++              projectKey?: string
++            }
++            owner: string
++          }
+         }
+       }
+     | {
+@@ -1162,6 +1255,74 @@ export type GlobalEvent = {
+           reason: "auto" | "manual"
+           text: string
+           recent: string
++          operation?: {
++            id: string
++            params: {
++              reason: "manual" | "auto"
++              model?: string
++            }
++            authority: {
++              directory: string
++              workspaceID?: string
++              selection: "global" | "project"
++              projectKey?: string
++            }
++            owner: string
++          }
++        }
++      }
++    | {
++        id: string
++        type: "session.next.compaction.failed"
++        properties: {
++          timestamp: number
++          sessionID: string
++          operation: {
++            id: string
++            params: {
++              reason: "manual" | "auto"
++              model?: string
++            }
++            authority: {
++              directory: string
++              workspaceID?: string
++              selection: "global" | "project"
++              projectKey?: string
++            }
++            owner: string
++          }
++          cause:
++            | "busy"
++            | "empty"
++            | "unavailable"
++            | "ambiguous"
++            | "delegated"
++            | "failed"
++            | "canceled"
++            | "lost"
++            | "invalid"
++        }
++      }
++    | {
++        id: string
++        type: "session.next.compaction.cancelled"
++        properties: {
++          timestamp: number
++          sessionID: string
++          operation: {
++            id: string
++            params: {
++              reason: "manual" | "auto"
++              model?: string
++            }
++            authority: {
++              directory: string
++              workspaceID?: string
++              selection: "global" | "project"
++              projectKey?: string
++            }
++            owner: string
++          }
+         }
+       }
+     | {
+@@ -1277,6 +1438,14 @@ export type GlobalEvent = {
            reply: PermissionV2Reply
          }
        }
@@ -8131,7 +8339,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      | {
          id: string
          type: "plugin.added"
-@@ -1611,8 +1696,12 @@ export type GlobalEvent = {
+@@ -1611,8 +1780,12 @@ export type GlobalEvent = {
      | SyncEventSessionNextAgentSwitched
      | SyncEventSessionNextModelSwitched
      | SyncEventSessionNextMoved
@@ -8144,7 +8352,16 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      | SyncEventSessionNextContextUpdated
      | SyncEventSessionNextSynthetic
      | SyncEventSessionNextShellStarted
-@@ -1680,6 +1769,21 @@ export type PermissionConfig =
+@@ -1633,6 +1806,8 @@ export type GlobalEvent = {
+     | SyncEventSessionNextRetried
+     | SyncEventSessionNextCompactionStarted
+     | SyncEventSessionNextCompactionEnded
++    | SyncEventSessionNextCompactionFailed
++    | SyncEventSessionNextCompactionCancelled
+     | SyncEventSessionNextRevertStaged
+     | SyncEventSessionNextRevertCleared
+     | SyncEventSessionNextRevertCommitted
+@@ -1680,6 +1855,21 @@ export type PermissionConfig =
        lsp?: PermissionRuleConfig
        doom_loop?: PermissionActionConfig
        skill?: PermissionRuleConfig
@@ -8166,7 +8383,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
        [key: string]: PermissionRuleConfig | PermissionActionConfig | undefined
      }
  
-@@ -2029,6 +2133,31 @@ export type Config = {
+@@ -2029,6 +2219,31 @@ export type Config = {
      continue_loop_on_deny?: boolean
      mcp_timeout?: number
      policies?: Array<ConfigV2ExperimentalPolicy>
@@ -8198,7 +8415,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
    }
  }
  
-@@ -2424,6 +2553,1441 @@ export type McpServerNotFoundError = {
+@@ -2424,6 +2639,1441 @@ export type McpServerNotFoundError = {
    message: string
  }
  
@@ -9640,7 +9857,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
  export type Project = {
    id: string
    worktree: string
-@@ -2550,6 +4114,14 @@ export type NotFoundError = {
+@@ -2550,6 +4200,14 @@ export type NotFoundError = {
    }
  }
  
@@ -9655,7 +9872,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
  export type TextPartInput = {
    id?: string
    type: "text"
-@@ -2598,6 +4170,12 @@ export type SubtaskPartInput = {
+@@ -2598,6 +4256,12 @@ export type SubtaskPartInput = {
    command?: string
  }
  
@@ -9668,7 +9885,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
  export type SessionBusyError = {
    _tag: "SessionBusyError"
    sessionID: string
-@@ -2698,8 +4276,15 @@ export type InvalidCursorError = {
+@@ -2698,8 +4362,16 @@ export type InvalidCursorError = {
    message: string
  }
  
@@ -9676,6 +9893,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
 +  _tag: "ConflictError"
 +  message: string
 +  resource?: string
++  kind?: string
 +}
 +
  export type SessionActive = {
@@ -9684,26 +9902,41 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
  }
  
  export type SessionNotFoundError = {
-@@ -2714,18 +4299,6 @@ export type PromptInput = {
+@@ -2714,16 +4386,17 @@ export type PromptInput = {
    agents?: Array<PromptAgentAttachment>
  }
  
 -export type ConflictError = {
 -  _tag: "ConflictError"
--  message: string
++export type UnknownError1 = {
++  _tag: "UnknownError"
+   message: string
 -  resource?: string
--}
--
++  ref?: string
+ }
+ 
 -export type ServiceUnavailableError = {
 -  _tag: "ServiceUnavailableError"
--  message: string
++export type OperationNotFoundError = {
++  _tag: "OperationNotFoundError"
++  sessionID: string
++  operationID: string
+   message: string
 -  service?: string
+ }
+ 
+ export type MessageNotFoundError = {
+@@ -2733,18 +4406,16 @@ export type MessageNotFoundError = {
+   message: string
+ }
+ 
+-export type UnknownError1 = {
+-  _tag: "UnknownError"
+-  message: string
+-  ref?: string
 -}
 -
- export type MessageNotFoundError = {
-   _tag: "MessageNotFoundError"
-   sessionID: string
-@@ -2743,8 +4316,12 @@ export type SessionDurableEvent =
+ export type SessionDurableEvent =
    | SessionNextAgentSwitched
    | SessionNextModelSwitched
    | SessionNextMoved
@@ -9716,7 +9949,16 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
    | SessionNextContextUpdated
    | SessionNextSynthetic
    | SessionNextShellStarted
-@@ -2870,8 +4447,12 @@ export type V2Event =
+@@ -2765,6 +4436,8 @@ export type SessionDurableEvent =
+   | SessionNextRetried
+   | SessionNextCompactionStarted
+   | SessionNextCompactionEnded
++  | SessionNextCompactionFailed
++  | SessionNextCompactionCancelled
+   | SessionNextRevertStaged
+   | SessionNextRevertCleared
+   | SessionNextRevertCommitted
+@@ -2870,8 +4543,12 @@ export type V2Event =
    | SessionNextAgentSwitched
    | SessionNextModelSwitched
    | SessionNextMoved
@@ -9729,7 +9971,16 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
    | SessionNextContextUpdated
    | SessionNextSynthetic
    | SessionNextShellStarted
-@@ -2908,6 +4489,7 @@ export type V2Event =
+@@ -2896,6 +4573,8 @@ export type V2Event =
+   | SessionNextCompactionStarted
+   | SessionNextCompactionDelta
+   | SessionNextCompactionEnded
++  | SessionNextCompactionFailed
++  | SessionNextCompactionCancelled
+   | SessionNextRevertStaged
+   | SessionNextRevertCleared
+   | SessionNextRevertCommitted
+@@ -2908,6 +4587,7 @@ export type V2Event =
    | ReferenceUpdated
    | PermissionV2Asked
    | PermissionV2Replied
@@ -9737,7 +9988,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
    | PluginAdded
    | ProjectDirectoriesUpdated
    | FileWatcherUpdated
-@@ -2960,10 +4542,6 @@ export type ProjectCopyError = {
+@@ -2960,10 +4640,6 @@ export type ProjectCopyError = {
    }
  }
  
@@ -9748,7 +9999,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
  export type EventTuiPromptAppend2 = {
    id: string
    type: "tui.prompt.append"
-@@ -3068,11 +4646,101 @@ export type PromptAgentAttachment = {
+@@ -3068,11 +4744,101 @@ export type PromptAgentAttachment = {
    source?: PromptSource
  }
  
@@ -9850,7 +10101,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
  export type LlmProviderMetadata = {
    [key: string]: {
      [key: string]: unknown
-@@ -3352,6 +5020,29 @@ export type SyncEventSessionNextMoved = {
+@@ -3352,6 +5118,29 @@ export type SyncEventSessionNextMoved = {
    }
  }
  
@@ -9880,7 +10131,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
  export type SyncEventSessionNextPrompted = {
    type: "sync"
    id: string
-@@ -3366,6 +5057,7 @@ export type SyncEventSessionNextPrompted = {
+@@ -3366,6 +5155,7 @@ export type SyncEventSessionNextPrompted = {
        messageID: string
        prompt: Prompt
        delivery: "steer" | "queue"
@@ -9888,7 +10139,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      }
    }
  }
-@@ -3384,6 +5076,65 @@ export type SyncEventSessionNextPromptAdmitted = {
+@@ -3384,6 +5174,65 @@ export type SyncEventSessionNextPromptAdmitted = {
        messageID: string
        prompt: Prompt
        delivery: "steer" | "queue"
@@ -9954,7 +10205,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      }
    }
  }
-@@ -3471,6 +5222,8 @@ export type SyncEventSessionNextStepStarted = {
+@@ -3471,6 +5320,8 @@ export type SyncEventSessionNextStepStarted = {
        assistantMessageID: string
        agent: string
        model: ModelRef
@@ -9963,7 +10214,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
        snapshot?: string
      }
    }
-@@ -3517,7 +5270,7 @@ export type SyncEventSessionNextStepFailed = {
+@@ -3517,7 +5368,7 @@ export type SyncEventSessionNextStepFailed = {
        timestamp: number
        sessionID: string
        assistantMessageID: string
@@ -9972,7 +10223,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      }
    }
  }
-@@ -3607,6 +5360,7 @@ export type SyncEventSessionNextToolInputStarted = {
+@@ -3607,6 +5458,7 @@ export type SyncEventSessionNextToolInputStarted = {
        sessionID: string
        assistantMessageID: string
        callID: string
@@ -9980,7 +10231,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
        name: string
      }
    }
-@@ -3625,6 +5379,7 @@ export type SyncEventSessionNextToolInputEnded = {
+@@ -3625,6 +5477,7 @@ export type SyncEventSessionNextToolInputEnded = {
        sessionID: string
        assistantMessageID: string
        callID: string
@@ -9988,7 +10239,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
        text: string
      }
    }
-@@ -3643,6 +5398,7 @@ export type SyncEventSessionNextToolCalled = {
+@@ -3643,6 +5496,7 @@ export type SyncEventSessionNextToolCalled = {
        sessionID: string
        assistantMessageID: string
        callID: string
@@ -9996,7 +10247,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
        tool: string
        input: {
          [key: string]: unknown
-@@ -3668,6 +5424,7 @@ export type SyncEventSessionNextToolProgress = {
+@@ -3668,6 +5522,7 @@ export type SyncEventSessionNextToolProgress = {
        sessionID: string
        assistantMessageID: string
        callID: string
@@ -10004,7 +10255,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
        structured: {
          [key: string]: unknown
        }
-@@ -3689,6 +5446,7 @@ export type SyncEventSessionNextToolSuccess = {
+@@ -3689,6 +5544,7 @@ export type SyncEventSessionNextToolSuccess = {
        sessionID: string
        assistantMessageID: string
        callID: string
@@ -10012,7 +10263,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
        structured: {
          [key: string]: unknown
        }
-@@ -3716,7 +5474,13 @@ export type SyncEventSessionNextToolFailed = {
+@@ -3716,7 +5572,13 @@ export type SyncEventSessionNextToolFailed = {
        sessionID: string
        assistantMessageID: string
        callID: string
@@ -10027,7 +10278,108 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
        result?: unknown
        provider: {
          executed: boolean
-@@ -3945,6 +5709,8 @@ export type SessionInputAdmitted = {
+@@ -3756,6 +5618,20 @@ export type SyncEventSessionNextCompactionStarted = {
+       sessionID: string
+       messageID: string
+       reason: "auto" | "manual"
++      operation?: {
++        id: string
++        params: {
++          reason: "manual" | "auto"
++          model?: string
++        }
++        authority: {
++          directory: string
++          workspaceID?: string
++          selection: "global" | "project"
++          projectKey?: string
++        }
++        owner: string
++      }
+     }
+   }
+ }
+@@ -3775,6 +5651,79 @@ export type SyncEventSessionNextCompactionEnded = {
+       reason: "auto" | "manual"
+       text: string
+       recent: string
++      operation?: {
++        id: string
++        params: {
++          reason: "manual" | "auto"
++          model?: string
++        }
++        authority: {
++          directory: string
++          workspaceID?: string
++          selection: "global" | "project"
++          projectKey?: string
++        }
++        owner: string
++      }
++    }
++  }
++}
++
++export type SyncEventSessionNextCompactionFailed = {
++  type: "sync"
++  id: string
++  syncEvent: {
++    type: "session.next.compaction.failed.1"
++    id: string
++    seq: number
++    aggregateID: string
++    data: {
++      timestamp: number
++      sessionID: string
++      operation: {
++        id: string
++        params: {
++          reason: "manual" | "auto"
++          model?: string
++        }
++        authority: {
++          directory: string
++          workspaceID?: string
++          selection: "global" | "project"
++          projectKey?: string
++        }
++        owner: string
++      }
++      cause: "busy" | "empty" | "unavailable" | "ambiguous" | "delegated" | "failed" | "canceled" | "lost" | "invalid"
++    }
++  }
++}
++
++export type SyncEventSessionNextCompactionCancelled = {
++  type: "sync"
++  id: string
++  syncEvent: {
++    type: "session.next.compaction.cancelled.1"
++    id: string
++    seq: number
++    aggregateID: string
++    data: {
++      timestamp: number
++      sessionID: string
++      operation: {
++        id: string
++        params: {
++          reason: "manual" | "auto"
++          model?: string
++        }
++        authority: {
++          directory: string
++          workspaceID?: string
++          selection: "global" | "project"
++          projectKey?: string
++        }
++        owner: string
++      }
+     }
+   }
+ }
+@@ -3945,6 +5894,8 @@ export type SessionInputAdmitted = {
    sessionID: string
    prompt: Prompt
    delivery: "steer" | "queue"
@@ -10036,7 +10388,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
    timeCreated: number
    promotedSeq?: number
  }
-@@ -4083,7 +5849,8 @@ export type SessionMessageToolStateError = {
+@@ -4083,7 +6034,8 @@ export type SessionMessageToolStateError = {
    structured: {
      [key: string]: unknown
    }
@@ -10046,7 +10398,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
    result?: unknown
  }
  
-@@ -4120,6 +5887,8 @@ export type SessionMessageAssistant = {
+@@ -4120,6 +6072,8 @@ export type SessionMessageAssistant = {
    }
    type: "assistant"
    agent: string
@@ -10055,7 +10407,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
    model: ModelRef
    content: Array<SessionMessageAssistantText | SessionMessageAssistantReasoning | SessionMessageAssistantTool>
    snapshot?: {
-@@ -4138,7 +5907,7 @@ export type SessionMessageAssistant = {
+@@ -4138,7 +6092,7 @@ export type SessionMessageAssistant = {
        write: number
      }
    }
@@ -10064,7 +10416,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
  }
  
  export type SessionMessageCompaction = {
-@@ -4225,6 +5994,32 @@ export type SessionNextMoved = {
+@@ -4225,6 +6179,32 @@ export type SessionNextMoved = {
    }
  }
  
@@ -10097,7 +10449,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
  export type SessionNextPrompted = {
    id: string
    metadata?: {
-@@ -4243,6 +6038,7 @@ export type SessionNextPrompted = {
+@@ -4243,6 +6223,7 @@ export type SessionNextPrompted = {
      messageID: string
      prompt: Prompt
      delivery: "steer" | "queue"
@@ -10105,7 +10457,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
    }
  }
  
-@@ -4264,6 +6060,69 @@ export type SessionNextPromptAdmitted = {
+@@ -4264,6 +6245,69 @@ export type SessionNextPromptAdmitted = {
      messageID: string
      prompt: Prompt
      delivery: "steer" | "queue"
@@ -10175,7 +10527,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
    }
  }
  
-@@ -4366,6 +6225,8 @@ export type SessionNextStepStarted = {
+@@ -4366,6 +6410,8 @@ export type SessionNextStepStarted = {
      assistantMessageID: string
      agent: string
      model: ModelRef
@@ -10184,7 +10536,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      snapshot?: string
    }
  }
-@@ -4418,7 +6279,7 @@ export type SessionNextStepFailed = {
+@@ -4418,7 +6464,7 @@ export type SessionNextStepFailed = {
      timestamp: number
      sessionID: string
      assistantMessageID: string
@@ -10193,7 +10545,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
    }
  }
  
-@@ -4480,6 +6341,7 @@ export type SessionNextToolInputStarted = {
+@@ -4480,6 +6526,7 @@ export type SessionNextToolInputStarted = {
      sessionID: string
      assistantMessageID: string
      callID: string
@@ -10201,7 +10553,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      name: string
    }
  }
-@@ -4501,6 +6363,7 @@ export type SessionNextToolInputEnded = {
+@@ -4501,6 +6548,7 @@ export type SessionNextToolInputEnded = {
      sessionID: string
      assistantMessageID: string
      callID: string
@@ -10209,7 +10561,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      text: string
    }
  }
-@@ -4522,6 +6385,7 @@ export type SessionNextToolCalled = {
+@@ -4522,6 +6570,7 @@ export type SessionNextToolCalled = {
      sessionID: string
      assistantMessageID: string
      callID: string
@@ -10217,7 +10569,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      tool: string
      input: {
        [key: string]: unknown
-@@ -4550,6 +6414,7 @@ export type SessionNextToolProgress = {
+@@ -4550,6 +6599,7 @@ export type SessionNextToolProgress = {
      sessionID: string
      assistantMessageID: string
      callID: string
@@ -10225,7 +10577,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      structured: {
        [key: string]: unknown
      }
-@@ -4574,6 +6439,7 @@ export type SessionNextToolSuccess = {
+@@ -4574,6 +6624,7 @@ export type SessionNextToolSuccess = {
      sessionID: string
      assistantMessageID: string
      callID: string
@@ -10233,7 +10585,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      structured: {
        [key: string]: unknown
      }
-@@ -4604,7 +6470,13 @@ export type SessionNextToolFailed = {
+@@ -4604,7 +6655,13 @@ export type SessionNextToolFailed = {
      sessionID: string
      assistantMessageID: string
      callID: string
@@ -10248,7 +10600,114 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      result?: unknown
      provider: {
        executed: boolean
-@@ -4774,6 +6646,99 @@ export type SessionNextRevertCommitted = {
+@@ -4693,6 +6750,20 @@ export type SessionNextCompactionStarted = {
+     sessionID: string
+     messageID: string
+     reason: "auto" | "manual"
++    operation?: {
++      id: string
++      params: {
++        reason: "manual" | "auto"
++        model?: string
++      }
++      authority: {
++        directory: string
++        workspaceID?: string
++        selection: "global" | "project"
++        projectKey?: string
++      }
++      owner: string
++    }
+   }
+ }
+ 
+@@ -4715,6 +6786,85 @@ export type SessionNextCompactionEnded = {
+     reason: "auto" | "manual"
+     text: string
+     recent: string
++    operation?: {
++      id: string
++      params: {
++        reason: "manual" | "auto"
++        model?: string
++      }
++      authority: {
++        directory: string
++        workspaceID?: string
++        selection: "global" | "project"
++        projectKey?: string
++      }
++      owner: string
++    }
++  }
++}
++
++export type SessionNextCompactionFailed = {
++  id: string
++  metadata?: {
++    [key: string]: unknown
++  }
++  type: "session.next.compaction.failed"
++  durable?: {
++    aggregateID: string
++    seq: number
++    version: number
++  }
++  location?: LocationRef
++  data: {
++    timestamp: number
++    sessionID: string
++    operation: {
++      id: string
++      params: {
++        reason: "manual" | "auto"
++        model?: string
++      }
++      authority: {
++        directory: string
++        workspaceID?: string
++        selection: "global" | "project"
++        projectKey?: string
++      }
++      owner: string
++    }
++    cause: "busy" | "empty" | "unavailable" | "ambiguous" | "delegated" | "failed" | "canceled" | "lost" | "invalid"
++  }
++}
++
++export type SessionNextCompactionCancelled = {
++  id: string
++  metadata?: {
++    [key: string]: unknown
++  }
++  type: "session.next.compaction.cancelled"
++  durable?: {
++    aggregateID: string
++    seq: number
++    version: number
++  }
++  location?: LocationRef
++  data: {
++    timestamp: number
++    sessionID: string
++    operation: {
++      id: string
++      params: {
++        reason: "manual" | "auto"
++        model?: string
++      }
++      authority: {
++        directory: string
++        workspaceID?: string
++        selection: "global" | "project"
++        projectKey?: string
++      }
++      owner: string
++    }
+   }
+ }
+ 
+@@ -4774,6 +6924,99 @@ export type SessionNextRevertCommitted = {
    }
  }
  
@@ -10348,7 +10807,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
  export type ModelApi =
    | {
        id: string
-@@ -5279,6 +7244,7 @@ export type SessionNextToolInputDelta = {
+@@ -5279,6 +7522,7 @@ export type SessionNextToolInputDelta = {
      sessionID: string
      assistantMessageID: string
      callID: string
@@ -10356,7 +10815,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      delta: string
    }
  }
-@@ -5480,6 +7446,24 @@ export type PermissionV2Replied = {
+@@ -5480,6 +7724,24 @@ export type PermissionV2Replied = {
    }
  }
  
@@ -10381,7 +10840,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
  export type PluginAdded = {
    id: string
    metadata?: {
-@@ -6284,6 +8268,43 @@ export type EventSessionNextMoved = {
+@@ -6284,6 +8546,43 @@ export type EventSessionNextMoved = {
    }
  }
  
@@ -10425,7 +10884,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
  export type EventSessionNextPrompted = {
    id: string
    type: "session.next.prompted"
-@@ -6293,6 +8314,7 @@ export type EventSessionNextPrompted = {
+@@ -6293,6 +8592,7 @@ export type EventSessionNextPrompted = {
      messageID: string
      prompt: Prompt
      delivery: "steer" | "queue"
@@ -10433,7 +10892,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
    }
  }
  
-@@ -6305,6 +8327,42 @@ export type EventSessionNextPromptAdmitted = {
+@@ -6305,6 +8605,42 @@ export type EventSessionNextPromptAdmitted = {
      messageID: string
      prompt: Prompt
      delivery: "steer" | "queue"
@@ -10476,7 +10935,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
    }
  }
  
-@@ -6362,6 +8420,8 @@ export type EventSessionNextStepStarted = {
+@@ -6362,6 +8698,8 @@ export type EventSessionNextStepStarted = {
      assistantMessageID: string
      agent: string
      model: ModelRef
@@ -10485,7 +10944,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      snapshot?: string
    }
  }
-@@ -6389,6 +8449,59 @@ export type EventSessionNextStepEnded = {
+@@ -6389,6 +8727,59 @@ export type EventSessionNextStepEnded = {
    }
  }
  
@@ -10545,7 +11004,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
  export type EventSessionNextStepFailed = {
    id: string
    type: "session.next.step.failed"
-@@ -6396,7 +8509,7 @@ export type EventSessionNextStepFailed = {
+@@ -6396,7 +8787,7 @@ export type EventSessionNextStepFailed = {
      timestamp: number
      sessionID: string
      assistantMessageID: string
@@ -10554,7 +11013,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
    }
  }
  
-@@ -6472,6 +8585,26 @@ export type EventSessionNextReasoningEnded = {
+@@ -6472,6 +8863,26 @@ export type EventSessionNextReasoningEnded = {
    }
  }
  
@@ -10581,7 +11040,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
  export type EventSessionNextToolInputStarted = {
    id: string
    type: "session.next.tool.input.started"
-@@ -6480,6 +8613,7 @@ export type EventSessionNextToolInputStarted = {
+@@ -6480,6 +8891,7 @@ export type EventSessionNextToolInputStarted = {
      sessionID: string
      assistantMessageID: string
      callID: string
@@ -10589,7 +11048,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      name: string
    }
  }
-@@ -6492,6 +8626,7 @@ export type EventSessionNextToolInputDelta = {
+@@ -6492,6 +8904,7 @@ export type EventSessionNextToolInputDelta = {
      sessionID: string
      assistantMessageID: string
      callID: string
@@ -10597,7 +11056,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      delta: string
    }
  }
-@@ -6504,6 +8639,7 @@ export type EventSessionNextToolInputEnded = {
+@@ -6504,6 +8917,7 @@ export type EventSessionNextToolInputEnded = {
      sessionID: string
      assistantMessageID: string
      callID: string
@@ -10605,7 +11064,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      text: string
    }
  }
-@@ -6516,6 +8652,7 @@ export type EventSessionNextToolCalled = {
+@@ -6516,6 +8930,7 @@ export type EventSessionNextToolCalled = {
      sessionID: string
      assistantMessageID: string
      callID: string
@@ -10613,7 +11072,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      tool: string
      input: {
        [key: string]: unknown
-@@ -6535,6 +8672,7 @@ export type EventSessionNextToolProgress = {
+@@ -6535,6 +8950,7 @@ export type EventSessionNextToolProgress = {
      sessionID: string
      assistantMessageID: string
      callID: string
@@ -10621,7 +11080,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      structured: {
        [key: string]: unknown
      }
-@@ -6550,6 +8688,7 @@ export type EventSessionNextToolSuccess = {
+@@ -6550,6 +8966,7 @@ export type EventSessionNextToolSuccess = {
      sessionID: string
      assistantMessageID: string
      callID: string
@@ -10629,7 +11088,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      structured: {
        [key: string]: unknown
      }
-@@ -6571,7 +8710,13 @@ export type EventSessionNextToolFailed = {
+@@ -6571,7 +8988,13 @@ export type EventSessionNextToolFailed = {
      sessionID: string
      assistantMessageID: string
      callID: string
@@ -10644,7 +11103,96 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      result?: unknown
      provider: {
        executed: boolean
-@@ -6751,6 +8896,15 @@ export type EventPermissionV2Replied = {
+@@ -6599,6 +9022,20 @@ export type EventSessionNextCompactionStarted = {
+     sessionID: string
+     messageID: string
+     reason: "auto" | "manual"
++    operation?: {
++      id: string
++      params: {
++        reason: "manual" | "auto"
++        model?: string
++      }
++      authority: {
++        directory: string
++        workspaceID?: string
++        selection: "global" | "project"
++        projectKey?: string
++      }
++      owner: string
++    }
+   }
+ }
+ 
+@@ -6623,6 +9060,67 @@ export type EventSessionNextCompactionEnded = {
+     reason: "auto" | "manual"
+     text: string
+     recent: string
++    operation?: {
++      id: string
++      params: {
++        reason: "manual" | "auto"
++        model?: string
++      }
++      authority: {
++        directory: string
++        workspaceID?: string
++        selection: "global" | "project"
++        projectKey?: string
++      }
++      owner: string
++    }
++  }
++}
++
++export type EventSessionNextCompactionFailed = {
++  id: string
++  type: "session.next.compaction.failed"
++  properties: {
++    timestamp: number
++    sessionID: string
++    operation: {
++      id: string
++      params: {
++        reason: "manual" | "auto"
++        model?: string
++      }
++      authority: {
++        directory: string
++        workspaceID?: string
++        selection: "global" | "project"
++        projectKey?: string
++      }
++      owner: string
++    }
++    cause: "busy" | "empty" | "unavailable" | "ambiguous" | "delegated" | "failed" | "canceled" | "lost" | "invalid"
++  }
++}
++
++export type EventSessionNextCompactionCancelled = {
++  id: string
++  type: "session.next.compaction.cancelled"
++  properties: {
++    timestamp: number
++    sessionID: string
++    operation: {
++      id: string
++      params: {
++        reason: "manual" | "auto"
++        model?: string
++      }
++      authority: {
++        directory: string
++        workspaceID?: string
++        selection: "global" | "project"
++        projectKey?: string
++      }
++      owner: string
++    }
+   }
+ }
+ 
+@@ -6751,6 +9249,15 @@ export type EventPermissionV2Replied = {
    }
  }
  
@@ -10660,7 +11208,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
  export type EventPluginAdded = {
    id: string
    type: "plugin.added"
-@@ -8705,6 +10859,7178 @@ export type McpDisconnectResponses = {
+@@ -8705,6 +11212,7178 @@ export type McpDisconnectResponses = {
  
  export type McpDisconnectResponse = McpDisconnectResponses[keyof McpDisconnectResponses]
  
@@ -17839,7 +18387,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
  export type ProjectListData = {
    body?: never
    path?: never
-@@ -9451,6 +18777,7 @@ export type SessionListData = {
+@@ -9451,6 +19130,7 @@ export type SessionListData = {
      start?: number
      search?: string
      limit?: number
@@ -17847,7 +18395,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
    }
    url: "/session"
  }
-@@ -9733,6 +19060,7 @@ export type SessionDiffData = {
+@@ -9733,6 +19413,7 @@ export type SessionDiffData = {
      directory?: string
      workspace?: string
      messageID?: string
@@ -17855,7 +18403,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
    }
    url: "/session/{sessionID}/diff"
  }
-@@ -9967,6 +19295,7 @@ export type SessionAbortData = {
+@@ -9967,6 +19648,7 @@ export type SessionAbortData = {
    query?: {
      directory?: string
      workspace?: string
@@ -17863,7 +18411,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
    }
    url: "/session/{sessionID}/abort"
  }
-@@ -10128,6 +19457,10 @@ export type SessionSummarizeErrors = {
+@@ -10128,6 +19810,10 @@ export type SessionSummarizeErrors = {
     * NotFoundError
     */
    404: NotFoundError
@@ -17874,7 +18422,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
  }
  
  export type SessionSummarizeError = SessionSummarizeErrors[keyof SessionSummarizeErrors]
-@@ -10219,9 +19552,9 @@ export type SessionCommandData = {
+@@ -10219,9 +19905,9 @@ export type SessionCommandData = {
  
  export type SessionCommandErrors = {
    /**
@@ -17886,7 +18434,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
    /**
     * NotFoundError
     */
-@@ -11376,6 +20709,7 @@ export type V2SessionListResponse = V2SessionListResponses[keyof V2SessionListRe
+@@ -11376,6 +21062,7 @@ export type V2SessionListResponse = V2SessionListResponses[keyof V2SessionListRe
  export type V2SessionCreateData = {
    body: {
      id?: string
@@ -17894,7 +18442,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
      agent?: string
      model?: ModelRef
      location?: LocationRef
-@@ -11394,6 +20728,10 @@ export type V2SessionCreateErrors = {
+@@ -11394,6 +21081,10 @@ export type V2SessionCreateErrors = {
     * UnauthorizedError
     */
    401: UnauthorizedError
@@ -17905,7 +18453,90 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
  }
  
  export type V2SessionCreateError = V2SessionCreateErrors[keyof V2SessionCreateErrors]
-@@ -11702,6 +21040,10 @@ export type V2SessionRevertStageErrors = {
+@@ -11604,7 +21295,9 @@ export type V2SessionCompactData = {
+   path: {
+     sessionID: string
+   }
+-  query?: never
++  query?: {
++    operationID?: string
++  }
+   url: "/api/session/{sessionID}/compact"
+ }
+ 
+@@ -11621,6 +21314,14 @@ export type V2SessionCompactErrors = {
+    * SessionNotFoundError
+    */
+   404: SessionNotFoundError
++  /**
++   * ConflictError
++   */
++  409: ConflictError
++  /**
++   * UnknownError
++   */
++  500: UnknownError1
+   /**
+    * ServiceUnavailableError
+    */
+@@ -11638,6 +21339,56 @@ export type V2SessionCompactResponses = {
+ 
+ export type V2SessionCompactResponse = V2SessionCompactResponses[keyof V2SessionCompactResponses]
+ 
++export type V2SessionOperationData = {
++  body?: never
++  path: {
++    sessionID: string
++    operationID: string
++  }
++  query?: never
++  url: "/api/session/{sessionID}/operation/{operationID}"
++}
++
++export type V2SessionOperationErrors = {
++  /**
++   * InvalidRequestError
++   */
++  400: InvalidRequestError
++  /**
++   * UnauthorizedError
++   */
++  401: UnauthorizedError
++  /**
++   * SessionNotFoundError | OperationNotFoundError
++   */
++  404: OperationNotFoundError | SessionNotFoundError
++}
++
++export type V2SessionOperationError = V2SessionOperationErrors[keyof V2SessionOperationErrors]
++
++export type V2SessionOperationResponses = {
++  /**
++   * Success
++   */
++  200: {
++    data: {
++      sessionID: string
++      operationID: string
++      kind: "compact"
++      state: "running" | "completed" | "failed" | "cancelled"
++      cause?: "busy" | "empty" | "unavailable" | "ambiguous" | "delegated" | "failed" | "canceled" | "lost" | "invalid"
++      messageID?: string
++      time: {
++        created: number
++        updated: number
++        completed?: number
++      }
++    }
++  }
++}
++
++export type V2SessionOperationResponse = V2SessionOperationResponses[keyof V2SessionOperationResponses]
++
+ export type V2SessionWaitData = {
+   body?: never
+   path: {
+@@ -11702,6 +21453,10 @@ export type V2SessionRevertStageErrors = {
     * MessageNotFoundError | SessionNotFoundError
     */
    404: MessageNotFoundError | SessionNotFoundError
@@ -17916,7 +18547,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
    /**
     * UnknownError
     */
-@@ -11743,6 +21085,10 @@ export type V2SessionRevertClearErrors = {
+@@ -11743,6 +21498,10 @@ export type V2SessionRevertClearErrors = {
     * SessionNotFoundError
     */
    404: SessionNotFoundError
@@ -17927,7 +18558,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..a39c7a0263cab8f93df6fd4c916edcaa
    /**
     * UnknownError
     */
-@@ -11920,7 +21266,9 @@ export type V2SessionInterruptData = {
+@@ -11920,7 +21679,9 @@ export type V2SessionInterruptData = {
    path: {
      sessionID: string
    }
@@ -18032,18 +18663,20 @@ index c3f25ab0dfc395295f46637debe31960bec2cd29..9b3fe90b86933098551d22fe18419453
        )
    }),
 diff --git c/packages/server/src/handlers/session.ts i/packages/server/src/handlers/session.ts
-index 5b7d354b04fc32567e41582e6a8e74537be6e57d..1c6959dc562ffbbf8a643f8e7a4b8ec6d340e021 100644
+index 5b7d354b04fc32567e41582e6a8e74537be6e57d..ce7936073e0a31168f0593bdb44534ce5fe91098 100644
 --- c/packages/server/src/handlers/session.ts
 +++ i/packages/server/src/handlers/session.ts
-@@ -6,6 +6,7 @@ import { SessionsCursor } from "@opencode-ai/protocol/groups/session"
+@@ -6,7 +6,9 @@ import { SessionsCursor } from "@opencode-ai/protocol/groups/session"
  import {
    ConflictError,
    InvalidCursorError,
 +  InvalidRequestError,
    MessageNotFoundError,
++  OperationNotFoundError,
    ServiceUnavailableError,
    SessionNotFoundError,
-@@ -30,6 +31,12 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+   UnknownError,
+@@ -30,6 +32,12 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                    Effect.mapError(() => new InvalidCursorError({ message: "Invalid cursor" })),
                  )
                : ctx.query
@@ -18056,7 +18689,7 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..1c6959dc562ffbbf8a643f8e7a4b8ec6
            const sessions = yield* session.list({
              ...query,
              workspaceID: query.workspace,
-@@ -70,19 +77,25 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+@@ -70,19 +78,25 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
            return {
              data: yield* session.create({
                id: ctx.payload.id,
@@ -18084,7 +18717,7 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..1c6959dc562ffbbf8a643f8e7a4b8ec6
              ),
            }
          }),
-@@ -165,6 +178,9 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+@@ -165,6 +179,9 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                      }),
                    ),
                  ),
@@ -18094,7 +18727,16 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..1c6959dc562ffbbf8a643f8e7a4b8ec6
                ),
            }
          }),
-@@ -189,6 +205,28 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+@@ -172,7 +189,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+       .handle(
+         "session.compact",
+         Effect.fn(function* (ctx) {
+-          yield* session.compact({ sessionID: ctx.params.sessionID }).pipe(
++          yield* session.compact({ sessionID: ctx.params.sessionID, operationID: ctx.query.operationID }).pipe(
+             Effect.catchTag("Session.NotFoundError", (error) =>
+               Effect.fail(
+                 new SessionNotFoundError({
+@@ -189,10 +206,60 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                  }),
                ),
              ),
@@ -18112,9 +18754,13 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..1c6959dc562ffbbf8a643f8e7a4b8ec6
 +                canceled: "The summary was canceled",
 +                lost: "The summary was canceled",
 +                invalid: "The summary was invalid and no boundary was published",
++                running: "This operation is already in progress",
++                conflict: "This operation identity conflicts with another request",
 +              }[error.reason]
 +              if (error.reason === "busy" || error.reason === "delegated")
 +                return Effect.fail(new ConflictError({ message, resource: error.sessionID }))
++              if (error.reason === "running" || error.reason === "conflict")
++                return Effect.fail(new ConflictError({ message, resource: error.sessionID, kind: error.reason }))
 +              if (error.reason === "failed") return Effect.fail(new UnknownError({ message }))
 +              if (error.reason === "unavailable")
 +                return Effect.fail(new ServiceUnavailableError({ message, service: "session.compact" }))
@@ -18123,7 +18769,35 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..1c6959dc562ffbbf8a643f8e7a4b8ec6
            )
            return HttpApiSchema.NoContent.make()
          }),
-@@ -222,6 +260,9 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+       )
++      .handle(
++        "session.operation",
++        Effect.fn(function* (ctx) {
++          const record = yield* session
++            .operation({ sessionID: ctx.params.sessionID, operationID: ctx.params.operationID })
++            .pipe(
++              Effect.catchTag(
++                "Session.NotFoundError",
++                (error) =>
++                  new SessionNotFoundError({
++                    sessionID: error.sessionID,
++                    message: `Session not found: ${error.sessionID}`,
++                  }),
++              ),
++            )
++          if (!record)
++            return yield* new OperationNotFoundError({
++              sessionID: ctx.params.sessionID,
++              operationID: ctx.params.operationID,
++              message: `Operation not found: ${ctx.params.operationID}`,
++            })
++          return { data: record }
++        }),
++      )
+       .handle(
+         "session.wait",
+         Effect.fn(function* (ctx) {
+@@ -222,6 +289,9 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
          Effect.fn(function* (ctx) {
            return {
              data: yield* session.revert.stage({ ...ctx.params, ...ctx.payload }).pipe(
@@ -18133,7 +18807,7 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..1c6959dc562ffbbf8a643f8e7a4b8ec6
                Effect.catchTag(
                  "Session.NotFoundError",
                  (error) =>
-@@ -239,6 +280,10 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+@@ -239,6 +309,10 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                      message: `Message not found: ${error.messageID}`,
                    }),
                ),
@@ -18144,7 +18818,7 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..1c6959dc562ffbbf8a643f8e7a4b8ec6
                Effect.catchTag("Snapshot.Error", (error) => {
                  const ref = `err_${crypto.randomUUID().slice(0, 8)}`
                  return Effect.logError("failed to stage session revert", { cause: error }).pipe(
-@@ -260,6 +305,9 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+@@ -260,6 +334,9 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
          "session.revert.clear",
          Effect.fn(function* (ctx) {
            yield* session.revert.clear(ctx.params.sessionID).pipe(
@@ -18154,7 +18828,7 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..1c6959dc562ffbbf8a643f8e7a4b8ec6
              Effect.catchTag(
                "Session.NotFoundError",
                (error) =>
-@@ -268,6 +316,10 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+@@ -268,6 +345,10 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                    message: `Session not found: ${error.sessionID}`,
                  }),
              ),
@@ -18165,7 +18839,7 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..1c6959dc562ffbbf8a643f8e7a4b8ec6
              Effect.catchTag("Snapshot.Error", (error) => {
                const ref = `err_${crypto.randomUUID().slice(0, 8)}`
                return Effect.logError("failed to clear session revert", { cause: error }).pipe(
-@@ -365,7 +417,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+@@ -365,7 +446,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
        .handle(
          "session.interrupt",
          Effect.fn(function* (ctx) {

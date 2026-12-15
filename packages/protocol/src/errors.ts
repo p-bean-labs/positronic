@@ -21,6 +21,8 @@ export class ConflictError extends Schema.TaggedErrorClass<ConflictError>()(
   {
     message: Schema.String,
     resource: Schema.optional(Schema.String),
+    /** The typed reason of the conflict, when the contract declares one. */
+    kind: Schema.optional(Schema.String),
   },
   { httpApiStatus: 409 },
 ) {}
@@ -75,6 +77,16 @@ export class InvalidCursorError extends Schema.TaggedErrorClass<InvalidCursorErr
   "InvalidCursorError",
   { message: Schema.String },
   { httpApiStatus: 400 },
+) {}
+
+export class OperationNotFoundError extends Schema.TaggedErrorClass<OperationNotFoundError>()(
+  "OperationNotFoundError",
+  {
+    sessionID: Schema.String,
+    operationID: Schema.String,
+    message: Schema.String,
+  },
+  { httpApiStatus: 404 },
 ) {}
 
 export class PermissionNotFoundError extends Schema.TaggedErrorClass<PermissionNotFoundError>()(

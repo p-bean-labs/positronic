@@ -1,5 +1,5 @@
 diff --git c/packages/core/src/session.ts i/packages/core/src/session.ts
-index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c68e686ff 100644
+index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..df7ade0a2a09fe4cc77caecdedee010252394543 100644
 --- c/packages/core/src/session.ts
 +++ i/packages/core/src/session.ts
 @@ -1,9 +1,9 @@
@@ -32,9 +32,12 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
  import { SessionRunner } from "./session/runner/index"
  import { SessionStore } from "./session/store"
  import { SessionExecution } from "./session/execution"
-@@ -32,11 +32,15 @@ import { LocationServiceMap } from "./location-service-map"
+@@ -31,12 +31,18 @@ import { makeGlobalNode } from "./effect/app-node"
+ import { LocationServiceMap } from "./location-service-map"
  import { MessageDecodeError } from "./session/error"
  import { SessionEvent } from "./session/event"
++import { SessionOperation } from "@opencode-ai/schema/session-operation"
++import { SessionOperationStore } from "./session/operation"
  import { SessionInput } from "./session/input"
 +import { SessionAdmission } from "./session/admission"
 +import { SessionPlacementGuard } from "./session/placement-guard"
@@ -48,7 +51,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
  
  export const RevertState = Revert.State
  export type RevertState = Revert.State
-@@ -78,6 +82,8 @@ export type ListInput = typeof ListInput.Type
+@@ -78,6 +84,8 @@ export type ListInput = typeof ListInput.Type
  
  type CreateInput = {
    id?: SessionSchema.ID
@@ -57,7 +60,16 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
    agent?: AgentV2.ID
    model?: ModelV2.Ref
    location: Location.Ref
-@@ -105,14 +111,52 @@ export class PromptConflictError extends Schema.TaggedErrorClass<PromptConflictE
+@@ -86,6 +94,8 @@ type CreateInput = {
+ type CompactInput = {
+   sessionID: SessionSchema.ID
+   prompt?: Prompt
++  /** The durable identity of the operator intent. The server creates one when the client omits it. */
++  operationID?: SessionOperation.ID
+ }
+ 
+ export class NotFoundError extends Schema.TaggedErrorClass<NotFoundError>()("Session.NotFoundError", {
+@@ -105,14 +115,54 @@ export class PromptConflictError extends Schema.TaggedErrorClass<PromptConflictE
    sessionID: SessionSchema.ID,
    messageID: SessionMessage.ID,
  }) {}
@@ -87,6 +99,8 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
 +    "canceled",
 +    "lost",
 +    "invalid",
++    "running",
++    "conflict",
 +  ]),
 +}) {}
 +
@@ -112,7 +126,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
    readonly get: (sessionID: SessionSchema.ID) => Effect.Effect<SessionSchema.Info, NotFoundError>
    readonly messages: (input: {
      sessionID: SessionSchema.ID
-@@ -130,6 +174,17 @@ export interface Interface {
+@@ -130,6 +180,17 @@ export interface Interface {
    readonly context: (
      sessionID: SessionSchema.ID,
    ) => Effect.Effect<SessionMessage.Message[], NotFoundError | MessageDecodeError>
@@ -130,7 +144,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
    readonly events: (input: {
      sessionID: SessionSchema.ID
      after?: number
-@@ -149,8 +204,10 @@ export interface Interface {
+@@ -149,8 +210,10 @@ export interface Interface {
      sessionID: SessionSchema.ID
      prompt: PromptInput.Prompt
      delivery?: SessionInput.Delivery
@@ -142,7 +156,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
    readonly shell: (input: {
      id?: EventV2.ID
      sessionID: SessionSchema.ID
-@@ -163,24 +220,32 @@ export interface Interface {
+@@ -163,24 +226,36 @@ export interface Interface {
      skill: string
      resume?: boolean
    }) => Effect.Effect<void, OperationUnavailableError>
@@ -150,6 +164,10 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
 +  readonly compact: (
 +    input: CompactInput,
 +  ) => Effect.Effect<void, NotFoundError | OperationUnavailableError | CompactRejectedError>
++  readonly operation: (input: {
++    sessionID: SessionSchema.ID
++    operationID: SessionOperation.ID
++  }) => Effect.Effect<SessionOperation.Record | undefined, NotFoundError>
    readonly wait: (id: SessionSchema.ID) => Effect.Effect<void, NotFoundError | OperationUnavailableError>
    readonly active: Effect.Effect<ReadonlySet<SessionSchema.ID>>
    readonly resume: (sessionID: SessionSchema.ID) => Effect.Effect<void, NotFoundError | SessionRunner.RunError>
@@ -179,7 +197,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
  const layer = Layer.effect(
    Service,
    Effect.gen(function* () {
-@@ -189,6 +254,8 @@ const layer = Layer.effect(
+@@ -189,6 +264,8 @@ const layer = Layer.effect(
      const events = yield* EventV2.Service
      const projects = yield* ProjectV2.Service
      const execution = yield* SessionExecution.Service
@@ -188,7 +206,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
      const store = yield* SessionStore.Service
      const locations = yield* LocationServiceMap.Service
      const decodeMessage = Schema.decodeUnknownEffect(SessionMessage.Message)
-@@ -204,11 +271,34 @@ const layer = Layer.effect(
+@@ -204,11 +281,34 @@ const layer = Layer.effect(
          ),
        )
  
@@ -224,7 +242,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
          const project = yield* projects.resolve(input.location.directory)
          yield* db
            .insert(ProjectTable)
-@@ -225,6 +315,7 @@ const layer = Layer.effect(
+@@ -225,6 +325,7 @@ const layer = Layer.effect(
            directory: input.location.directory,
            path: path.relative(project.directory, input.location.directory).replaceAll("\\", "/"),
            workspaceID: input.location.workspaceID ? WorkspaceV2.ID.make(input.location.workspaceID) : undefined,
@@ -232,7 +250,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
            title: `New session - ${new Date(now).toISOString()}`,
            agent: input.agent,
            model: input.model
-@@ -256,7 +347,7 @@ const layer = Layer.effect(
+@@ -256,7 +357,7 @@ const layer = Layer.effect(
                  )
              }),
            )
@@ -241,7 +259,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
          // TODO: Restore recorded sessions onto replacement synchronized workspaces in a future API slice.
          return yield* result.get(sessionID).pipe(Effect.orDie)
        }),
-@@ -274,7 +365,8 @@ const layer = Layer.effect(
+@@ -274,7 +375,8 @@ const layer = Layer.effect(
          if ("directory" in input) conditions.push(eq(SessionTable.directory, input.directory))
          if (input.workspaceID) conditions.push(eq(SessionTable.workspace_id, input.workspaceID))
          if ("project" in input) conditions.push(eq(SessionTable.project_id, input.project))
@@ -251,7 +269,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
          if (input.anchor) {
            conditions.push(
              order === "asc"
-@@ -289,7 +381,7 @@ const layer = Layer.effect(
+@@ -289,7 +391,7 @@ const layer = Layer.effect(
            )
          }
          const query = db
@@ -260,7 +278,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
            .from(SessionTable)
            .where(conditions.length > 0 ? and(...conditions) : undefined)
            .orderBy(
-@@ -343,11 +435,103 @@ const layer = Layer.effect(
+@@ -343,11 +445,103 @@ const layer = Layer.effect(
          yield* result.get(sessionID)
          return yield* store.context(sessionID)
        }),
@@ -365,7 +383,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
          ).pipe(Stream.filter((event): event is SessionEvent.DurableEvent => isDurableSessionEvent(event))),
        history: Effect.fn("V2Session.history")(function* (input) {
          yield* result.get(input.sessionID)
-@@ -358,18 +542,42 @@ const layer = Layer.effect(
+@@ -358,18 +552,42 @@ const layer = Layer.effect(
          })
        }),
        prompt: Effect.fn("V2Session.prompt")((input) =>
@@ -410,7 +428,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
              }).pipe(
                Effect.catchDefect((defect) =>
                  defect instanceof SessionInput.LifecycleConflict
-@@ -382,8 +590,11 @@ const layer = Layer.effect(
+@@ -382,8 +600,11 @@ const layer = Layer.effect(
              if (input.resume !== false) yield* execution.wake(admitted.sessionID)
              return admitted
            }),
@@ -423,7 +441,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
        shell: Effect.fn("V2Session.shell")(function* () {
          return yield* new OperationUnavailableError({ operation: "shell" })
        }),
-@@ -392,6 +603,8 @@ const layer = Layer.effect(
+@@ -392,6 +613,8 @@ const layer = Layer.effect(
        }),
        switchAgent: Effect.fn("V2Session.switchAgent")(function* (input) {
          yield* result.get(input.sessionID)
@@ -432,7 +450,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
          yield* events.publish(SessionEvent.AgentSwitched, {
            sessionID: input.sessionID,
            messageID: SessionMessage.ID.create(),
-@@ -401,6 +614,8 @@ const layer = Layer.effect(
+@@ -401,6 +624,8 @@ const layer = Layer.effect(
        }),
        switchModel: Effect.fn("V2Session.switchModel")(function* (input) {
          const session = yield* result.get(input.sessionID)
@@ -441,44 +459,107 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
          if (
            session.model?.providerID === input.model.providerID &&
            session.model.id === input.model.id &&
-@@ -415,37 +630,113 @@ const layer = Layer.effect(
+@@ -415,37 +640,187 @@ const layer = Layer.effect(
          })
        }),
        compact: Effect.fn("V2Session.compact")(function* (input) {
--        yield* result.get(input.sessionID)
--        return yield* new OperationUnavailableError({ operation: "compact" })
 +        const session = yield* result.get(input.sessionID)
++        const placement = yield* result.placement(input.sessionID)
++        const admission: SessionOperation.Admission = {
++          id: input.operationID ?? SessionOperation.ID.create(),
++          params: { reason: "manual", ...(session.model ? { model: session.model.id } : {}) },
++          authority: {
++            directory: session.location.directory,
++            ...(session.location.workspaceID ? { workspaceID: session.location.workspaceID } : {}),
++            selection: placement?.selection ?? "global",
++            ...(placement?.projectKey ? { projectKey: placement.projectKey } : {}),
++          },
++          owner: SessionOperationStore.processID,
++        }
++        // The reservation is the admission decision. A repeated request for the
++        // same identity observes the original result instead of admitting a
++        // second execution.
++        const reservation = yield* SessionOperationStore.reserve(db, {
++          sessionID: input.sessionID,
++          operation: admission,
++        })
++        if (reservation.type === "existing") {
++          const record = reservation.record
++          if (!record || record.sessionID !== input.sessionID)
++            return yield* new CompactRejectedError({ sessionID: input.sessionID, reason: "conflict" })
++          const recorded = yield* SessionOperationStore.readParams(db, admission.id)
++          if (recorded !== SessionOperationStore.params(admission.params))
++            return yield* new CompactRejectedError({ sessionID: input.sessionID, reason: "conflict" })
++          if (record.state === "running")
++            return yield* new CompactRejectedError({ sessionID: input.sessionID, reason: "running" })
++          if (record.state === "completed") return
++          return yield* new CompactRejectedError({
++            sessionID: input.sessionID,
++            reason: record.cause ?? "failed",
++          })
++        }
++        const refuse = Effect.fnUntraced(function* (cause: SessionOperation.Cause) {
++          yield* events.publish(SessionEvent.Compaction.Failed, {
++            sessionID: input.sessionID,
++            timestamp: yield* DateTime.now,
++            operation: admission,
++            cause,
++          })
++        })
++        const interrupted = Effect.fnUntraced(function* () {
++          yield* events.publish(SessionEvent.Compaction.Cancelled, {
++            sessionID: input.sessionID,
++            timestamp: yield* DateTime.now,
++            operation: admission,
++          })
++        })
 +        const bound = yield* boundChild(input.sessionID)
-+        if (bound && bound.state !== "terminal")
++        if (bound && bound.state !== "terminal") {
++          yield* refuse("delegated")
 +          return yield* new CompactRejectedError({ sessionID: input.sessionID, reason: "delegated" })
++        }
 +        if (!execution.claim) return yield* new OperationUnavailableError({ operation: "compact" })
 +        const ambient = yield* Effect.context()
-+        const outcome = yield* Ref.make<"compacted" | CompactRejectedError["reason"]>("failed")
++        const outcome = yield* Ref.make<"compacted" | SessionOperation.Cause>("failed")
 +        const recorded = yield* Ref.make(false)
 +        yield* execution
 +          .claim(
 +            input.sessionID,
 +            Effect.gen(function* () {
-+              const operationID = execution.operations
++              const drain = execution.operations
 +                ? (yield* execution.operations).get(input.sessionID)
 +                : undefined
++              if (drain)
++                yield* SessionOperationStore.attachDrain(db, {
++                  sessionID: input.sessionID,
++                  operationID: admission.id,
++                  drain,
++                })
++              // The session has an exclusive owner now. The attempts left
++              // running by an owner that disappeared become terminal without
++              // a new provider call.
++              yield* SessionOperationStore.interruptOrphans(db, {
++                sessionID: input.sessionID,
++                operationID: admission.id,
++                time: Date.now(),
++              })
 +              const owns = execution.operations
-+                ? execution.operations.pipe(Effect.map((operations) => operations.get(input.sessionID) === operationID))
++                ? execution.operations.pipe(Effect.map((operations) => operations.get(input.sessionID) === drain))
 +                : Effect.succeed(true)
 +              const runner = Context.getOption(ambient, SessionRunner.Service)
 +              const located = SessionRunner.Service.use((service) =>
-+                service.compact({ sessionID: input.sessionID, owns }),
++                service.compact({ sessionID: input.sessionID, owns, operation: admission }),
 +              ).pipe(Effect.provide(locations.get(session.location)))
 +              // A runner already in the caller context can belong to another
 +              // Location. Its mismatch is reported as an ambiguous window, and
 +              // the session Location is the one the next turn would use.
 +              const compacting =
 +                runner._tag === "Some"
-+                  ? runner.value.compact({ sessionID: input.sessionID, owns }).pipe(
++                  ? runner.value.compact({ sessionID: input.sessionID, owns, operation: admission }).pipe(
 +                      Effect.flatMap((outcome) => (outcome === "ambiguous" ? located : Effect.succeed(outcome))),
 +                    )
 +                  : located
-+              yield* Effect.uninterruptibleMask((restore) =>
++              const result = yield* Effect.uninterruptibleMask((restore) =>
 +                restore(compacting).pipe(
 +                  Effect.catchCause((cause) =>
 +                    Cause.hasInterruptsOnly(cause)
@@ -488,9 +569,9 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
 +                          Effect.as("ambiguous" as const),
 +                        ),
 +                  ),
-+                  Effect.tap((value) => Ref.set(outcome, value).pipe(Effect.andThen(Ref.set(recorded, true)))),
 +                ),
 +              )
++              yield* Ref.set(outcome, result).pipe(Effect.andThen(Ref.set(recorded, true)))
 +            }),
 +          )
 +          .pipe(
@@ -507,7 +588,17 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
 +          )
 +        const reason = yield* Ref.get(outcome)
 +        if (reason === "compacted") return
++        // The request records the refusal. A transport that closed the handler
++        // takes the request with it, and the receipt of that attempt is
++        // marked interrupted by the recovery of the next admission.
++        if (reason === "canceled") yield* interrupted().pipe(Effect.uninterruptible)
++        else yield* refuse(reason).pipe(Effect.uninterruptible)
 +        return yield* new CompactRejectedError({ sessionID: input.sessionID, reason })
++      }),
++      operation: Effect.fn("V2Session.operation")(function* (input) {
+         yield* result.get(input.sessionID)
+-        return yield* new OperationUnavailableError({ operation: "compact" })
++        return yield* SessionOperationStore.read(db, input)
        }),
        wait: Effect.fn("V2Session.wait")(function* (sessionID) {
          yield* result.get(sessionID)
@@ -574,7 +665,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
          commit: Effect.fn("V2Session.revert.commit")(function* (sessionID) {
            const session = yield* result.get(sessionID)
            yield* SessionRevert.commit(session).pipe(Effect.provideService(EventV2.Service, events))
-@@ -479,6 +770,8 @@ export const node = makeGlobalNode({
+@@ -479,6 +854,8 @@ export const node = makeGlobalNode({
      EventV2.node,
      ProjectV2.node,
      SessionExecution.node,
@@ -584,10 +675,10 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..9ef01bde17d73877e5e3898d1b7a907c
      LocationServiceMap.node,
      SessionProjector.node,
 diff --git c/packages/core/src/session/compaction.ts i/packages/core/src/session/compaction.ts
-index f714633295a5879f2a99cb7934fa9b3c66cee3ab..de5cea7f284c8ec988f55291172189d2b8ffaf47 100644
+index f714633295a5879f2a99cb7934fa9b3c66cee3ab..98aa1f0d85bb8aed54044f9c5eba7594e86a152a 100644
 --- c/packages/core/src/session/compaction.ts
 +++ i/packages/core/src/session/compaction.ts
-@@ -1,49 +1,23 @@
+@@ -1,49 +1,24 @@
  export * as SessionCompaction from "./compaction"
  
 -import { LLM, LLMError, LLMEvent, Message, type LLMRequest, type Model } from "@opencode-ai/llm"
@@ -600,6 +691,7 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..de5cea7f284c8ec988f55291172189d2
 +import { SessionHistory } from "./history"
  import { SessionMessage } from "./message"
  import { SessionSchema } from "./schema"
++import { SessionOperation } from "@opencode-ai/schema/session-operation"
 +import { SessionSummary } from "./summary"
  import { Token } from "../util/token"
  
@@ -643,7 +735,7 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..de5cea7f284c8ec988f55291172189d2
  const SUMMARY_UPDATE_INSTRUCTIONS = `The <prior-summary> summarizes everything that happened before the <conversation>. Construct a new summary that combines both. The <prior-summary> is discarded after this: anything you do not carry into the new summary is lost.
  
  When combining:
-@@ -54,11 +28,6 @@ When combining:
+@@ -54,11 +29,6 @@ When combining:
  - If a blocker has been resolved, update the summary to reflect that while keeping any details still needed to continue the work.
  - Update "Objective" and "Next Move" to reflect the current work state.`
  
@@ -655,7 +747,7 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..de5cea7f284c8ec988f55291172189d2
  type Settings = {
    readonly auto: boolean
    readonly buffer: number
-@@ -71,16 +40,49 @@ type Dependencies = {
+@@ -71,16 +41,51 @@ type Dependencies = {
      readonly stream: (request: LLMRequest) => Stream.Stream<LLMEvent, LLMError>
    }
    readonly config: readonly Config.Entry[]
@@ -675,6 +767,8 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..de5cea7f284c8ec988f55291172189d2
 +  readonly estimated: number
 +  /** When false, a summary that already came back is discarded instead of published. */
 +  readonly owns?: Effect.Effect<boolean>
++  /** The admission of the operator intent, when the compaction carries one. */
++  readonly operation?: SessionOperation.Admission
  }
  
 -const estimate = (value: unknown) => Token.estimate(JSON.stringify(value))
@@ -708,7 +802,7 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..de5cea7f284c8ec988f55291172189d2
  
  const truncate = (value: string) =>
    value.length <= TOOL_OUTPUT_MAX_CHARS ? value : `${value.slice(0, TOOL_OUTPUT_MAX_CHARS)}\n[truncated]`
-@@ -134,19 +136,40 @@ const settings = (documents: readonly Config.Entry[]) => {
+@@ -134,19 +139,40 @@ const settings = (documents: readonly Config.Entry[]) => {
    )
  }
  
@@ -755,7 +849,7 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..de5cea7f284c8ec988f55291172189d2
      if (next > tokens) break
      total = next
      split = index
-@@ -157,53 +180,76 @@ const select = (
+@@ -157,53 +183,78 @@ const select = (
    }
  }
  
@@ -806,6 +900,7 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..de5cea7f284c8ec988f55291172189d2
 +    readonly previousSummary?: string
 +    readonly previousRecent?: string
 +    readonly owns?: Effect.Effect<boolean>
++    readonly operation?: SessionOperation.Admission
 +  }) {
      const context = input.model.route.defaults.limits?.context
 -    if (context === undefined || context <= 0) return false
@@ -832,6 +927,7 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..de5cea7f284c8ec988f55291172189d2
        timestamp: yield* DateTime.now,
 -      reason: "auto",
 +      reason: input.reason,
++      ...(input.operation ? { operation: input.operation } : {}),
      })
  
      const chunks: string[] = []
@@ -848,7 +944,7 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..de5cea7f284c8ec988f55291172189d2
            tools: [],
            generation: { maxTokens: summaryOutput },
          }),
-@@ -211,38 +257,114 @@ export const make = (dependencies: Dependencies) => {
+@@ -211,38 +262,124 @@ export const make = (dependencies: Dependencies) => {
        .pipe(
          Stream.runForEach((event) => {
            if (LLMEvent.is.providerError(event)) failed = true
@@ -874,9 +970,9 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..de5cea7f284c8ec988f55291172189d2
        )
 -    const summary = chunks.join("")
 -    if (!summarized || failed || !summary.trim()) return false
+-    yield* dependencies.events.publish(SessionEvent.Compaction.Ended, {
 +    const summary = chunks.join("").trim()
 +    if (!summarized || failed || !summary) return "failed" as const
-+    if (input.owns && !(yield* input.owns)) return "lost" as const
 +    // The manual path is the one the operator asked for, so an answer that
 +    // cannot carry the work state is refused instead of becoming the
 +    // boundary the next turn consumes.
@@ -891,18 +987,25 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..de5cea7f284c8ec988f55291172189d2
 +        return "invalid" as const
 +      }
 +    }
-     yield* dependencies.events.publish(SessionEvent.Compaction.Ended, {
-       sessionID: input.sessionID,
-       messageID,
-       timestamp: yield* DateTime.now,
--      reason: "auto",
-+      reason: input.reason,
-       text: summary,
--      recent: selected.recent,
-+      recent: input.selected.recent,
-     })
--    return true
-+    return "ok" as const
++    // The commit point. The ownership is read right before the publication
++    // and the publication cannot be interrupted, so an owner that lost the
++    // session cannot publish a boundary and a late interruption cannot undo
++    // a boundary that was already committed.
++    return yield* Effect.uninterruptible(
++      Effect.gen(function* () {
++        if (input.owns && !(yield* input.owns)) return "lost" as const
++        yield* dependencies.events.publish(SessionEvent.Compaction.Ended, {
++          sessionID: input.sessionID,
++          messageID,
++          timestamp: yield* DateTime.now,
++          reason: input.reason,
++          text: summary,
++          recent: input.selected.recent,
++          ...(input.operation ? { operation: input.operation } : {}),
++        })
++        return "ok" as const
++      }),
++    )
 +  })
 +  const compact = Effect.fn("SessionCompaction.compact")(function* (input: Input) {
 +    const window = yield* view(dependencies.db, input.reader)
@@ -910,16 +1013,21 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..de5cea7f284c8ec988f55291172189d2
 +    const previousSummary = window.summary
 +    if (!selected || (selected.head.length === 0 && previousSummary === undefined)) return false
 +    const outcome = yield* requestSummary({
-+      sessionID: input.sessionID,
+       sessionID: input.sessionID,
+-      messageID,
+-      timestamp: yield* DateTime.now,
 +      model: input.model,
 +      http: input.http,
 +      output: input.output,
-+      reason: "auto",
+       reason: "auto",
+-      text: summary,
+-      recent: selected.recent,
 +      selected,
 +      previousSummary: previousSummary?.summary,
 +      previousRecent: previousSummary?.recent,
 +      owns: input.owns,
-+    })
+     })
+-    return true
 +    return outcome === "ok"
 +  })
 +  const compactManual = Effect.fn("SessionCompaction.compactManual")(function* (input: Input) {
@@ -937,6 +1045,7 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..de5cea7f284c8ec988f55291172189d2
 +      previousSummary: window.summary?.summary,
 +      previousRecent: window.summary?.recent,
 +      owns: input.owns,
++      ...(input.operation ? { operation: input.operation } : {}),
 +    })
 +    if (outcome === "ok") return "compacted" as const
 +    return outcome
@@ -1617,7 +1726,7 @@ index 14b613678dbe0deb3f14fe4c16ffe26db1f75b4a..bd1f446205f1c11af622c0e704f8901c
 +  return promoted[0]
  })
 diff --git c/packages/core/src/session/message-updater.ts i/packages/core/src/session/message-updater.ts
-index 46118a89fe4bea5aa13ef585b154626cc069980f..a464f62ebb03f128dd12f18df6790eb3fea366a3 100644
+index 46118a89fe4bea5aa13ef585b154626cc069980f..1e0cf57fdedd049e61e657d7d03a12a359436ca3 100644
 --- c/packages/core/src/session/message-updater.ts
 +++ i/packages/core/src/session/message-updater.ts
 @@ -122,7 +122,9 @@ export function update(adapter: Adapter, event: SessionEvent.Event) {
@@ -1669,8 +1778,17 @@ index 46118a89fe4bea5aa13ef585b154626cc069980f..a464f62ebb03f128dd12f18df6790eb3
                  result: event.data.result,
                }),
              )
+@@ -374,6 +389,8 @@ export function update(adapter: Adapter, event: SessionEvent.Event) {
+       "session.next.retried": () => Effect.void,
+       "session.next.compaction.started": () => Effect.void,
+       "session.next.compaction.delta": () => Effect.void,
++      "session.next.compaction.failed": () => Effect.void,
++      "session.next.compaction.cancelled": () => Effect.void,
+       "session.next.compaction.ended": (event) => {
+         return adapter.appendMessage(
+           SessionMessage.Compaction.make({
 diff --git c/packages/core/src/session/projector.ts i/packages/core/src/session/projector.ts
-index 792067017d14739f3d16ff1611c8d03b4ef247d7..e17c94709464e7ee19c60791f32111598534412a 100644
+index 792067017d14739f3d16ff1611c8d03b4ef247d7..9c32ec6a7ec2974d63c3436e79b8ccf21c32dcf2 100644
 --- c/packages/core/src/session/projector.ts
 +++ i/packages/core/src/session/projector.ts
 @@ -1,6 +1,6 @@
@@ -1681,9 +1799,11 @@ index 792067017d14739f3d16ff1611c8d03b4ef247d7..e17c94709464e7ee19c60791f3211159
  import { DateTime, Effect, Layer, Schema } from "effect"
  import { Database } from "../database/database"
  import { EventV2 } from "../event"
-@@ -11,8 +11,10 @@ import { WorkspaceTable } from "../control-plane/workspace.sql"
+@@ -10,9 +10,12 @@ import { SessionV1 } from "../v1/session"
+ import { WorkspaceTable } from "../control-plane/workspace.sql"
  import { SessionMessage } from "./message"
  import { SessionMessageUpdater } from "./message-updater"
++import { SessionOperationStore } from "./operation"
  import { SessionInput } from "./input"
 +import { SessionContextEpoch } from "./context-epoch"
  import { WorkspaceV2 } from "../workspace"
@@ -1693,7 +1813,7 @@ index 792067017d14739f3d16ff1611c8d03b4ef247d7..e17c94709464e7ee19c60791f3211159
  import type { DeepMutable } from "../schema"
  
  type DatabaseService = Database.Interface["db"]
-@@ -91,6 +93,7 @@ function applyUsage(
+@@ -91,6 +94,7 @@ function applyUsage(
    sessionID: (typeof SessionV1.Event.MessageUpdated.Type)["data"]["sessionID"],
    value: Usage,
    sign = 1,
@@ -1701,7 +1821,7 @@ index 792067017d14739f3d16ff1611c8d03b4ef247d7..e17c94709464e7ee19c60791f3211159
  ) {
    return db
      .update(SessionTable)
-@@ -101,13 +104,62 @@ function applyUsage(
+@@ -101,13 +105,62 @@ function applyUsage(
        tokens_reasoning: sql`${SessionTable.tokens_reasoning} + ${value.tokens.reasoning * sign}`,
        tokens_cache_read: sql`${SessionTable.tokens_cache_read} + ${value.tokens.cache.read * sign}`,
        tokens_cache_write: sql`${SessionTable.tokens_cache_write} + ${value.tokens.cache.write * sign}`,
@@ -1765,7 +1885,7 @@ index 792067017d14739f3d16ff1611c8d03b4ef247d7..e17c94709464e7ee19c60791f3211159
  function run(db: DatabaseService, event: SessionEvent.Event) {
    return Effect.gen(function* () {
      const decodeRow = (row: typeof SessionMessageTable.$inferSelect) =>
-@@ -185,7 +237,28 @@ function run(db: DatabaseService, event: SessionEvent.Event) {
+@@ -185,7 +238,28 @@ function run(db: DatabaseService, event: SessionEvent.Event) {
        updateShell: updateMessage,
        appendMessage,
      }
@@ -1794,7 +1914,7 @@ index 792067017d14739f3d16ff1611c8d03b4ef247d7..e17c94709464e7ee19c60791f3211159
    })
  }
  
-@@ -254,6 +327,39 @@ const layer = Layer.effectDiscard(
+@@ -254,6 +328,39 @@ const layer = Layer.effectDiscard(
            .pipe(Effect.orDie)
        }),
      )
@@ -1834,7 +1954,7 @@ index 792067017d14739f3d16ff1611c8d03b4ef247d7..e17c94709464e7ee19c60791f3211159
      yield* events.project(SessionV1.Event.Deleted, (event) =>
        db.delete(SessionTable).where(eq(SessionTable.id, event.data.sessionID)).run().pipe(Effect.orDie),
      )
-@@ -322,8 +428,8 @@ const layer = Layer.effectDiscard(
+@@ -322,8 +429,8 @@ const layer = Layer.effectDiscard(
            .pipe(Effect.orDie)
          const previous = row && usage(row.data)
          const next = usage(event.data.part)
@@ -1845,7 +1965,7 @@ index 792067017d14739f3d16ff1611c8d03b4ef247d7..e17c94709464e7ee19c60791f3211159
        }),
      )
      yield* events.project(SessionEvent.AgentSwitched, (event) =>
-@@ -353,6 +459,7 @@ const layer = Layer.effectDiscard(
+@@ -353,6 +460,7 @@ const layer = Layer.effectDiscard(
            sessionID: event.data.sessionID,
            prompt: event.data.prompt,
            delivery: event.data.delivery,
@@ -1853,7 +1973,7 @@ index 792067017d14739f3d16ff1611c8d03b4ef247d7..e17c94709464e7ee19c60791f3211159
            timeCreated: event.data.timestamp,
            promotedSeq: event.durable.seq,
          })
-@@ -368,11 +475,50 @@ const layer = Layer.effectDiscard(
+@@ -368,11 +476,50 @@ const layer = Layer.effectDiscard(
            sessionID: event.data.sessionID,
            prompt: event.data.prompt,
            delivery: event.data.delivery,
@@ -1904,7 +2024,46 @@ index 792067017d14739f3d16ff1611c8d03b4ef247d7..e17c94709464e7ee19c60791f3211159
      yield* events.project(SessionEvent.Synthetic, (event) => run(db, event))
      yield* events.project(SessionEvent.Shell.Started, (event) => run(db, event))
      yield* events.project(SessionEvent.Shell.Ended, (event) => run(db, event))
-@@ -424,6 +570,18 @@ const layer = Layer.effectDiscard(
+@@ -390,7 +537,37 @@ const layer = Layer.effectDiscard(
+     yield* events.project(SessionEvent.Reasoning.Started, (event) => run(db, event))
+     yield* events.project(SessionEvent.Reasoning.Ended, (event) => run(db, event))
+     // yield* events.project(SessionEvent.Retried, (event) => run(db, event))
+-    yield* events.project(SessionEvent.Compaction.Ended, (event) => run(db, event))
++    // The completion of an operation and the publication of its boundary are
++    // committed by the same transaction, so a boundary never exists without
++    // the receipt that completed it.
++    yield* events.project(SessionEvent.Compaction.Ended, (event) =>
++      Effect.gen(function* () {
++        if (event.data.operation) {
++          yield* SessionOperationStore.complete(db, {
++            sessionID: event.data.sessionID,
++            operation: event.data.operation,
++            messageID: event.data.messageID,
++            time: DateTime.toEpochMillis(event.data.timestamp),
++          })
++        }
++        yield* run(db, event)
++      }),
++    )
++    yield* events.project(SessionEvent.Compaction.Failed, (event) =>
++      SessionOperationStore.fail(db, {
++        sessionID: event.data.sessionID,
++        operation: event.data.operation,
++        cause: event.data.cause,
++        time: DateTime.toEpochMillis(event.data.timestamp),
++      }),
++    )
++    yield* events.project(SessionEvent.Compaction.Cancelled, (event) =>
++      SessionOperationStore.cancel(db, {
++        sessionID: event.data.sessionID,
++        operation: event.data.operation,
++        time: DateTime.toEpochMillis(event.data.timestamp),
++      }),
++    )
+     yield* events.project(SessionEvent.RevertEvent.Staged, (event) =>
+       db
+         .update(SessionTable)
+@@ -424,6 +601,18 @@ const layer = Layer.effectDiscard(
            .get()
            .pipe(Effect.orDie)
          if (!boundary) return yield* Effect.die(`Revert boundary message not found: ${event.data.messageID}`)
@@ -2047,16 +2206,17 @@ index 2f89aff9e3d202ec4bbca181e551438ba01f4667..dd487154ab3c756ed595bb09c9fda561
 +    }
    })
 diff --git c/packages/core/src/session/runner/index.ts i/packages/core/src/session/runner/index.ts
-index 634075dd91b2d6d49ff947413cb9d6286abfc25f..3bb37752c95a848e1c520b5910751a4add38a59d 100644
+index 634075dd91b2d6d49ff947413cb9d6286abfc25f..9a90dac2e05ab813b987ac5bb8d6dd6b11b6bef6 100644
 --- c/packages/core/src/session/runner/index.ts
 +++ i/packages/core/src/session/runner/index.ts
-@@ -1,14 +1,17 @@
+@@ -1,14 +1,18 @@
  export * as SessionRunner from "./index"
  
  import type { LLMError } from "@opencode-ai/llm"
 +import type { ManualOutcome } from "../compaction"
  import { Context, Effect } from "effect"
  import { SessionSchema } from "../schema"
++import { SessionOperation } from "@opencode-ai/schema/session-operation"
  import type { ContextSnapshotDecodeError, MessageDecodeError } from "../error"
  import { SessionRunnerModel } from "./model"
  import type { SystemContext } from "../../system-context/index"
@@ -2068,7 +2228,7 @@ index 634075dd91b2d6d49ff947413cb9d6286abfc25f..3bb37752c95a848e1c520b5910751a4a
    | LLMError
    | SessionRunnerModel.Error
    | MessageDecodeError
-@@ -23,6 +26,11 @@ export interface Interface {
+@@ -23,6 +27,13 @@ export interface Interface {
      readonly sessionID: SessionSchema.ID
      readonly force: boolean
    }) => Effect.Effect<void, RunError>
@@ -2076,12 +2236,14 @@ index 634075dd91b2d6d49ff947413cb9d6286abfc25f..3bb37752c95a848e1c520b5910751a4a
 +  readonly compact: (input: {
 +    readonly sessionID: SessionSchema.ID
 +    readonly owns: Effect.Effect<boolean>
++    /** The admission of the operator intent, when the compaction carries one. */
++    readonly operation?: SessionOperation.Admission
 +  }) => Effect.Effect<ManualOutcome>
  }
  
  export class Service extends Context.Service<Service, Interface>()("@opencode/v2/SessionRunner") {}
 diff --git c/packages/core/src/session/runner/llm.ts i/packages/core/src/session/runner/llm.ts
-index 874086a06bdb2587db6e0754ab73522d6595e59e..2b88b47e9fa327ecd7c134c58c8483322e07f8f9 100644
+index 874086a06bdb2587db6e0754ab73522d6595e59e..1594fcc2c8a30cbb1f8b3c4ae9561a94946a67ed 100644
 --- c/packages/core/src/session/runner/llm.ts
 +++ i/packages/core/src/session/runner/llm.ts
 @@ -1,3 +1,6 @@
@@ -2499,7 +2661,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..2b88b47e9fa327ecd7c134c58c848332
            }),
          ),
        )
-@@ -394,26 +585,109 @@ const layer = Layer.effect(
+@@ -394,26 +585,110 @@ const layer = Layer.effect(
        const hasSteer = yield* SessionInput.hasPending(db, input.sessionID, "steer")
        const hasQueue = hasSteer ? false : yield* SessionInput.hasPending(db, input.sessionID, "queue")
        if (!input.force && !hasSteer && !hasQueue) return
@@ -2621,12 +2783,13 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..2b88b47e9fa327ecd7c134c58c848332
 +            output: SessionRunnerModel.outputTokens(resolved.value),
 +            estimated: 0,
 +            owns: input.owns,
++            ...(input.operation ? { operation: input.operation } : {}),
 +          }).pipe(Effect.catchTag("Session.MessageDecodeError", () => Effect.succeed("ambiguous" as const)))
 +        }),
      })
    }),
  )
-@@ -435,5 +709,6 @@ export const node = makeLocationNode({
+@@ -435,5 +710,6 @@ export const node = makeLocationNode({
      Config.node,
      Snapshot.node,
      Database.node,
@@ -2964,7 +3127,7 @@ index b2b1af5d30f111f236359d82dc34a09ced3a48a4..50fa014d4461ab392dc2117866626e30
      case "shell":
        return [
 diff --git c/packages/core/src/session/sql.ts i/packages/core/src/session/sql.ts
-index 264a1d2cca0a351c158600c45cfe4ec475f224d8..be5d34db2da3dc7d83e60b9f00260774d78bbd03 100644
+index 264a1d2cca0a351c158600c45cfe4ec475f224d8..f70fc4dea663b7b87f412f03f8fedb0a1f12504e 100644
 --- c/packages/core/src/session/sql.ts
 +++ i/packages/core/src/session/sql.ts
 @@ -1,3 +1,4 @@
@@ -2972,7 +3135,15 @@ index 264a1d2cca0a351c158600c45cfe4ec475f224d8..be5d34db2da3dc7d83e60b9f00260774
  import { sqliteTable, text, integer, index, primaryKey, real, uniqueIndex } from "drizzle-orm/sqlite-core"
  import * as DatabasePath from "../database/path"
  import { ProjectTable } from "../project/sql"
-@@ -27,6 +28,9 @@ export const SessionTable = sqliteTable(
+@@ -12,6 +13,7 @@ import type { MessageID, PartID, SessionV1 } from "../v1/session"
+ import { WorkspaceV2 } from "../workspace"
+ import { Timestamps } from "../database/schema.sql"
+ import type { SystemContext } from "../system-context/index"
++import { SessionOperation } from "@opencode-ai/schema/session-operation"
+ import { AgentV2 } from "../agent"
+ import type { Revert } from "@opencode-ai/schema/revert"
+ 
+@@ -27,6 +29,9 @@ export const SessionTable = sqliteTable(
        .$type<ProjectV2.ID>()
        .notNull()
        .references(() => ProjectTable.id, { onDelete: "cascade" }),
@@ -2982,7 +3153,7 @@ index 264a1d2cca0a351c158600c45cfe4ec475f224d8..be5d34db2da3dc7d83e60b9f00260774
      workspace_id: text().$type<WorkspaceV2.ID>(),
      parent_id: text().$type<SessionSchema.ID>(),
      slug: text().notNull(),
-@@ -65,6 +69,22 @@ export const SessionTable = sqliteTable(
+@@ -65,6 +70,22 @@ export const SessionTable = sqliteTable(
    ],
  )
  
@@ -3005,7 +3176,7 @@ index 264a1d2cca0a351c158600c45cfe4ec475f224d8..be5d34db2da3dc7d83e60b9f00260774
  export const MessageTable = sqliteTable(
    "message",
    {
-@@ -147,6 +167,8 @@ export const SessionInputTable = sqliteTable(
+@@ -147,6 +168,8 @@ export const SessionInputTable = sqliteTable(
        .references(() => SessionTable.id, { onDelete: "cascade" }),
      prompt: text({ mode: "json" }).notNull().$type<Prompt>(),
      delivery: text().$type<SessionInput.Delivery>().notNull(),
@@ -3014,7 +3185,7 @@ index 264a1d2cca0a351c158600c45cfe4ec475f224d8..be5d34db2da3dc7d83e60b9f00260774
      admitted_seq: integer().notNull(),
      promoted_seq: integer(),
      time_created: integer()
-@@ -165,6 +187,55 @@ export const SessionInputTable = sqliteTable(
+@@ -165,6 +188,85 @@ export const SessionInputTable = sqliteTable(
    ],
  )
  
@@ -3064,6 +3235,36 @@ index 264a1d2cca0a351c158600c45cfe4ec475f224d8..be5d34db2da3dc7d83e60b9f00260774
 +      .on(table.schedule_id, table.run_id)
 +      .where(sql`${table.origin} = 'schedule'`),
 +    index("session_delegation_parent_idx").on(table.parent_session_id),
++  ],
++)
++
++export const SessionOperationTable = sqliteTable(
++  "session_operation",
++  {
++    id: text().$type<SessionOperation.ID>().primaryKey(),
++    session_id: text()
++      .$type<SessionSchema.ID>()
++      .notNull()
++      .references(() => SessionTable.id, { onDelete: "cascade" }),
++    kind: text().$type<"compact">().notNull(),
++    state: text().$type<SessionOperation.State>().notNull(),
++    cause: text().$type<SessionOperation.Cause>(),
++    message_id: text().$type<SessionMessage.ID>(),
++    /** Canonical request parameters. A repeated request with other parameters is a conflict. */
++    params: text().notNull(),
++    /** The session scope and the authority that owned the session when the operation was admitted. */
++    authority: text({ mode: "json" }).notNull().$type<SessionOperation.Authority>(),
++    /** The process that owns the operation. An owner that disappeared marks the record interrupted. */
++    owner: text().notNull(),
++    /** The ownership token of the drain that runs the operation. */
++    drain: text(),
++    time_created: integer().notNull(),
++    time_updated: integer().notNull(),
++    time_completed: integer(),
++  },
++  (table) => [
++    index("session_operation_session_idx").on(table.session_id),
++    index("session_operation_state_idx").on(table.state),
 +  ],
 +)
 +

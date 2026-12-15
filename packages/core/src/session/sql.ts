@@ -13,6 +13,7 @@ import type { MessageID, PartID, SessionV1 } from "../v1/session"
 import { WorkspaceV2 } from "../workspace"
 import { Timestamps } from "../database/schema.sql"
 import type { SystemContext } from "../system-context/index"
+import { SessionOperation } from "@opencode-ai/schema/session-operation"
 import { AgentV2 } from "../agent"
 import type { Revert } from "@opencode-ai/schema/revert"
 
@@ -233,6 +234,36 @@ export const SessionDelegationTable = sqliteTable(
       .on(table.schedule_id, table.run_id)
       .where(sql`${table.origin} = 'schedule'`),
     index("session_delegation_parent_idx").on(table.parent_session_id),
+  ],
+)
+
+export const SessionOperationTable = sqliteTable(
+  "session_operation",
+  {
+    id: text().$type<SessionOperation.ID>().primaryKey(),
+    session_id: text()
+      .$type<SessionSchema.ID>()
+      .notNull()
+      .references(() => SessionTable.id, { onDelete: "cascade" }),
+    kind: text().$type<"compact">().notNull(),
+    state: text().$type<SessionOperation.State>().notNull(),
+    cause: text().$type<SessionOperation.Cause>(),
+    message_id: text().$type<SessionMessage.ID>(),
+    /** Canonical request parameters. A repeated request with other parameters is a conflict. */
+    params: text().notNull(),
+    /** The session scope and the authority that owned the session when the operation was admitted. */
+    authority: text({ mode: "json" }).notNull().$type<SessionOperation.Authority>(),
+    /** The process that owns the operation. An owner that disappeared marks the record interrupted. */
+    owner: text().notNull(),
+    /** The ownership token of the drain that runs the operation. */
+    drain: text(),
+    time_created: integer().notNull(),
+    time_updated: integer().notNull(),
+    time_completed: integer(),
+  },
+  (table) => [
+    index("session_operation_session_idx").on(table.session_id),
+    index("session_operation_state_idx").on(table.state),
   ],
 )
 

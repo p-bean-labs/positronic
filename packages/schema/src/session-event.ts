@@ -11,6 +11,7 @@ import { FileAttachment, Prompt } from "./prompt"
 import { SessionID } from "./session-id"
 import { Location } from "./location"
 import { SessionMessage } from "./session-message"
+import { SessionOperation } from "./session-operation"
 import { Origin, Disposition } from "./session-input"
 import { Revert } from "./revert"
 
@@ -472,6 +473,8 @@ export namespace Compaction {
       ...Base,
       messageID: SessionMessage.ID,
       reason: Schema.Union([Schema.Literal("auto"), Schema.Literal("manual")]),
+      /** The admission of the operator intent. Absent when the compaction carries no operator intent. */
+      operation: SessionOperation.Admission.pipe(optional),
     },
   })
   export type Started = typeof Started.Type
@@ -495,9 +498,34 @@ export namespace Compaction {
       reason: Started.data.fields.reason,
       text: Schema.String,
       recent: Schema.String,
+      /** The admission of the operator intent. Absent on a compaction that carried no operator intent. */
+      operation: SessionOperation.Admission.pipe(optional),
     },
   })
   export type Ended = typeof Ended.Type
+
+  /** A refused attempt. It never publishes a boundary. */
+  export const Failed = Event.define({
+    type: "session.next.compaction.failed",
+    ...options,
+    schema: {
+      ...Base,
+      operation: SessionOperation.Admission,
+      cause: SessionOperation.Cause,
+    },
+  })
+  export type Failed = typeof Failed.Type
+
+  /** An attempt interrupted before the commit. It never publishes a boundary. */
+  export const Cancelled = Event.define({
+    type: "session.next.compaction.cancelled",
+    ...options,
+    schema: {
+      ...Base,
+      operation: SessionOperation.Admission,
+    },
+  })
+  export type Cancelled = typeof Cancelled.Type
 }
 
 export namespace RevertEvent {
@@ -544,6 +572,8 @@ export const DurableDefinitions = Event.inventory(
   Retried,
   Compaction.Started,
   Compaction.Ended,
+  Compaction.Failed,
+  Compaction.Cancelled,
   RevertEvent.Staged,
   RevertEvent.Cleared,
   RevertEvent.Committed,
@@ -583,6 +613,8 @@ export const Definitions = Event.inventory(
   Compaction.Started,
   Compaction.Delta,
   Compaction.Ended,
+  Compaction.Failed,
+  Compaction.Cancelled,
   RevertEvent.Staged,
   RevertEvent.Cleared,
   RevertEvent.Committed,

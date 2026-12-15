@@ -2336,7 +2336,7 @@ index 13a0b74bc6f3a3e1156787e9facc17ba3241d53a..d9b285a2f4d1f4acde48b3bf0d8e39e1
            if (!children.active(directory)) continue
            queue.push(directory)
 diff --git c/packages/client/src/generated-effect/client.ts i/packages/client/src/generated-effect/client.ts
-index 024c9782806c127182f3d25cc626cfb90a428003..bcd56f7986d0008b982e60fb3b575306056db4de 100644
+index 024c9782806c127182f3d25cc626cfb90a428003..69a2d20abad74336707a751883d40e2fc70ee3e2 100644
 --- c/packages/client/src/generated-effect/client.ts
 +++ i/packages/client/src/generated-effect/client.ts
 @@ -60,13 +60,20 @@ const Endpoint3_0 = (raw: RawClient["server.session"]) => (input?: Endpoint3_0In
@@ -2361,29 +2361,189 @@ index 024c9782806c127182f3d25cc626cfb90a428003..bcd56f7986d0008b982e60fb3b575306
    }).pipe(
      Effect.mapError(mapClientError),
      Effect.map((value) => value.data),
-@@ -192,9 +199,15 @@ const Endpoint3_14 = (raw: RawClient["server.session"]) => (input: Endpoint3_14I
+@@ -124,22 +131,39 @@ const Endpoint3_6 = (raw: RawClient["server.session"]) => (input: Endpoint3_6Inp
    )
  
- type Endpoint3_15Request = Parameters<RawClient["server.session"]["session.interrupt"]>[0]
--type Endpoint3_15Input = { readonly sessionID: Endpoint3_15Request["params"]["sessionID"] }
-+type Endpoint3_15Input = {
-+  readonly sessionID: Endpoint3_15Request["params"]["sessionID"]
-+  readonly operationID?: Endpoint3_15Request["query"]["operationID"]
+ type Endpoint3_7Request = Parameters<RawClient["server.session"]["session.compact"]>[0]
+-type Endpoint3_7Input = { readonly sessionID: Endpoint3_7Request["params"]["sessionID"] }
++type Endpoint3_7Input = {
++  readonly sessionID: Endpoint3_7Request["params"]["sessionID"]
++  readonly operationID?: Endpoint3_7Request["query"]["operationID"]
 +}
- const Endpoint3_15 = (raw: RawClient["server.session"]) => (input: Endpoint3_15Input) =>
--  raw["session.interrupt"]({ params: { sessionID: input["sessionID"] } }).pipe(Effect.mapError(mapClientError))
-+  raw["session.interrupt"]({
+ const Endpoint3_7 = (raw: RawClient["server.session"]) => (input: Endpoint3_7Input) =>
+-  raw["session.compact"]({ params: { sessionID: input["sessionID"] } }).pipe(Effect.mapError(mapClientError))
++  raw["session.compact"]({
 +    params: { sessionID: input["sessionID"] },
 +    query: { operationID: input["operationID"] },
 +  }).pipe(Effect.mapError(mapClientError))
  
- type Endpoint3_16Request = Parameters<RawClient["server.session"]["session.message"]>[0]
+-type Endpoint3_8Request = Parameters<RawClient["server.session"]["session.wait"]>[0]
+-type Endpoint3_8Input = { readonly sessionID: Endpoint3_8Request["params"]["sessionID"] }
++type Endpoint3_8Request = Parameters<RawClient["server.session"]["session.operation"]>[0]
++type Endpoint3_8Input = {
++  readonly sessionID: Endpoint3_8Request["params"]["sessionID"]
++  readonly operationID: Endpoint3_8Request["params"]["operationID"]
++}
+ const Endpoint3_8 = (raw: RawClient["server.session"]) => (input: Endpoint3_8Input) =>
++  raw["session.operation"]({ params: { sessionID: input["sessionID"], operationID: input["operationID"] } }).pipe(
++    Effect.mapError(mapClientError),
++    Effect.map((value) => value.data),
++  )
++
++type Endpoint3_9Request = Parameters<RawClient["server.session"]["session.wait"]>[0]
++type Endpoint3_9Input = { readonly sessionID: Endpoint3_9Request["params"]["sessionID"] }
++const Endpoint3_9 = (raw: RawClient["server.session"]) => (input: Endpoint3_9Input) =>
+   raw["session.wait"]({ params: { sessionID: input["sessionID"] } }).pipe(Effect.mapError(mapClientError))
+ 
+-type Endpoint3_9Request = Parameters<RawClient["server.session"]["session.revert.stage"]>[0]
+-type Endpoint3_9Input = {
+-  readonly sessionID: Endpoint3_9Request["params"]["sessionID"]
+-  readonly messageID: Endpoint3_9Request["payload"]["messageID"]
+-  readonly files?: Endpoint3_9Request["payload"]["files"]
++type Endpoint3_10Request = Parameters<RawClient["server.session"]["session.revert.stage"]>[0]
++type Endpoint3_10Input = {
++  readonly sessionID: Endpoint3_10Request["params"]["sessionID"]
++  readonly messageID: Endpoint3_10Request["payload"]["messageID"]
++  readonly files?: Endpoint3_10Request["payload"]["files"]
+ }
+-const Endpoint3_9 = (raw: RawClient["server.session"]) => (input: Endpoint3_9Input) =>
++const Endpoint3_10 = (raw: RawClient["server.session"]) => (input: Endpoint3_10Input) =>
+   raw["session.revert.stage"]({
+     params: { sessionID: input["sessionID"] },
+     payload: { messageID: input["messageID"], files: input["files"] },
+@@ -148,42 +172,42 @@ const Endpoint3_9 = (raw: RawClient["server.session"]) => (input: Endpoint3_9Inp
+     Effect.map((value) => value.data),
+   )
+ 
+-type Endpoint3_10Request = Parameters<RawClient["server.session"]["session.revert.clear"]>[0]
+-type Endpoint3_10Input = { readonly sessionID: Endpoint3_10Request["params"]["sessionID"] }
+-const Endpoint3_10 = (raw: RawClient["server.session"]) => (input: Endpoint3_10Input) =>
+-  raw["session.revert.clear"]({ params: { sessionID: input["sessionID"] } }).pipe(Effect.mapError(mapClientError))
+-
+-type Endpoint3_11Request = Parameters<RawClient["server.session"]["session.revert.commit"]>[0]
++type Endpoint3_11Request = Parameters<RawClient["server.session"]["session.revert.clear"]>[0]
+ type Endpoint3_11Input = { readonly sessionID: Endpoint3_11Request["params"]["sessionID"] }
+ const Endpoint3_11 = (raw: RawClient["server.session"]) => (input: Endpoint3_11Input) =>
+-  raw["session.revert.commit"]({ params: { sessionID: input["sessionID"] } }).pipe(Effect.mapError(mapClientError))
++  raw["session.revert.clear"]({ params: { sessionID: input["sessionID"] } }).pipe(Effect.mapError(mapClientError))
+ 
+-type Endpoint3_12Request = Parameters<RawClient["server.session"]["session.context"]>[0]
++type Endpoint3_12Request = Parameters<RawClient["server.session"]["session.revert.commit"]>[0]
+ type Endpoint3_12Input = { readonly sessionID: Endpoint3_12Request["params"]["sessionID"] }
+ const Endpoint3_12 = (raw: RawClient["server.session"]) => (input: Endpoint3_12Input) =>
++  raw["session.revert.commit"]({ params: { sessionID: input["sessionID"] } }).pipe(Effect.mapError(mapClientError))
++
++type Endpoint3_13Request = Parameters<RawClient["server.session"]["session.context"]>[0]
++type Endpoint3_13Input = { readonly sessionID: Endpoint3_13Request["params"]["sessionID"] }
++const Endpoint3_13 = (raw: RawClient["server.session"]) => (input: Endpoint3_13Input) =>
+   raw["session.context"]({ params: { sessionID: input["sessionID"] } }).pipe(
+     Effect.mapError(mapClientError),
+     Effect.map((value) => value.data),
+   )
+ 
+-type Endpoint3_13Request = Parameters<RawClient["server.session"]["session.history"]>[0]
+-type Endpoint3_13Input = {
+-  readonly sessionID: Endpoint3_13Request["params"]["sessionID"]
+-  readonly limit?: Endpoint3_13Request["query"]["limit"]
+-  readonly after?: Endpoint3_13Request["query"]["after"]
++type Endpoint3_14Request = Parameters<RawClient["server.session"]["session.history"]>[0]
++type Endpoint3_14Input = {
++  readonly sessionID: Endpoint3_14Request["params"]["sessionID"]
++  readonly limit?: Endpoint3_14Request["query"]["limit"]
++  readonly after?: Endpoint3_14Request["query"]["after"]
+ }
+-const Endpoint3_13 = (raw: RawClient["server.session"]) => (input: Endpoint3_13Input) =>
++const Endpoint3_14 = (raw: RawClient["server.session"]) => (input: Endpoint3_14Input) =>
+   raw["session.history"]({
+     params: { sessionID: input["sessionID"] },
+     query: { limit: input["limit"], after: input["after"] },
+   }).pipe(Effect.mapError(mapClientError))
+ 
+-type Endpoint3_14Request = Parameters<RawClient["server.session"]["session.events"]>[0]
+-type Endpoint3_14Input = {
+-  readonly sessionID: Endpoint3_14Request["params"]["sessionID"]
+-  readonly after?: Endpoint3_14Request["query"]["after"]
++type Endpoint3_15Request = Parameters<RawClient["server.session"]["session.events"]>[0]
++type Endpoint3_15Input = {
++  readonly sessionID: Endpoint3_15Request["params"]["sessionID"]
++  readonly after?: Endpoint3_15Request["query"]["after"]
+ }
+-const Endpoint3_14 = (raw: RawClient["server.session"]) => (input: Endpoint3_14Input) =>
++const Endpoint3_15 = (raw: RawClient["server.session"]) => (input: Endpoint3_15Input) =>
+   Stream.unwrap(
+     raw["session.events"]({ params: { sessionID: input["sessionID"] }, query: { after: input["after"] } }).pipe(
+       Effect.mapError(mapClientError),
+@@ -191,17 +215,23 @@ const Endpoint3_14 = (raw: RawClient["server.session"]) => (input: Endpoint3_14I
+     ),
+   )
+ 
+-type Endpoint3_15Request = Parameters<RawClient["server.session"]["session.interrupt"]>[0]
+-type Endpoint3_15Input = { readonly sessionID: Endpoint3_15Request["params"]["sessionID"] }
+-const Endpoint3_15 = (raw: RawClient["server.session"]) => (input: Endpoint3_15Input) =>
+-  raw["session.interrupt"]({ params: { sessionID: input["sessionID"] } }).pipe(Effect.mapError(mapClientError))
+-
+-type Endpoint3_16Request = Parameters<RawClient["server.session"]["session.message"]>[0]
++type Endpoint3_16Request = Parameters<RawClient["server.session"]["session.interrupt"]>[0]
  type Endpoint3_16Input = {
+   readonly sessionID: Endpoint3_16Request["params"]["sessionID"]
+-  readonly messageID: Endpoint3_16Request["params"]["messageID"]
++  readonly operationID?: Endpoint3_16Request["query"]["operationID"]
+ }
+ const Endpoint3_16 = (raw: RawClient["server.session"]) => (input: Endpoint3_16Input) =>
++  raw["session.interrupt"]({
++    params: { sessionID: input["sessionID"] },
++    query: { operationID: input["operationID"] },
++  }).pipe(Effect.mapError(mapClientError))
++
++type Endpoint3_17Request = Parameters<RawClient["server.session"]["session.message"]>[0]
++type Endpoint3_17Input = {
++  readonly sessionID: Endpoint3_17Request["params"]["sessionID"]
++  readonly messageID: Endpoint3_17Request["params"]["messageID"]
++}
++const Endpoint3_17 = (raw: RawClient["server.session"]) => (input: Endpoint3_17Input) =>
+   raw["session.message"]({ params: { sessionID: input["sessionID"], messageID: input["messageID"] } }).pipe(
+     Effect.mapError(mapClientError),
+     Effect.map((value) => value.data),
+@@ -216,15 +246,16 @@ const adaptGroup3 = (raw: RawClient["server.session"]) => ({
+   switchModel: Endpoint3_5(raw),
+   prompt: Endpoint3_6(raw),
+   compact: Endpoint3_7(raw),
+-  wait: Endpoint3_8(raw),
+-  stage: Endpoint3_9(raw),
+-  clear: Endpoint3_10(raw),
+-  commit: Endpoint3_11(raw),
+-  context: Endpoint3_12(raw),
+-  history: Endpoint3_13(raw),
+-  events: Endpoint3_14(raw),
+-  interrupt: Endpoint3_15(raw),
+-  message: Endpoint3_16(raw),
++  operation: Endpoint3_8(raw),
++  wait: Endpoint3_9(raw),
++  stage: Endpoint3_10(raw),
++  clear: Endpoint3_11(raw),
++  commit: Endpoint3_12(raw),
++  context: Endpoint3_13(raw),
++  history: Endpoint3_14(raw),
++  events: Endpoint3_15(raw),
++  interrupt: Endpoint3_16(raw),
++  message: Endpoint3_17(raw),
+ })
+ 
+ type Endpoint4_0Request = Parameters<RawClient["server.message"]["session.messages"]>[0]
 diff --git c/packages/client/src/generated/client.ts i/packages/client/src/generated/client.ts
-index 27ec3d81ba2c050574feb0b9bbd37d2969c492cd..162f9b4193de11b4375761d8a58599a0c8f8c44f 100644
+index 27ec3d81ba2c050574feb0b9bbd37d2969c492cd..97edf5aa3f0cb63b4d02ea401542bca344fcf361 100644
 --- c/packages/client/src/generated/client.ts
 +++ i/packages/client/src/generated/client.ts
-@@ -311,12 +311,13 @@ export function make(options: ClientOptions) {
+@@ -19,6 +19,8 @@ import type {
+   SessionsPromptOutput,
+   SessionsCompactInput,
+   SessionsCompactOutput,
++  SessionsOperationInput,
++  SessionsOperationOutput,
+   SessionsWaitInput,
+   SessionsWaitOutput,
+   SessionsStageInput,
+@@ -311,12 +313,13 @@ export function make(options: ClientOptions) {
              path: `/api/session`,
              body: {
                id: input?.["id"],
@@ -2398,16 +2558,33 @@ index 27ec3d81ba2c050574feb0b9bbd37d2969c492cd..162f9b4193de11b4375761d8a58599a0
              empty: false,
            },
            requestOptions,
-@@ -385,7 +386,7 @@ export function make(options: ClientOptions) {
+@@ -384,12 +387,24 @@ export function make(options: ClientOptions) {
+           {
              method: "POST",
              path: `/api/session/${encodeURIComponent(input.sessionID)}/compact`,
++            query: { operationID: input["operationID"] },
              successStatus: 204,
 -            declaredStatuses: [404, 503, 400, 401],
 +            declaredStatuses: [404, 400, 409, 500, 503, 401],
              empty: true,
            },
            requestOptions,
-@@ -408,7 +409,7 @@ export function make(options: ClientOptions) {
+         ),
++      operation: (input: SessionsOperationInput, requestOptions?: RequestOptions) =>
++        request<{ readonly data: SessionsOperationOutput }>(
++          {
++            method: "GET",
++            path: `/api/session/${encodeURIComponent(input.sessionID)}/operation/${encodeURIComponent(input.operationID)}`,
++            successStatus: 200,
++            declaredStatuses: [404, 400, 401],
++            empty: false,
++          },
++          requestOptions,
++        ).then((value) => value.data),
+       wait: (input: SessionsWaitInput, requestOptions?: RequestOptions) =>
+         request<SessionsWaitOutput>(
+           {
+@@ -408,7 +423,7 @@ export function make(options: ClientOptions) {
              path: `/api/session/${encodeURIComponent(input.sessionID)}/revert/stage`,
              body: { messageID: input["messageID"], files: input["files"] },
              successStatus: 200,
@@ -2416,7 +2593,7 @@ index 27ec3d81ba2c050574feb0b9bbd37d2969c492cd..162f9b4193de11b4375761d8a58599a0
              empty: false,
            },
            requestOptions,
-@@ -419,7 +420,7 @@ export function make(options: ClientOptions) {
+@@ -419,7 +434,7 @@ export function make(options: ClientOptions) {
              method: "POST",
              path: `/api/session/${encodeURIComponent(input.sessionID)}/revert/clear`,
              successStatus: 204,
@@ -2425,7 +2602,7 @@ index 27ec3d81ba2c050574feb0b9bbd37d2969c492cd..162f9b4193de11b4375761d8a58599a0
              empty: true,
            },
            requestOptions,
-@@ -475,6 +476,7 @@ export function make(options: ClientOptions) {
+@@ -475,6 +490,7 @@ export function make(options: ClientOptions) {
            {
              method: "POST",
              path: `/api/session/${encodeURIComponent(input.sessionID)}/interrupt`,
@@ -2434,10 +2611,10 @@ index 27ec3d81ba2c050574feb0b9bbd37d2969c492cd..162f9b4193de11b4375761d8a58599a0
              declaredStatuses: [404, 400, 401],
              empty: true,
 diff --git c/packages/client/src/generated/types.ts i/packages/client/src/generated/types.ts
-index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc59d6823f 100644
+index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40b55c85f5 100644
 --- c/packages/client/src/generated/types.ts
 +++ i/packages/client/src/generated/types.ts
-@@ -25,6 +25,14 @@ export type InvalidCursorError = { readonly _tag: "InvalidCursorError"; readonly
+@@ -25,6 +25,15 @@ export type InvalidCursorError = { readonly _tag: "InvalidCursorError"; readonly
  export const isInvalidCursorError = (value: unknown): value is InvalidCursorError =>
    typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "InvalidCursorError"
  
@@ -2445,6 +2622,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
 +  readonly _tag: "ConflictError"
 +  readonly message: string
 +  readonly resource?: string | undefined
++  readonly kind?: string | undefined
 +}
 +export const isConflictError = (value: unknown): value is ConflictError =>
 +  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "ConflictError"
@@ -2452,7 +2630,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
  export type SessionNotFoundError = {
    readonly _tag: "SessionNotFoundError"
    readonly sessionID: string
-@@ -33,13 +41,13 @@ export type SessionNotFoundError = {
+@@ -33,13 +42,13 @@ export type SessionNotFoundError = {
  export const isSessionNotFoundError = (value: unknown): value is SessionNotFoundError =>
    typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "SessionNotFoundError"
  
@@ -2471,7 +2649,23 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
  
  export type ServiceUnavailableError = {
    readonly _tag: "ServiceUnavailableError"
-@@ -58,14 +66,6 @@ export type MessageNotFoundError = {
+@@ -49,6 +58,15 @@ export type ServiceUnavailableError = {
+ export const isServiceUnavailableError = (value: unknown): value is ServiceUnavailableError =>
+   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "ServiceUnavailableError"
+ 
++export type OperationNotFoundError = {
++  readonly _tag: "OperationNotFoundError"
++  readonly sessionID: string
++  readonly operationID: string
++  readonly message: string
++}
++export const isOperationNotFoundError = (value: unknown): value is OperationNotFoundError =>
++  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "OperationNotFoundError"
++
+ export type MessageNotFoundError = {
+   readonly _tag: "MessageNotFoundError"
+   readonly sessionID: string
+@@ -58,14 +76,6 @@ export type MessageNotFoundError = {
  export const isMessageNotFoundError = (value: unknown): value is MessageNotFoundError =>
    typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "MessageNotFoundError"
  
@@ -2486,7 +2680,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
  export type ProviderNotFoundError = {
    readonly _tag: "ProviderNotFoundError"
    readonly providerID: string
-@@ -269,24 +269,35 @@ export type SessionsListOutput = {
+@@ -269,24 +279,35 @@ export type SessionsListOutput = {
  export type SessionsCreateInput = {
    readonly id?: {
      readonly id?: string | null
@@ -2522,7 +2716,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
      readonly agent?: string | null
      readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
      readonly location?: { readonly directory: string; readonly workspaceID?: string } | null
-@@ -327,7 +338,9 @@ export type SessionsCreateOutput = {
+@@ -327,7 +348,9 @@ export type SessionsCreateOutput = {
    }
  }["data"]
  
@@ -2533,7 +2727,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
  
  export type SessionsGetInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
  
-@@ -477,6 +490,17 @@ export type SessionsPromptOutput = {
+@@ -477,15 +500,55 @@ export type SessionsPromptOutput = {
        }>
      }
      readonly delivery: "steer" | "queue"
@@ -2551,7 +2745,46 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
      readonly timeCreated: number
      readonly promotedSeq?: number
    }
-@@ -586,6 +610,8 @@ export type SessionsContextOutput = {
+ }["data"]
+ 
+-export type SessionsCompactInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
++export type SessionsCompactInput = {
++  readonly sessionID: { readonly sessionID: string }["sessionID"]
++  readonly operationID?: { readonly operationID?: string | undefined }["operationID"]
++}
+ 
+ export type SessionsCompactOutput = void
+ 
++export type SessionsOperationInput = {
++  readonly sessionID: { readonly sessionID: string; readonly operationID: string }["sessionID"]
++  readonly operationID: { readonly sessionID: string; readonly operationID: string }["operationID"]
++}
++
++export type SessionsOperationOutput = {
++  readonly data: {
++    readonly sessionID: string
++    readonly operationID: string
++    readonly kind: "compact"
++    readonly state: "running" | "completed" | "failed" | "cancelled"
++    readonly cause?:
++      | "busy"
++      | "empty"
++      | "unavailable"
++      | "ambiguous"
++      | "delegated"
++      | "failed"
++      | "canceled"
++      | "lost"
++      | "invalid"
++    readonly messageID?: string
++    readonly time: { readonly created: number; readonly updated: number; readonly completed?: number }
++  }
++}["data"]
++
+ export type SessionsWaitInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+ 
+ export type SessionsWaitOutput = void
+@@ -586,6 +649,8 @@ export type SessionsContextOutput = {
          readonly time: { readonly created: number; readonly completed?: number }
          readonly type: "assistant"
          readonly agent: string
@@ -2560,7 +2793,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
          readonly model: { readonly id: string; readonly providerID: string; readonly variant?: string }
          readonly content: ReadonlyArray<
            | { readonly type: "text"; readonly id: string; readonly text: string }
-@@ -642,7 +668,56 @@ export type SessionsContextOutput = {
+@@ -642,7 +707,56 @@ export type SessionsContextOutput = {
                        | { readonly type: "file"; readonly uri: string; readonly mime: string; readonly name?: string }
                      >
                      readonly structured: { readonly [x: string]: JsonValue }
@@ -2618,7 +2851,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
                      readonly result?: JsonValue
                    }
                readonly time: {
-@@ -662,7 +737,55 @@ export type SessionsContextOutput = {
+@@ -662,7 +776,55 @@ export type SessionsContextOutput = {
            readonly reasoning: number
            readonly cache: { readonly read: number; readonly write: number }
          }
@@ -2675,7 +2908,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
        }
      | {
          readonly type: "compaction"
-@@ -723,6 +846,25 @@ export type SessionsHistoryOutput = {
+@@ -723,6 +885,25 @@ export type SessionsHistoryOutput = {
            readonly subdirectory?: string
          }
        }
@@ -2701,7 +2934,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
      | {
          readonly id: string
          readonly metadata?: { readonly [x: string]: JsonValue }
-@@ -748,6 +890,16 @@ export type SessionsHistoryOutput = {
+@@ -748,6 +929,16 @@ export type SessionsHistoryOutput = {
              }>
            }
            readonly delivery: "steer" | "queue"
@@ -2718,7 +2951,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
          }
        }
      | {
-@@ -775,8 +927,60 @@ export type SessionsHistoryOutput = {
+@@ -775,8 +966,60 @@ export type SessionsHistoryOutput = {
              }>
            }
            readonly delivery: "steer" | "queue"
@@ -2779,7 +3012,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
      | {
          readonly id: string
          readonly metadata?: { readonly [x: string]: JsonValue }
-@@ -842,6 +1046,8 @@ export type SessionsHistoryOutput = {
+@@ -842,6 +1085,8 @@ export type SessionsHistoryOutput = {
            readonly assistantMessageID: string
            readonly agent: string
            readonly model: { readonly id: string; readonly providerID: string; readonly variant?: string }
@@ -2788,7 +3021,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
            readonly snapshot?: string
          }
        }
-@@ -877,7 +1083,55 @@ export type SessionsHistoryOutput = {
+@@ -877,7 +1122,55 @@ export type SessionsHistoryOutput = {
            readonly timestamp: number
            readonly sessionID: string
            readonly assistantMessageID: string
@@ -2845,7 +3078,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
          }
        }
      | {
-@@ -918,6 +1172,16 @@ export type SessionsHistoryOutput = {
+@@ -918,6 +1211,16 @@ export type SessionsHistoryOutput = {
            readonly sessionID: string
            readonly assistantMessageID: string
            readonly callID: string
@@ -2862,7 +3095,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
            readonly name: string
          }
        }
-@@ -932,6 +1196,16 @@ export type SessionsHistoryOutput = {
+@@ -932,6 +1235,16 @@ export type SessionsHistoryOutput = {
            readonly sessionID: string
            readonly assistantMessageID: string
            readonly callID: string
@@ -2879,7 +3112,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
            readonly text: string
          }
        }
-@@ -946,6 +1220,16 @@ export type SessionsHistoryOutput = {
+@@ -946,6 +1259,16 @@ export type SessionsHistoryOutput = {
            readonly sessionID: string
            readonly assistantMessageID: string
            readonly callID: string
@@ -2896,7 +3129,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
            readonly tool: string
            readonly input: { readonly [x: string]: JsonValue }
            readonly provider: {
-@@ -965,6 +1249,16 @@ export type SessionsHistoryOutput = {
+@@ -965,6 +1288,16 @@ export type SessionsHistoryOutput = {
            readonly sessionID: string
            readonly assistantMessageID: string
            readonly callID: string
@@ -2913,7 +3146,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
            readonly structured: { readonly [x: string]: JsonValue }
            readonly content: ReadonlyArray<
              | { readonly type: "text"; readonly text: string }
-@@ -983,6 +1277,16 @@ export type SessionsHistoryOutput = {
+@@ -983,6 +1316,16 @@ export type SessionsHistoryOutput = {
            readonly sessionID: string
            readonly assistantMessageID: string
            readonly callID: string
@@ -2930,7 +3163,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
            readonly structured: { readonly [x: string]: JsonValue }
            readonly content: ReadonlyArray<
              | { readonly type: "text"; readonly text: string }
-@@ -1007,7 +1311,71 @@ export type SessionsHistoryOutput = {
+@@ -1007,7 +1350,71 @@ export type SessionsHistoryOutput = {
            readonly sessionID: string
            readonly assistantMessageID: string
            readonly callID: string
@@ -3003,7 +3236,97 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
            readonly result?: JsonValue
            readonly provider: {
              readonly executed: boolean
-@@ -1181,6 +1549,25 @@ export type SessionsEventsOutput =
+@@ -1075,6 +1482,17 @@ export type SessionsHistoryOutput = {
+           readonly sessionID: string
+           readonly messageID: string
+           readonly reason: "auto" | "manual"
++          readonly operation?: {
++            readonly id: string
++            readonly params: { readonly reason: "manual" | "auto"; readonly model?: string | null }
++            readonly authority: {
++              readonly directory: string
++              readonly workspaceID?: string | null
++              readonly selection: "global" | "project"
++              readonly projectKey?: string | null
++            }
++            readonly owner: string
++          }
+         }
+       }
+     | {
+@@ -1090,6 +1508,71 @@ export type SessionsHistoryOutput = {
+           readonly reason: "auto" | "manual"
+           readonly text: string
+           readonly recent: string
++          readonly operation?: {
++            readonly id: string
++            readonly params: { readonly reason: "manual" | "auto"; readonly model?: string | null }
++            readonly authority: {
++              readonly directory: string
++              readonly workspaceID?: string | null
++              readonly selection: "global" | "project"
++              readonly projectKey?: string | null
++            }
++            readonly owner: string
++          }
++        }
++      }
++    | {
++        readonly id: string
++        readonly metadata?: { readonly [x: string]: JsonValue }
++        readonly type: "session.next.compaction.failed"
++        readonly durable?: { readonly aggregateID: string; readonly seq: number; readonly version: number }
++        readonly location?: { readonly directory: string; readonly workspaceID?: string }
++        readonly data: {
++          readonly timestamp: number
++          readonly sessionID: string
++          readonly operation: {
++            readonly id: string
++            readonly params: { readonly reason: "manual" | "auto"; readonly model?: string | null }
++            readonly authority: {
++              readonly directory: string
++              readonly workspaceID?: string | null
++              readonly selection: "global" | "project"
++              readonly projectKey?: string | null
++            }
++            readonly owner: string
++          }
++          readonly cause:
++            | "busy"
++            | "empty"
++            | "unavailable"
++            | "ambiguous"
++            | "delegated"
++            | "failed"
++            | "canceled"
++            | "lost"
++            | "invalid"
++        }
++      }
++    | {
++        readonly id: string
++        readonly metadata?: { readonly [x: string]: JsonValue }
++        readonly type: "session.next.compaction.cancelled"
++        readonly durable?: { readonly aggregateID: string; readonly seq: number; readonly version: number }
++        readonly location?: { readonly directory: string; readonly workspaceID?: string }
++        readonly data: {
++          readonly timestamp: number
++          readonly sessionID: string
++          readonly operation: {
++            readonly id: string
++            readonly params: { readonly reason: "manual" | "auto"; readonly model?: string | null }
++            readonly authority: {
++              readonly directory: string
++              readonly workspaceID?: string | null
++              readonly selection: "global" | "project"
++              readonly projectKey?: string | null
++            }
++            readonly owner: string
++          }
+         }
+       }
+     | {
+@@ -1181,6 +1664,25 @@ export type SessionsEventsOutput =
          readonly subdirectory?: string
        }
      }
@@ -3029,7 +3352,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
    | {
        readonly id: string
        readonly metadata?: { readonly [x: string]: unknown }
-@@ -1206,6 +1593,11 @@ export type SessionsEventsOutput =
+@@ -1206,6 +1708,11 @@ export type SessionsEventsOutput =
            }>
          }
          readonly delivery: "steer" | "queue"
@@ -3041,7 +3364,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
        }
      }
    | {
-@@ -1233,8 +1625,55 @@ export type SessionsEventsOutput =
+@@ -1233,8 +1740,55 @@ export type SessionsEventsOutput =
            }>
          }
          readonly delivery: "steer" | "queue"
@@ -3097,7 +3420,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
    | {
        readonly id: string
        readonly metadata?: { readonly [x: string]: unknown }
-@@ -1300,6 +1739,8 @@ export type SessionsEventsOutput =
+@@ -1300,6 +1854,8 @@ export type SessionsEventsOutput =
          readonly assistantMessageID: string
          readonly agent: string
          readonly model: { readonly id: string; readonly providerID: string; readonly variant?: string }
@@ -3106,7 +3429,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
          readonly snapshot?: string
        }
      }
-@@ -1335,7 +1776,55 @@ export type SessionsEventsOutput =
+@@ -1335,7 +1891,55 @@ export type SessionsEventsOutput =
          readonly timestamp: number
          readonly sessionID: string
          readonly assistantMessageID: string
@@ -3163,7 +3486,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
        }
      }
    | {
-@@ -1376,6 +1865,11 @@ export type SessionsEventsOutput =
+@@ -1376,6 +1980,11 @@ export type SessionsEventsOutput =
          readonly sessionID: string
          readonly assistantMessageID: string
          readonly callID: string
@@ -3175,7 +3498,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
          readonly name: string
        }
      }
-@@ -1390,6 +1884,11 @@ export type SessionsEventsOutput =
+@@ -1390,6 +1999,11 @@ export type SessionsEventsOutput =
          readonly sessionID: string
          readonly assistantMessageID: string
          readonly callID: string
@@ -3187,7 +3510,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
          readonly text: string
        }
      }
-@@ -1404,6 +1903,11 @@ export type SessionsEventsOutput =
+@@ -1404,6 +2018,11 @@ export type SessionsEventsOutput =
          readonly sessionID: string
          readonly assistantMessageID: string
          readonly callID: string
@@ -3199,7 +3522,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
          readonly tool: string
          readonly input: { readonly [x: string]: unknown }
          readonly provider: {
-@@ -1423,6 +1927,11 @@ export type SessionsEventsOutput =
+@@ -1423,6 +2042,11 @@ export type SessionsEventsOutput =
          readonly sessionID: string
          readonly assistantMessageID: string
          readonly callID: string
@@ -3211,7 +3534,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
          readonly structured: { readonly [x: string]: unknown }
          readonly content: ReadonlyArray<
            | { readonly type: "text"; readonly text: string }
-@@ -1441,6 +1950,11 @@ export type SessionsEventsOutput =
+@@ -1441,6 +2065,11 @@ export type SessionsEventsOutput =
          readonly sessionID: string
          readonly assistantMessageID: string
          readonly callID: string
@@ -3223,7 +3546,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
          readonly structured: { readonly [x: string]: unknown }
          readonly content: ReadonlyArray<
            | { readonly type: "text"; readonly text: string }
-@@ -1465,7 +1979,66 @@ export type SessionsEventsOutput =
+@@ -1465,7 +2094,66 @@ export type SessionsEventsOutput =
          readonly sessionID: string
          readonly assistantMessageID: string
          readonly callID: string
@@ -3291,7 +3614,97 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
          readonly result?: unknown
          readonly provider: {
            readonly executed: boolean
-@@ -1591,7 +2164,10 @@ export type SessionsEventsOutput =
+@@ -1533,6 +2221,17 @@ export type SessionsEventsOutput =
+         readonly sessionID: string
+         readonly messageID: string
+         readonly reason: "auto" | "manual"
++        readonly operation?: {
++          readonly id: string
++          readonly params: { readonly reason: "manual" | "auto"; readonly model?: string | undefined }
++          readonly authority: {
++            readonly directory: string
++            readonly workspaceID?: string | undefined
++            readonly selection: "global" | "project"
++            readonly projectKey?: string | undefined
++          }
++          readonly owner: string
++        }
+       }
+     }
+   | {
+@@ -1548,6 +2247,71 @@ export type SessionsEventsOutput =
+         readonly reason: "auto" | "manual"
+         readonly text: string
+         readonly recent: string
++        readonly operation?: {
++          readonly id: string
++          readonly params: { readonly reason: "manual" | "auto"; readonly model?: string | undefined }
++          readonly authority: {
++            readonly directory: string
++            readonly workspaceID?: string | undefined
++            readonly selection: "global" | "project"
++            readonly projectKey?: string | undefined
++          }
++          readonly owner: string
++        }
++      }
++    }
++  | {
++      readonly id: string
++      readonly metadata?: { readonly [x: string]: unknown }
++      readonly type: "session.next.compaction.failed"
++      readonly durable?: { readonly aggregateID: string; readonly seq: number; readonly version: number }
++      readonly location?: { readonly directory: string; readonly workspaceID?: string }
++      readonly data: {
++        readonly timestamp: number
++        readonly sessionID: string
++        readonly operation: {
++          readonly id: string
++          readonly params: { readonly reason: "manual" | "auto"; readonly model?: string | undefined }
++          readonly authority: {
++            readonly directory: string
++            readonly workspaceID?: string | undefined
++            readonly selection: "global" | "project"
++            readonly projectKey?: string | undefined
++          }
++          readonly owner: string
++        }
++        readonly cause:
++          | "busy"
++          | "empty"
++          | "unavailable"
++          | "ambiguous"
++          | "delegated"
++          | "failed"
++          | "canceled"
++          | "lost"
++          | "invalid"
++      }
++    }
++  | {
++      readonly id: string
++      readonly metadata?: { readonly [x: string]: unknown }
++      readonly type: "session.next.compaction.cancelled"
++      readonly durable?: { readonly aggregateID: string; readonly seq: number; readonly version: number }
++      readonly location?: { readonly directory: string; readonly workspaceID?: string }
++      readonly data: {
++        readonly timestamp: number
++        readonly sessionID: string
++        readonly operation: {
++          readonly id: string
++          readonly params: { readonly reason: "manual" | "auto"; readonly model?: string | undefined }
++          readonly authority: {
++            readonly directory: string
++            readonly workspaceID?: string | undefined
++            readonly selection: "global" | "project"
++            readonly projectKey?: string | undefined
++          }
++          readonly owner: string
++        }
+       }
+     }
+   | {
+@@ -1591,7 +2355,10 @@ export type SessionsEventsOutput =
        readonly data: { readonly timestamp: number; readonly sessionID: string; readonly messageID: string }
      }
  
@@ -3303,7 +3716,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
  
  export type SessionsInterruptOutput = void
  
-@@ -1664,6 +2240,8 @@ export type SessionsMessageOutput = {
+@@ -1664,6 +2431,8 @@ export type SessionsMessageOutput = {
          readonly time: { readonly created: number; readonly completed?: number }
          readonly type: "assistant"
          readonly agent: string
@@ -3312,7 +3725,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
          readonly model: { readonly id: string; readonly providerID: string; readonly variant?: string }
          readonly content: ReadonlyArray<
            | { readonly type: "text"; readonly id: string; readonly text: string }
-@@ -1720,7 +2298,56 @@ export type SessionsMessageOutput = {
+@@ -1720,7 +2489,56 @@ export type SessionsMessageOutput = {
                        | { readonly type: "file"; readonly uri: string; readonly mime: string; readonly name?: string }
                      >
                      readonly structured: { readonly [x: string]: JsonValue }
@@ -3370,7 +3783,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
                      readonly result?: JsonValue
                    }
                readonly time: {
-@@ -1740,7 +2367,55 @@ export type SessionsMessageOutput = {
+@@ -1740,7 +2558,55 @@ export type SessionsMessageOutput = {
            readonly reasoning: number
            readonly cache: { readonly read: number; readonly write: number }
          }
@@ -3427,7 +3840,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
        }
      | {
          readonly type: "compaction"
-@@ -1836,6 +2511,8 @@ export type MessagesListOutput = {
+@@ -1836,6 +2702,8 @@ export type MessagesListOutput = {
          readonly time: { readonly created: number; readonly completed?: number }
          readonly type: "assistant"
          readonly agent: string
@@ -3436,7 +3849,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
          readonly model: { readonly id: string; readonly providerID: string; readonly variant?: string }
          readonly content: ReadonlyArray<
            | { readonly type: "text"; readonly id: string; readonly text: string }
-@@ -1892,7 +2569,56 @@ export type MessagesListOutput = {
+@@ -1892,7 +2760,56 @@ export type MessagesListOutput = {
                        | { readonly type: "file"; readonly uri: string; readonly mime: string; readonly name?: string }
                      >
                      readonly structured: { readonly [x: string]: JsonValue }
@@ -3494,7 +3907,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..391bf88df1bace108a27007a63344dfc
                      readonly result?: JsonValue
                    }
                readonly time: {
-@@ -1912,7 +2638,55 @@ export type MessagesListOutput = {
+@@ -1912,7 +2829,55 @@ export type MessagesListOutput = {
            readonly reasoning: number
            readonly cache: { readonly read: number; readonly write: number }
          }
@@ -4839,11 +5252,57 @@ index 38b884dc7fc18415d5c43b3b947943c2c2955be6..5f60adf730c8f706b12e7fde54ed8adb
            expect(
              SessionRetry.retryable(MessageV2.fromError(error, { providerID: model.providerID }), model.providerID),
            ).toEqual({ message: "SSE read timed out" })
+diff --git c/packages/protocol/src/errors.ts i/packages/protocol/src/errors.ts
+index 3b1eced63a2cf19447ce4688c87eefd09129fa47..e831cc61b6b6757d8693068c214fb5ef5ee12bff 100644
+--- c/packages/protocol/src/errors.ts
++++ i/packages/protocol/src/errors.ts
+@@ -21,6 +21,8 @@ export class ConflictError extends Schema.TaggedErrorClass<ConflictError>()(
+   {
+     message: Schema.String,
+     resource: Schema.optional(Schema.String),
++    /** The typed reason of the conflict, when the contract declares one. */
++    kind: Schema.optional(Schema.String),
+   },
+   { httpApiStatus: 409 },
+ ) {}
+@@ -77,6 +79,16 @@ export class InvalidCursorError extends Schema.TaggedErrorClass<InvalidCursorErr
+   { httpApiStatus: 400 },
+ ) {}
+ 
++export class OperationNotFoundError extends Schema.TaggedErrorClass<OperationNotFoundError>()(
++  "OperationNotFoundError",
++  {
++    sessionID: Schema.String,
++    operationID: Schema.String,
++    message: Schema.String,
++  },
++  { httpApiStatus: 404 },
++) {}
++
+ export class PermissionNotFoundError extends Schema.TaggedErrorClass<PermissionNotFoundError>()(
+   "PermissionNotFoundError",
+   {
 diff --git c/packages/protocol/src/groups/session.ts i/packages/protocol/src/groups/session.ts
-index 8ce85ef79686dd5f448c9b31a9416c22608e7665..a61aa9a6675d3df3d62f3b47e2bb2aa35a9eab05 100644
+index 8ce85ef79686dd5f448c9b31a9416c22608e7665..2da54c63fcbabbfec4274a1993bbb508dab84e6a 100644
 --- c/packages/protocol/src/groups/session.ts
 +++ i/packages/protocol/src/groups/session.ts
-@@ -82,6 +82,7 @@ export type SessionsCursor = typeof SessionsCursor.Type
+@@ -12,6 +12,7 @@ import {
+   InvalidCursorError,
+   InvalidRequestError,
+   MessageNotFoundError,
++  OperationNotFoundError,
+   ServiceUnavailableError,
+   SessionNotFoundError,
+   UnknownError,
+@@ -21,6 +22,7 @@ import { Model } from "@opencode-ai/schema/model"
+ import { Location } from "@opencode-ai/schema/location"
+ import { Revert } from "@opencode-ai/schema/revert"
+ import { SessionEvent } from "@opencode-ai/schema/session-event"
++import { SessionOperation } from "@opencode-ai/schema/session-operation"
+ 
+ const SessionsQueryFields = {
+   workspace: Workspace.ID.pipe(Schema.optional),
+@@ -82,6 +84,7 @@ export type SessionsCursor = typeof SessionsCursor.Type
  
  const SessionActive = Schema.Struct({
    type: Schema.Literal("running"),
@@ -4851,7 +5310,7 @@ index 8ce85ef79686dd5f448c9b31a9416c22608e7665..a61aa9a6675d3df3d62f3b47e2bb2aa3
  }).annotate({ identifier: "SessionActive" })
  
  const SessionHistoryLimit = PositiveInt.check(Schema.isLessThanOrEqualTo(100))
-@@ -129,11 +130,13 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
+@@ -129,11 +132,13 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
        HttpApiEndpoint.post("session.create", "/api/session", {
          payload: Schema.Struct({
            id: Session.ID.pipe(Schema.optional),
@@ -4865,9 +5324,13 @@ index 8ce85ef79686dd5f448c9b31a9416c22608e7665..a61aa9a6675d3df3d62f3b47e2bb2aa3
        }).annotateMerge(
          OpenApi.annotations({
            identifier: "v2.session.create",
-@@ -226,14 +229,15 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
+@@ -225,15 +230,35 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
+     .add(
        HttpApiEndpoint.post("session.compact", "/api/session/:sessionID/compact", {
          params: { sessionID: Session.ID },
++        query: Schema.Struct({
++          operationID: SessionOperation.ID.pipe(Schema.optional),
++        }),
          success: HttpApiSchema.NoContent,
 -        error: [SessionNotFoundError, ServiceUnavailableError],
 +        error: [SessionNotFoundError, InvalidRequestError, ConflictError, UnknownError, ServiceUnavailableError],
@@ -4879,11 +5342,27 @@ index 8ce85ef79686dd5f448c9b31a9416c22608e7665..a61aa9a6675d3df3d62f3b47e2bb2aa3
              summary: "Compact session",
 -            description: "Compact a session conversation.",
 +            description:
-+              "Summarize the V2 window the next turn would consume. Explicit compaction ignores the automatic trigger.",
++              "Summarize the V2 window the next turn would consume. Explicit compaction ignores the automatic trigger. The optional operationID is the durable identity of the operator intent: a repeated request for the same identity observes the original result, and the identity is read back from the operation route. The server creates an identity when the client omits one.",
++          }),
++        ),
++    )
++    .add(
++      HttpApiEndpoint.get("session.operation", "/api/session/:sessionID/operation/:operationID", {
++        params: { sessionID: Session.ID, operationID: SessionOperation.ID },
++        success: Schema.Struct({ data: SessionOperation.Record }),
++        error: [SessionNotFoundError, OperationNotFoundError],
++      })
++        .middleware(sessionLocationMiddleware)
++        .annotateMerge(
++          OpenApi.annotations({
++            identifier: "v2.session.operation",
++            summary: "Get session operation",
++            description:
++              "Read the receipt of one recorded operation. The receipt carries the outcome, the typed cause of a refusal and the boundary message of a completion. A server without this route cannot confirm an operation.",
            }),
          ),
      )
-@@ -257,7 +261,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
+@@ -257,7 +282,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
          params: { sessionID: Session.ID },
          payload: Schema.Struct({ messageID: SessionMessage.ID, files: Schema.Boolean.pipe(Schema.optional) }),
          success: Schema.Struct({ data: Revert.State }),
@@ -4892,7 +5371,7 @@ index 8ce85ef79686dd5f448c9b31a9416c22608e7665..a61aa9a6675d3df3d62f3b47e2bb2aa3
        })
          .middleware(sessionLocationMiddleware)
          .annotateMerge(
-@@ -272,7 +276,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
+@@ -272,7 +297,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
        HttpApiEndpoint.post("session.revert.clear", "/api/session/:sessionID/revert/clear", {
          params: { sessionID: Session.ID },
          success: HttpApiSchema.NoContent,
@@ -4901,7 +5380,7 @@ index 8ce85ef79686dd5f448c9b31a9416c22608e7665..a61aa9a6675d3df3d62f3b47e2bb2aa3
        })
          .middleware(sessionLocationMiddleware)
          .annotateMerge(OpenApi.annotations({ identifier: "v2.session.revert.clear", summary: "Clear staged revert" })),
-@@ -344,6 +348,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
+@@ -344,6 +369,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
      .add(
        HttpApiEndpoint.post("session.interrupt", "/api/session/:sessionID/interrupt", {
          params: { sessionID: Session.ID },
@@ -4909,7 +5388,7 @@ index 8ce85ef79686dd5f448c9b31a9416c22608e7665..a61aa9a6675d3df3d62f3b47e2bb2aa3
          success: HttpApiSchema.NoContent,
          error: SessionNotFoundError,
        })
-@@ -352,7 +357,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
+@@ -352,7 +378,7 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
            OpenApi.annotations({
              identifier: "v2.session.interrupt",
              summary: "Interrupt session execution",
@@ -4968,18 +5447,19 @@ index 25d776284fd6bf2ce311699708239943f65416e8..313262fef981325c13f25cfe47069f2c
  export const Effect = Schema.Literals(["allow", "deny", "ask"]).annotate({ identifier: "PermissionV2.Effect" })
  export type Effect = typeof Effect.Type
 diff --git c/packages/schema/src/session-event.ts i/packages/schema/src/session-event.ts
-index 3a559c3e38a401218ac36e3f79051172df4dbe3d..98b9f606af43256ed6ea4738bc4c482d99dbae8b 100644
+index 3a559c3e38a401218ac36e3f79051172df4dbe3d..c6aa2cf29716f724e3805a0d40f850d204266592 100644
 --- c/packages/schema/src/session-event.ts
 +++ i/packages/schema/src/session-event.ts
-@@ -11,6 +11,7 @@ import { FileAttachment, Prompt } from "./prompt"
+@@ -11,6 +11,8 @@ import { FileAttachment, Prompt } from "./prompt"
  import { SessionID } from "./session-id"
  import { Location } from "./location"
  import { SessionMessage } from "./session-message"
++import { SessionOperation } from "./session-operation"
 +import { Origin, Disposition } from "./session-input"
  import { Revert } from "./revert"
  
  export { FileAttachment }
-@@ -33,6 +34,7 @@ const PromptFields = {
+@@ -33,6 +35,7 @@ const PromptFields = {
    messageID: SessionMessage.ID,
    prompt: Prompt,
    delivery: Delivery,
@@ -4987,7 +5467,7 @@ index 3a559c3e38a401218ac36e3f79051172df4dbe3d..98b9f606af43256ed6ea4738bc4c482d
  }
  
  const options = {
-@@ -50,6 +52,8 @@ const stepSettlementOptions = {
+@@ -50,6 +53,8 @@ const stepSettlementOptions = {
  
  export const UnknownError = SessionMessage.UnknownError
  export type UnknownError = SessionMessage.UnknownError
@@ -4996,7 +5476,7 @@ index 3a559c3e38a401218ac36e3f79051172df4dbe3d..98b9f606af43256ed6ea4738bc4c482d
  
  export const AgentSwitched = Event.define({
    type: "session.next.agent.switched",
-@@ -84,6 +88,24 @@ export const Moved = Event.define({
+@@ -84,6 +89,24 @@ export const Moved = Event.define({
  })
  export type Moved = typeof Moved.Type
  
@@ -5021,7 +5501,7 @@ index 3a559c3e38a401218ac36e3f79051172df4dbe3d..98b9f606af43256ed6ea4738bc4c482d
  export const Prompted = Event.define({
    type: "session.next.prompted",
    ...options,
-@@ -98,6 +120,47 @@ export const PromptAdmitted = Event.define({
+@@ -98,6 +121,47 @@ export const PromptAdmitted = Event.define({
  })
  export type PromptAdmitted = typeof PromptAdmitted.Type
  
@@ -5069,7 +5549,7 @@ index 3a559c3e38a401218ac36e3f79051172df4dbe3d..98b9f606af43256ed6ea4738bc4c482d
  export const ContextUpdated = Event.define({
    type: "session.next.context.updated",
    ...options,
-@@ -154,6 +217,8 @@ export namespace Step {
+@@ -154,6 +218,8 @@ export namespace Step {
        assistantMessageID: SessionMessage.ID,
        agent: Schema.String,
        model: Model.Ref,
@@ -5078,7 +5558,7 @@ index 3a559c3e38a401218ac36e3f79051172df4dbe3d..98b9f606af43256ed6ea4738bc4c482d
        snapshot: Schema.String.pipe(optional),
      },
    })
-@@ -188,7 +253,7 @@ export namespace Step {
+@@ -188,7 +254,7 @@ export namespace Step {
      schema: {
        ...Base,
        assistantMessageID: SessionMessage.ID,
@@ -5087,7 +5567,7 @@ index 3a559c3e38a401218ac36e3f79051172df4dbe3d..98b9f606af43256ed6ea4738bc4c482d
      },
    })
    export type Failed = typeof Failed.Type
-@@ -275,6 +340,7 @@ export namespace Tool {
+@@ -275,6 +341,7 @@ export namespace Tool {
      ...Base,
      assistantMessageID: SessionMessage.ID,
      callID: Schema.String,
@@ -5095,7 +5575,7 @@ index 3a559c3e38a401218ac36e3f79051172df4dbe3d..98b9f606af43256ed6ea4738bc4c482d
    }
  
    export namespace Input {
-@@ -361,7 +427,10 @@ export namespace Tool {
+@@ -361,7 +428,10 @@ export namespace Tool {
      ...options,
      schema: {
        ...ToolBase,
@@ -5107,7 +5587,51 @@ index 3a559c3e38a401218ac36e3f79051172df4dbe3d..98b9f606af43256ed6ea4738bc4c482d
        result: Schema.Unknown.pipe(optional),
        provider: Schema.Struct({
          executed: Schema.Boolean,
-@@ -449,8 +518,12 @@ export const DurableDefinitions = Event.inventory(
+@@ -403,6 +473,8 @@ export namespace Compaction {
+       ...Base,
+       messageID: SessionMessage.ID,
+       reason: Schema.Union([Schema.Literal("auto"), Schema.Literal("manual")]),
++      /** The admission of the operator intent. Absent when the compaction carries no operator intent. */
++      operation: SessionOperation.Admission.pipe(optional),
+     },
+   })
+   export type Started = typeof Started.Type
+@@ -426,9 +498,34 @@ export namespace Compaction {
+       reason: Started.data.fields.reason,
+       text: Schema.String,
+       recent: Schema.String,
++      /** The admission of the operator intent. Absent on a compaction that carried no operator intent. */
++      operation: SessionOperation.Admission.pipe(optional),
+     },
+   })
+   export type Ended = typeof Ended.Type
++
++  /** A refused attempt. It never publishes a boundary. */
++  export const Failed = Event.define({
++    type: "session.next.compaction.failed",
++    ...options,
++    schema: {
++      ...Base,
++      operation: SessionOperation.Admission,
++      cause: SessionOperation.Cause,
++    },
++  })
++  export type Failed = typeof Failed.Type
++
++  /** An attempt interrupted before the commit. It never publishes a boundary. */
++  export const Cancelled = Event.define({
++    type: "session.next.compaction.cancelled",
++    ...options,
++    schema: {
++      ...Base,
++      operation: SessionOperation.Admission,
++    },
++  })
++  export type Cancelled = typeof Cancelled.Type
+ }
+ 
+ export namespace RevertEvent {
+@@ -449,8 +546,12 @@ export const DurableDefinitions = Event.inventory(
    AgentSwitched,
    ModelSwitched,
    Moved,
@@ -5120,7 +5644,16 @@ index 3a559c3e38a401218ac36e3f79051172df4dbe3d..98b9f606af43256ed6ea4738bc4c482d
    ContextUpdated,
    Synthetic,
    Shell.Started,
-@@ -480,8 +553,12 @@ export const Definitions = Event.inventory(
+@@ -471,6 +572,8 @@ export const DurableDefinitions = Event.inventory(
+   Retried,
+   Compaction.Started,
+   Compaction.Ended,
++  Compaction.Failed,
++  Compaction.Cancelled,
+   RevertEvent.Staged,
+   RevertEvent.Cleared,
+   RevertEvent.Committed,
+@@ -480,8 +583,12 @@ export const Definitions = Event.inventory(
    AgentSwitched,
    ModelSwitched,
    Moved,
@@ -5133,6 +5666,15 @@ index 3a559c3e38a401218ac36e3f79051172df4dbe3d..98b9f606af43256ed6ea4738bc4c482d
    ContextUpdated,
    Synthetic,
    Shell.Started,
+@@ -506,6 +613,8 @@ export const Definitions = Event.inventory(
+   Compaction.Started,
+   Compaction.Delta,
+   Compaction.Ended,
++  Compaction.Failed,
++  Compaction.Cancelled,
+   RevertEvent.Staged,
+   RevertEvent.Cleared,
+   RevertEvent.Committed,
 diff --git c/packages/schema/src/session-input.ts i/packages/schema/src/session-input.ts
 index 40babac105f66671baeb59679e275f6536a5ae26..7faff1834c0f0780b89364ec7edb022b4473ae91 100644
 --- c/packages/schema/src/session-input.ts

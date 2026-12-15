@@ -224,11 +224,17 @@ def admit_history(request, session, count):
         admit(request, session, f"plan32-turn-{index:03}", f"plan32-answer-{index:03}")
 
 
+def compact_calls(proxy, session):
+    """Every compaction request the client sent to the authority."""
+    return [
+        call for call in proxy.calls
+        if call["method"] == "POST" and call["route"] == f"/api/session/{session}/compact"
+    ]
+
+
 def compact_call(proxy, session):
-    for call in proxy.calls:
-        if call["method"] == "POST" and call["route"] == f"/api/session/{session}/compact":
-            return call
-    return None
+    calls = compact_calls(proxy, session)
+    return calls[-1] if calls else None
 
 
 def published_compaction(request, session):
@@ -782,8 +788,90 @@ def control_empty(project, request, attach, record, proxy, database):
     })
 
 
+def control_operation(project, request, attach, record, proxy, database):
+    """The operator intent has a durable identity, a receipt and a single outcome."""
+    session = new_session(request, project)
+    seed_system(database, session)
+    client = attach(None, session, "plan32-operation")
+    assert client.visible("Alpha", seconds=30)
+
+    admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
+    admit(request, session, f"{TAIL} request", "plan32-answer-tail")
+
+    wait_idle(request, session)
+    chat.Llm.next_scenario = stream("manual-summary", summary(SUMMARY))
+    client.submit("/compact")
+    wait_for(
+        lambda: any(row.get("reason") == "manual" for row in compactions(database, session)),
+        "the manual boundary was not published",
+        40,
+    )
+    call = compact_call(proxy, session)
+    assert call and call.get("status") == 204, call
+    # The client generated the identity of the intent and sent it with the request.
+    match = re.search(r"operationID=(op_[^&]+)", call.get("query", ""))
+    assert match, call.get("query")
+    operation = match.group(1)
+
+    # The receipt is readable by the session and the operation.
+    receipt = request(f"/api/session/{session}/operation/{operation}", timeout=30)[0]["data"]
+    assert receipt["state"] == "completed", receipt
+    assert receipt["sessionID"] == session, receipt
+    assert receipt["operationID"] == operation, receipt
+    assert receipt.get("messageID"), receipt
+    assert receipt["time"].get("completed"), receipt
+
+    # A repeated request for the same identity observes the original result.
+    started = len(chat.Llm.calls)
+    request(f"/api/session/{session}/compact?operationID={operation}", method="POST", expected=204, timeout=120)
+    bodies = provider_bodies(started)
+    assert not bodies, bodies
+
+    # The same identity for another session is a conflict.
+    other = new_session(request, project)
+    refused = request(f"/api/session/{other}/compact?operationID={operation}", method="POST", expected=409, timeout=30)
+    assert "conflict" in json.dumps(refused), refused
+
+    # A repeated request while the operation runs is a typed conflict.
+    wait_idle(request, session)
+    scenario = held("manual-running", summary(SUMMARY))
+    chat.Llm.next_scenario = scenario
+    client.submit("/compact")
+    wait_for(
+        lambda: len(compact_calls(proxy, session)) >= 2,
+        "the compaction request never left the client",
+        20,
+    )
+    running = re.search(r"operationID=(op_[^&]+)", compact_calls(proxy, session)[-1].get("query", ""))
+    assert running, compact_calls(proxy, session)[-1].get("query")
+    try:
+        busy = request(
+            f"/api/session/{session}/compact?operationID={running.group(1)}",
+            method="POST",
+            expected=409,
+            timeout=30,
+        )
+        assert "running" in json.dumps(busy), busy
+    finally:
+        scenario["gate"].set()
+    wait_for(
+        lambda: any(row.get("reason") == "manual" for row in compactions(database, session)),
+        "the manual boundary was not published",
+        40,
+    )
+    record("control-operation", {
+        "session": session,
+        "operation": operation,
+        "state": receipt["state"],
+        "repeatProviderCalls": len(bodies),
+        "conflict": True,
+        "running": True,
+    })
+
+
 SCENARIOS = (
     ("control-window", control_window),
+    ("control-operation", control_operation),
     ("control-previous-summary", control_previous_summary),
     ("control-invalid-summary", control_invalid_summary),
     ("control-invalid-termination", control_invalid_termination),

@@ -9,6 +9,7 @@ import { SessionEvent } from "./event"
 import { SessionHistory } from "./history"
 import { SessionMessage } from "./message"
 import { SessionSchema } from "./schema"
+import { SessionOperation } from "@opencode-ai/schema/session-operation"
 import { SessionSummary } from "./summary"
 import { Token } from "../util/token"
 
@@ -54,6 +55,8 @@ type Input = {
   readonly estimated: number
   /** When false, a summary that already came back is discarded instead of published. */
   readonly owns?: Effect.Effect<boolean>
+  /** The admission of the operator intent, when the compaction carries one. */
+  readonly operation?: SessionOperation.Admission
 }
 
 export type ManualOutcome = "compacted" | "empty" | "unavailable" | "ambiguous" | "failed" | "lost" | "invalid"
@@ -224,6 +227,7 @@ export const make = (dependencies: Dependencies) => {
     readonly previousSummary?: string
     readonly previousRecent?: string
     readonly owns?: Effect.Effect<boolean>
+    readonly operation?: SessionOperation.Admission
   }) {
     const context = input.model.route.defaults.limits?.context
     if (context === undefined || context <= 0) return "unavailable" as const
@@ -239,6 +243,7 @@ export const make = (dependencies: Dependencies) => {
       messageID,
       timestamp: yield* DateTime.now,
       reason: input.reason,
+      ...(input.operation ? { operation: input.operation } : {}),
     })
 
     const chunks: string[] = []
@@ -277,7 +282,6 @@ export const make = (dependencies: Dependencies) => {
       )
     const summary = chunks.join("").trim()
     if (!summarized || failed || !summary) return "failed" as const
-    if (input.owns && !(yield* input.owns)) return "lost" as const
     // The manual path is the one the operator asked for, so an answer that
     // cannot carry the work state is refused instead of becoming the
     // boundary the next turn consumes.
@@ -292,15 +296,25 @@ export const make = (dependencies: Dependencies) => {
         return "invalid" as const
       }
     }
-    yield* dependencies.events.publish(SessionEvent.Compaction.Ended, {
-      sessionID: input.sessionID,
-      messageID,
-      timestamp: yield* DateTime.now,
-      reason: input.reason,
-      text: summary,
-      recent: input.selected.recent,
-    })
-    return "ok" as const
+    // The commit point. The ownership is read right before the publication
+    // and the publication cannot be interrupted, so an owner that lost the
+    // session cannot publish a boundary and a late interruption cannot undo
+    // a boundary that was already committed.
+    return yield* Effect.uninterruptible(
+      Effect.gen(function* () {
+        if (input.owns && !(yield* input.owns)) return "lost" as const
+        yield* dependencies.events.publish(SessionEvent.Compaction.Ended, {
+          sessionID: input.sessionID,
+          messageID,
+          timestamp: yield* DateTime.now,
+          reason: input.reason,
+          text: summary,
+          recent: input.selected.recent,
+          ...(input.operation ? { operation: input.operation } : {}),
+        })
+        return "ok" as const
+      }),
+    )
   })
   const compact = Effect.fn("SessionCompaction.compact")(function* (input: Input) {
     const window = yield* view(dependencies.db, input.reader)
@@ -335,6 +349,7 @@ export const make = (dependencies: Dependencies) => {
       previousSummary: window.summary?.summary,
       previousRecent: window.summary?.recent,
       owns: input.owns,
+      ...(input.operation ? { operation: input.operation } : {}),
     })
     if (outcome === "ok") return "compacted" as const
     return outcome

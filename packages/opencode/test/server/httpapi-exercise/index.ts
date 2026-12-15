@@ -1164,6 +1164,27 @@ const scenarios: Scenario[] = [
     }))
     .status(404, undefined, "status"),
   http.protected
+    .get("/api/session/{sessionID}/operation/{operationID}", "v2.session.operation.missing")
+    .at((ctx) => ({
+      path: route("/api/session/{sessionID}/operation/{operationID}", {
+        sessionID: "ses_httpapi_missing",
+        operationID: "op_httpapi_missing",
+      }),
+      headers: ctx.headers(),
+    }))
+    .status(404, undefined, "status"),
+  http.protected
+    .get("/api/session/{sessionID}/operation/{operationID}", "v2.session.operation.unknown")
+    .seeded((ctx) => ctx.session({ title: "Unknown operation" }))
+    .at((ctx) => ({
+      path: route("/api/session/{sessionID}/operation/{operationID}", {
+        sessionID: ctx.state.id,
+        operationID: "op_httpapi_unknown",
+      }),
+      headers: ctx.headers(),
+    }))
+    .status(404, undefined, "status"),
+  http.protected
     .post("/api/session/{sessionID}/wait", "v2.session.wait")
     .at((ctx) => ({
       path: route("/api/session/{sessionID}/wait", { sessionID: "ses_httpapi_missing" }),

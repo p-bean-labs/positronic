@@ -8,6 +8,7 @@ import {
   InvalidCursorError,
   InvalidRequestError,
   MessageNotFoundError,
+  OperationNotFoundError,
   ServiceUnavailableError,
   SessionNotFoundError,
   UnknownError,
@@ -188,7 +189,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
       .handle(
         "session.compact",
         Effect.fn(function* (ctx) {
-          yield* session.compact({ sessionID: ctx.params.sessionID }).pipe(
+          yield* session.compact({ sessionID: ctx.params.sessionID, operationID: ctx.query.operationID }).pipe(
             Effect.catchTag("Session.NotFoundError", (error) =>
               Effect.fail(
                 new SessionNotFoundError({
@@ -219,9 +220,13 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                 canceled: "The summary was canceled",
                 lost: "The summary was canceled",
                 invalid: "The summary was invalid and no boundary was published",
+                running: "This operation is already in progress",
+                conflict: "This operation identity conflicts with another request",
               }[error.reason]
               if (error.reason === "busy" || error.reason === "delegated")
                 return Effect.fail(new ConflictError({ message, resource: error.sessionID }))
+              if (error.reason === "running" || error.reason === "conflict")
+                return Effect.fail(new ConflictError({ message, resource: error.sessionID, kind: error.reason }))
               if (error.reason === "failed") return Effect.fail(new UnknownError({ message }))
               if (error.reason === "unavailable")
                 return Effect.fail(new ServiceUnavailableError({ message, service: "session.compact" }))
@@ -229,6 +234,30 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
             }),
           )
           return HttpApiSchema.NoContent.make()
+        }),
+      )
+      .handle(
+        "session.operation",
+        Effect.fn(function* (ctx) {
+          const record = yield* session
+            .operation({ sessionID: ctx.params.sessionID, operationID: ctx.params.operationID })
+            .pipe(
+              Effect.catchTag(
+                "Session.NotFoundError",
+                (error) =>
+                  new SessionNotFoundError({
+                    sessionID: error.sessionID,
+                    message: `Session not found: ${error.sessionID}`,
+                  }),
+              ),
+            )
+          if (!record)
+            return yield* new OperationNotFoundError({
+              sessionID: ctx.params.sessionID,
+              operationID: ctx.params.operationID,
+              message: `Operation not found: ${ctx.params.operationID}`,
+            })
+          return { data: record }
         }),
       )
       .handle(

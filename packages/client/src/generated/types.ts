@@ -29,6 +29,7 @@ export type ConflictError = {
   readonly _tag: "ConflictError"
   readonly message: string
   readonly resource?: string | undefined
+  readonly kind?: string | undefined
 }
 export const isConflictError = (value: unknown): value is ConflictError =>
   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "ConflictError"
@@ -56,6 +57,15 @@ export type ServiceUnavailableError = {
 }
 export const isServiceUnavailableError = (value: unknown): value is ServiceUnavailableError =>
   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "ServiceUnavailableError"
+
+export type OperationNotFoundError = {
+  readonly _tag: "OperationNotFoundError"
+  readonly sessionID: string
+  readonly operationID: string
+  readonly message: string
+}
+export const isOperationNotFoundError = (value: unknown): value is OperationNotFoundError =>
+  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "OperationNotFoundError"
 
 export type MessageNotFoundError = {
   readonly _tag: "MessageNotFoundError"
@@ -506,9 +516,38 @@ export type SessionsPromptOutput = {
   }
 }["data"]
 
-export type SessionsCompactInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+export type SessionsCompactInput = {
+  readonly sessionID: { readonly sessionID: string }["sessionID"]
+  readonly operationID?: { readonly operationID?: string | undefined }["operationID"]
+}
 
 export type SessionsCompactOutput = void
+
+export type SessionsOperationInput = {
+  readonly sessionID: { readonly sessionID: string; readonly operationID: string }["sessionID"]
+  readonly operationID: { readonly sessionID: string; readonly operationID: string }["operationID"]
+}
+
+export type SessionsOperationOutput = {
+  readonly data: {
+    readonly sessionID: string
+    readonly operationID: string
+    readonly kind: "compact"
+    readonly state: "running" | "completed" | "failed" | "cancelled"
+    readonly cause?:
+      | "busy"
+      | "empty"
+      | "unavailable"
+      | "ambiguous"
+      | "delegated"
+      | "failed"
+      | "canceled"
+      | "lost"
+      | "invalid"
+    readonly messageID?: string
+    readonly time: { readonly created: number; readonly updated: number; readonly completed?: number }
+  }
+}["data"]
 
 export type SessionsWaitInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
 
@@ -1443,6 +1482,17 @@ export type SessionsHistoryOutput = {
           readonly sessionID: string
           readonly messageID: string
           readonly reason: "auto" | "manual"
+          readonly operation?: {
+            readonly id: string
+            readonly params: { readonly reason: "manual" | "auto"; readonly model?: string | null }
+            readonly authority: {
+              readonly directory: string
+              readonly workspaceID?: string | null
+              readonly selection: "global" | "project"
+              readonly projectKey?: string | null
+            }
+            readonly owner: string
+          }
         }
       }
     | {
@@ -1458,6 +1508,71 @@ export type SessionsHistoryOutput = {
           readonly reason: "auto" | "manual"
           readonly text: string
           readonly recent: string
+          readonly operation?: {
+            readonly id: string
+            readonly params: { readonly reason: "manual" | "auto"; readonly model?: string | null }
+            readonly authority: {
+              readonly directory: string
+              readonly workspaceID?: string | null
+              readonly selection: "global" | "project"
+              readonly projectKey?: string | null
+            }
+            readonly owner: string
+          }
+        }
+      }
+    | {
+        readonly id: string
+        readonly metadata?: { readonly [x: string]: JsonValue }
+        readonly type: "session.next.compaction.failed"
+        readonly durable?: { readonly aggregateID: string; readonly seq: number; readonly version: number }
+        readonly location?: { readonly directory: string; readonly workspaceID?: string }
+        readonly data: {
+          readonly timestamp: number
+          readonly sessionID: string
+          readonly operation: {
+            readonly id: string
+            readonly params: { readonly reason: "manual" | "auto"; readonly model?: string | null }
+            readonly authority: {
+              readonly directory: string
+              readonly workspaceID?: string | null
+              readonly selection: "global" | "project"
+              readonly projectKey?: string | null
+            }
+            readonly owner: string
+          }
+          readonly cause:
+            | "busy"
+            | "empty"
+            | "unavailable"
+            | "ambiguous"
+            | "delegated"
+            | "failed"
+            | "canceled"
+            | "lost"
+            | "invalid"
+        }
+      }
+    | {
+        readonly id: string
+        readonly metadata?: { readonly [x: string]: JsonValue }
+        readonly type: "session.next.compaction.cancelled"
+        readonly durable?: { readonly aggregateID: string; readonly seq: number; readonly version: number }
+        readonly location?: { readonly directory: string; readonly workspaceID?: string }
+        readonly data: {
+          readonly timestamp: number
+          readonly sessionID: string
+          readonly operation: {
+            readonly id: string
+            readonly params: { readonly reason: "manual" | "auto"; readonly model?: string | null }
+            readonly authority: {
+              readonly directory: string
+              readonly workspaceID?: string | null
+              readonly selection: "global" | "project"
+              readonly projectKey?: string | null
+            }
+            readonly owner: string
+          }
         }
       }
     | {
@@ -2106,6 +2221,17 @@ export type SessionsEventsOutput =
         readonly sessionID: string
         readonly messageID: string
         readonly reason: "auto" | "manual"
+        readonly operation?: {
+          readonly id: string
+          readonly params: { readonly reason: "manual" | "auto"; readonly model?: string | undefined }
+          readonly authority: {
+            readonly directory: string
+            readonly workspaceID?: string | undefined
+            readonly selection: "global" | "project"
+            readonly projectKey?: string | undefined
+          }
+          readonly owner: string
+        }
       }
     }
   | {
@@ -2121,6 +2247,71 @@ export type SessionsEventsOutput =
         readonly reason: "auto" | "manual"
         readonly text: string
         readonly recent: string
+        readonly operation?: {
+          readonly id: string
+          readonly params: { readonly reason: "manual" | "auto"; readonly model?: string | undefined }
+          readonly authority: {
+            readonly directory: string
+            readonly workspaceID?: string | undefined
+            readonly selection: "global" | "project"
+            readonly projectKey?: string | undefined
+          }
+          readonly owner: string
+        }
+      }
+    }
+  | {
+      readonly id: string
+      readonly metadata?: { readonly [x: string]: unknown }
+      readonly type: "session.next.compaction.failed"
+      readonly durable?: { readonly aggregateID: string; readonly seq: number; readonly version: number }
+      readonly location?: { readonly directory: string; readonly workspaceID?: string }
+      readonly data: {
+        readonly timestamp: number
+        readonly sessionID: string
+        readonly operation: {
+          readonly id: string
+          readonly params: { readonly reason: "manual" | "auto"; readonly model?: string | undefined }
+          readonly authority: {
+            readonly directory: string
+            readonly workspaceID?: string | undefined
+            readonly selection: "global" | "project"
+            readonly projectKey?: string | undefined
+          }
+          readonly owner: string
+        }
+        readonly cause:
+          | "busy"
+          | "empty"
+          | "unavailable"
+          | "ambiguous"
+          | "delegated"
+          | "failed"
+          | "canceled"
+          | "lost"
+          | "invalid"
+      }
+    }
+  | {
+      readonly id: string
+      readonly metadata?: { readonly [x: string]: unknown }
+      readonly type: "session.next.compaction.cancelled"
+      readonly durable?: { readonly aggregateID: string; readonly seq: number; readonly version: number }
+      readonly location?: { readonly directory: string; readonly workspaceID?: string }
+      readonly data: {
+        readonly timestamp: number
+        readonly sessionID: string
+        readonly operation: {
+          readonly id: string
+          readonly params: { readonly reason: "manual" | "auto"; readonly model?: string | undefined }
+          readonly authority: {
+            readonly directory: string
+            readonly workspaceID?: string | undefined
+            readonly selection: "global" | "project"
+            readonly projectKey?: string | undefined
+          }
+          readonly owner: string
+        }
       }
     }
   | {

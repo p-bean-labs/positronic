@@ -629,6 +629,8 @@ import type {
   V2SessionMessageResponses,
   V2SessionMessagesErrors,
   V2SessionMessagesResponses,
+  V2SessionOperationErrors,
+  V2SessionOperationResponses,
   V2SessionPermissionCreateErrors,
   V2SessionPermissionCreateResponses,
   V2SessionPermissionGetErrors,
@@ -10372,17 +10374,58 @@ export class Session4 extends HeyApiClient {
   /**
    * Compact session
    *
-   * Compact a session conversation.
+   * Summarize the V2 window the next turn would consume. Explicit compaction ignores the automatic trigger. The optional operationID is the durable identity of the operator intent: a repeated request for the same identity observes the original result, and the identity is read back from the operation route. The server creates an identity when the client omits one.
    */
   public compact<ThrowOnError extends boolean = false>(
     parameters: {
       sessionID: string
+      operationID?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams([parameters], [{ args: [{ in: "path", key: "sessionID" }] }])
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "operationID" },
+          ],
+        },
+      ],
+    )
     return (options?.client ?? this.client).post<V2SessionCompactResponses, V2SessionCompactErrors, ThrowOnError>({
       url: "/api/session/{sessionID}/compact",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Get session operation
+   *
+   * Read the receipt of one recorded operation. The receipt carries the outcome, the typed cause of a refusal and the boundary message of a completion. A server without this route cannot confirm an operation.
+   */
+  public operation<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      operationID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "path", key: "operationID" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<V2SessionOperationResponses, V2SessionOperationErrors, ThrowOnError>({
+      url: "/api/session/{sessionID}/operation/{operationID}",
       ...options,
       ...params,
     })

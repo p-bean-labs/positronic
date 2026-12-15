@@ -686,6 +686,7 @@ const layer = Layer.effect(
             output: SessionRunnerModel.outputTokens(resolved.value),
             estimated: 0,
             owns: input.owns,
+            ...(input.operation ? { operation: input.operation } : {}),
           }).pipe(Effect.catchTag("Session.MessageDecodeError", () => Effect.succeed("ambiguous" as const)))
         }),
     })

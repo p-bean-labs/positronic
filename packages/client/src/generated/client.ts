@@ -19,6 +19,8 @@ import type {
   SessionsPromptOutput,
   SessionsCompactInput,
   SessionsCompactOutput,
+  SessionsOperationInput,
+  SessionsOperationOutput,
   SessionsWaitInput,
   SessionsWaitOutput,
   SessionsStageInput,
@@ -385,12 +387,24 @@ export function make(options: ClientOptions) {
           {
             method: "POST",
             path: `/api/session/${encodeURIComponent(input.sessionID)}/compact`,
+            query: { operationID: input["operationID"] },
             successStatus: 204,
             declaredStatuses: [404, 400, 409, 500, 503, 401],
             empty: true,
           },
           requestOptions,
         ),
+      operation: (input: SessionsOperationInput, requestOptions?: RequestOptions) =>
+        request<{ readonly data: SessionsOperationOutput }>(
+          {
+            method: "GET",
+            path: `/api/session/${encodeURIComponent(input.sessionID)}/operation/${encodeURIComponent(input.operationID)}`,
+            successStatus: 200,
+            declaredStatuses: [404, 400, 401],
+            empty: false,
+          },
+          requestOptions,
+        ).then((value) => value.data),
       wait: (input: SessionsWaitInput, requestOptions?: RequestOptions) =>
         request<SessionsWaitOutput>(
           {

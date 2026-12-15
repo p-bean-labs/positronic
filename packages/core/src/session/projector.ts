@@ -10,6 +10,7 @@ import { SessionV1 } from "../v1/session"
 import { WorkspaceTable } from "../control-plane/workspace.sql"
 import { SessionMessage } from "./message"
 import { SessionMessageUpdater } from "./message-updater"
+import { SessionOperationStore } from "./operation"
 import { SessionInput } from "./input"
 import { SessionContextEpoch } from "./context-epoch"
 import { WorkspaceV2 } from "../workspace"
@@ -536,7 +537,37 @@ const layer = Layer.effectDiscard(
     yield* events.project(SessionEvent.Reasoning.Started, (event) => run(db, event))
     yield* events.project(SessionEvent.Reasoning.Ended, (event) => run(db, event))
     // yield* events.project(SessionEvent.Retried, (event) => run(db, event))
-    yield* events.project(SessionEvent.Compaction.Ended, (event) => run(db, event))
+    // The completion of an operation and the publication of its boundary are
+    // committed by the same transaction, so a boundary never exists without
+    // the receipt that completed it.
+    yield* events.project(SessionEvent.Compaction.Ended, (event) =>
+      Effect.gen(function* () {
+        if (event.data.operation) {
+          yield* SessionOperationStore.complete(db, {
+            sessionID: event.data.sessionID,
+            operation: event.data.operation,
+            messageID: event.data.messageID,
+            time: DateTime.toEpochMillis(event.data.timestamp),
+          })
+        }
+        yield* run(db, event)
+      }),
+    )
+    yield* events.project(SessionEvent.Compaction.Failed, (event) =>
+      SessionOperationStore.fail(db, {
+        sessionID: event.data.sessionID,
+        operation: event.data.operation,
+        cause: event.data.cause,
+        time: DateTime.toEpochMillis(event.data.timestamp),
+      }),
+    )
+    yield* events.project(SessionEvent.Compaction.Cancelled, (event) =>
+      SessionOperationStore.cancel(db, {
+        sessionID: event.data.sessionID,
+        operation: event.data.operation,
+        time: DateTime.toEpochMillis(event.data.timestamp),
+      }),
+    )
     yield* events.project(SessionEvent.RevertEvent.Staged, (event) =>
       db
         .update(SessionTable)

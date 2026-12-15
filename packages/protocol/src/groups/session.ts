@@ -12,6 +12,7 @@ import {
   InvalidCursorError,
   InvalidRequestError,
   MessageNotFoundError,
+  OperationNotFoundError,
   ServiceUnavailableError,
   SessionNotFoundError,
   UnknownError,
@@ -21,6 +22,7 @@ import { Model } from "@opencode-ai/schema/model"
 import { Location } from "@opencode-ai/schema/location"
 import { Revert } from "@opencode-ai/schema/revert"
 import { SessionEvent } from "@opencode-ai/schema/session-event"
+import { SessionOperation } from "@opencode-ai/schema/session-operation"
 
 const SessionsQueryFields = {
   workspace: Workspace.ID.pipe(Schema.optional),
@@ -228,6 +230,9 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
     .add(
       HttpApiEndpoint.post("session.compact", "/api/session/:sessionID/compact", {
         params: { sessionID: Session.ID },
+        query: Schema.Struct({
+          operationID: SessionOperation.ID.pipe(Schema.optional),
+        }),
         success: HttpApiSchema.NoContent,
         error: [SessionNotFoundError, InvalidRequestError, ConflictError, UnknownError, ServiceUnavailableError],
       })
@@ -237,7 +242,23 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S>(sessionLo
             identifier: "v2.session.compact",
             summary: "Compact session",
             description:
-              "Summarize the V2 window the next turn would consume. Explicit compaction ignores the automatic trigger.",
+              "Summarize the V2 window the next turn would consume. Explicit compaction ignores the automatic trigger. The optional operationID is the durable identity of the operator intent: a repeated request for the same identity observes the original result, and the identity is read back from the operation route. The server creates an identity when the client omits one.",
+          }),
+        ),
+    )
+    .add(
+      HttpApiEndpoint.get("session.operation", "/api/session/:sessionID/operation/:operationID", {
+        params: { sessionID: Session.ID, operationID: SessionOperation.ID },
+        success: Schema.Struct({ data: SessionOperation.Record }),
+        error: [SessionNotFoundError, OperationNotFoundError],
+      })
+        .middleware(sessionLocationMiddleware)
+        .annotateMerge(
+          OpenApi.annotations({
+            identifier: "v2.session.operation",
+            summary: "Get session operation",
+            description:
+              "Read the receipt of one recorded operation. The receipt carries the outcome, the typed cause of a refusal and the boundary message of a completion. A server without this route cannot confirm an operation.",
           }),
         ),
     )

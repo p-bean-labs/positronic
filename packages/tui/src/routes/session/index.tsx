@@ -59,6 +59,7 @@ import parsers from "../../parsers-config"
 import { errorMessage } from "../../util/error"
 import { Toast, useToast } from "../../ui/toast"
 import { useKV } from "../../context/kv.tsx"
+import { SessionOperation } from "./operation"
 import stripAnsi from "strip-ansi"
 import { usePromptRef } from "../../context/prompt"
 import { useEpilogue } from "../../context/epilogue"
@@ -837,8 +838,14 @@ export function Session() {
         const before = await compactionIDs().catch(() => new Set<string>())
         const show = (message: string, variant: "error" | "info" | "warning" = "error") =>
           toast.show({ variant, message, duration: variant === "error" ? 6000 : 3000 })
+        // The intent identity is created and kept before the request leaves
+        // the client, with the session and the authority that receives it.
+        const intent = SessionOperation.create(sessionID, sdk.url)
+        kv.set(SessionOperation.key(sessionID), intent)
         try {
-          const result = await sdk.client.v2.session.compact({ sessionID })
+          const result = await sdk.client.v2.session.compact({ sessionID, operationID: intent.operationID })
+          // The authority answered, so the intent is no longer pending.
+          kv.set(SessionOperation.key(sessionID), undefined)
           if (result.response.status === 404) {
             if (!selectedModel) {
               show("Connect a provider to summarize this session", "warning")

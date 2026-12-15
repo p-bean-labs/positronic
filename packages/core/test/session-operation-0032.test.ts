@@ -1,0 +1,615 @@
+import { describe, expect } from "bun:test"
+import { LLMClient, LLMEvent, Model, type LLMClientShape, type LLMRequest } from "@opencode-ai/llm"
+import * as OpenAIChat from "@opencode-ai/llm/protocols/openai-chat"
+import { SessionOperation } from "@opencode-ai/schema/session-operation"
+import { AgentV2 } from "@opencode-ai/core/agent"
+import { Config } from "@opencode-ai/core/config"
+import { ConfigCompaction } from "@opencode-ai/core/config/compaction"
+import { Database } from "@opencode-ai/core/database/database"
+import { AppNodeBuilder } from "@opencode-ai/core/effect/app-node-builder"
+import { LayerNodePlatform } from "@opencode-ai/core/effect/app-node-platform"
+import { LayerNode } from "@opencode-ai/core/effect/layer-node"
+import { EventV2 } from "@opencode-ai/core/event"
+import { Location } from "@opencode-ai/core/location"
+import { Project } from "@opencode-ai/core/project"
+import { ProjectTable } from "@opencode-ai/core/project/sql"
+import { ReferenceGuidance } from "@opencode-ai/core/reference/guidance"
+import { AbsolutePath } from "@opencode-ai/core/schema"
+import { SessionV2 } from "@opencode-ai/core/session"
+import { SessionEvent } from "@opencode-ai/core/session/event"
+import { SessionExecution } from "@opencode-ai/core/session/execution"
+import { Prompt } from "@opencode-ai/core/session/prompt"
+import { SessionProjector } from "@opencode-ai/core/session/projector"
+import { SessionRunCoordinator } from "@opencode-ai/core/session/run-coordinator"
+import { SessionRunner } from "@opencode-ai/core/session/runner"
+import * as SessionRunnerLLM from "@opencode-ai/core/session/runner/llm"
+import { SessionRunnerModel } from "@opencode-ai/core/session/runner/model"
+import { SessionStore } from "@opencode-ai/core/session/store"
+import { SessionMessage } from "@opencode-ai/core/session/message"
+import { SessionOperationTable, SessionTable } from "@opencode-ai/core/session/sql"
+import { SkillGuidance } from "@opencode-ai/core/skill/guidance"
+import { Snapshot } from "@opencode-ai/core/snapshot"
+import { SystemContext } from "@opencode-ai/core/system-context"
+import { ToolRegistry } from "@opencode-ai/core/tool/registry"
+import { DateTime, Deferred, Effect, Fiber, Layer, Stream } from "effect"
+import { eq } from "drizzle-orm"
+import { testEffect } from "./lib/effect"
+
+/**
+ * Plan 32, phase 2.
+ *
+ * The manual compaction had no identity: the POST answered with a status and
+ * a client that lost the answer could not learn the outcome. The operation
+ * now owns a durable identity, a receipt with a single outcome and a route
+ * that reads the receipt back.
+ *
+ * The cases below fix the contract of that identity: the reservation, the
+ * repeated request, the typed conflicts, the refusal, the interruption, the
+ * recovery after a crash and the removal of the receipt with its session.
+ */
+
+const requests: LLMRequest[] = []
+let responses: LLMEvent[][] = []
+let hold: { readonly gate: Deferred.Deferred<void>; readonly entered: Deferred.Deferred<void> } | undefined
+
+const client = Layer.succeed(
+  LLMClient.Service,
+  LLMClient.Service.of({
+    prepare: () => Effect.die("unused"),
+    stream: ((request: LLMRequest) => {
+      requests.push(request)
+      const current = hold
+      const events = responses.shift() ?? []
+      if (!current) return Stream.fromIterable(events)
+      Deferred.doneUnsafe(current.entered, Effect.void)
+      return Stream.fromEffect(Deferred.await(current.gate)).pipe(Stream.flatMap(() => Stream.fromIterable(events)))
+    }) as unknown as LLMClientShape["stream"],
+    generate: () => Effect.die("unused"),
+  }),
+)
+
+const model = Model.make({
+  id: "fake-model",
+  provider: "fake",
+  route: OpenAIChat.route.with({ limits: { context: 200_000, output: 4_096 } }),
+})
+
+const models = SessionRunnerModel.layerWith(() => Effect.succeed(model))
+
+const configLayer = Layer.succeed(
+  Config.Service,
+  Config.Service.of({
+    entries: () =>
+      Effect.succeed([
+        new Config.Document({
+          type: "document",
+          info: new Config.Info({
+            compaction: new ConfigCompaction.Info({
+              auto: false,
+              buffer: 3_000,
+              keep: new ConfigCompaction.Keep({ tokens: 8_000 }),
+            }),
+          }),
+        }),
+      ]),
+  }),
+)
+
+const skillGuidance = Layer.mock(SkillGuidance.Service, { load: () => Effect.succeed(SystemContext.empty) })
+const referenceGuidance = Layer.mock(ReferenceGuidance.Service, { load: () => Effect.succeed(SystemContext.empty) })
+
+const runnerLayer = AppNodeBuilder.build(SessionRunnerLLM.node, [
+  [Snapshot.node, Snapshot.noopLayer],
+  [LayerNodePlatform.llmClient, client],
+  [SessionRunnerModel.node, models],
+  [Location.node, Location.boundNode({ directory: AbsolutePath.make("/project") })],
+  [SkillGuidance.node, skillGuidance],
+  [ReferenceGuidance.node, referenceGuidance],
+  [Config.node, configLayer],
+])
+
+const execution = Layer.effect(
+  SessionExecution.Service,
+  Effect.gen(function* () {
+    const sessionRunner = yield* SessionRunner.Service
+    const coordinator = yield* SessionRunCoordinator.make<SessionV2.ID, SessionRunner.RunError>({
+      drain: (sessionID, force) => sessionRunner.run({ sessionID, force }),
+    })
+    return SessionExecution.Service.of({
+      active: coordinator.active,
+      operations: coordinator.operations,
+      resume: coordinator.run,
+      claim: coordinator.claim,
+      wake: coordinator.wake,
+      interrupt: coordinator.interrupt,
+    })
+  }),
+).pipe(Layer.provide(runnerLayer))
+
+const it = testEffect(
+  AppNodeBuilder.build(
+    LayerNode.group([
+      Database.node,
+      EventV2.node,
+      SessionProjector.node,
+      SessionStore.node,
+      AgentV2.node,
+      ToolRegistry.node,
+      ToolRegistry.toolsNode,
+      SessionRunnerModel.node,
+      Config.node,
+      Snapshot.node,
+      SessionRunnerLLM.node,
+      SessionExecution.node,
+      SessionV2.node,
+    ]),
+    [
+      [LayerNodePlatform.llmClient, client],
+      [SessionRunnerModel.node, models],
+      [Location.node, Location.boundNode({ directory: AbsolutePath.make("/project") })],
+      [SkillGuidance.node, skillGuidance],
+      [ReferenceGuidance.node, referenceGuidance],
+      [Snapshot.node, Snapshot.noopLayer],
+      [SessionExecution.node, execution],
+      [Config.node, configLayer],
+    ],
+  ),
+)
+
+const sessionID = SessionV2.ID.make("ses_operation_0032")
+const otherSessionID = SessionV2.ID.make("ses_operation_0032_other")
+
+/** A provider summary that follows the template the manual path validates. */
+const summaryTurn = (marker: string): LLMEvent[] => [
+  LLMEvent.stepStart({ index: 0 }),
+  LLMEvent.textStart({ id: "prt_summary" }),
+  LLMEvent.textDelta({ id: "prt_summary", text: `## Objective
+- Continue ${marker}
+
+## Important Details
+- ${marker}
+
+## Work State
+### Completed
+- ${marker}
+
+### Active
+- (none)
+
+### Blocked
+- (none)
+
+## Next Move
+1. (none)
+
+## Relevant Files
+- (none)` }),
+  LLMEvent.textEnd({ id: "prt_summary" }),
+  LLMEvent.stepFinish({ index: 0, reason: "stop" }),
+  LLMEvent.finish({ reason: "stop" }),
+]
+
+/** A provider answer that does not follow the template. */
+const invalidTurn = (): LLMEvent[] => [
+  LLMEvent.stepStart({ index: 0 }),
+  LLMEvent.textStart({ id: "prt_summary" }),
+  LLMEvent.textDelta({ id: "prt_summary", text: "the summary skipped the whole template" }),
+  LLMEvent.textEnd({ id: "prt_summary" }),
+  LLMEvent.stepFinish({ index: 0, reason: "stop" }),
+  LLMEvent.finish({ reason: "stop" }),
+]
+
+const turnTurn = (text: string): LLMEvent[] => [
+  LLMEvent.stepStart({ index: 0 }),
+  LLMEvent.textStart({ id: "prt_turn" }),
+  LLMEvent.textDelta({ id: "prt_turn", text }),
+  LLMEvent.textEnd({ id: "prt_turn" }),
+  LLMEvent.stepFinish({ index: 0, reason: "stop" }),
+  LLMEvent.finish({ reason: "stop" }),
+]
+
+const userTexts = (request: LLMRequest) =>
+  request.messages.flatMap((message) =>
+    message.role === "user"
+      ? message.content.flatMap((content) => (content.type === "text" ? [content.text] : []))
+      : [],
+  )
+
+/**
+ * Seeds one session with one user turn.
+ *
+ * The turn is published as an event, so its message carries the sequence of
+ * the aggregate and the boundary published later keeps the order of the
+ * transcript.
+ */
+const seedSession = Effect.fnUntraced(function* (id: SessionV2.ID, text: string) {
+  const { db } = yield* Database.Service
+  const events = yield* EventV2.Service
+  yield* db
+    .insert(ProjectTable)
+    .values({ id: Project.ID.global, worktree: AbsolutePath.make("/project"), sandboxes: [] })
+    .onConflictDoNothing()
+    .run()
+    .pipe(Effect.orDie)
+  yield* db.delete(SessionTable).where(eq(SessionTable.id, id)).run().pipe(Effect.orDie)
+  yield* db
+    .insert(SessionTable)
+    .values({
+      id,
+      project_id: Project.ID.global,
+      slug: id,
+      directory: "/project",
+      title: "test",
+      version: "test",
+    })
+    .run()
+    .pipe(Effect.orDie)
+  yield* events.publish(SessionEvent.Prompted, {
+    sessionID: id,
+    messageID: SessionMessage.ID.make(`msg_prompt_${id}`),
+    timestamp: DateTime.makeUnsafe(1_000),
+    prompt: { text },
+    delivery: "steer",
+  })
+})
+
+const setup = Effect.gen(function* () {
+  requests.length = 0
+  responses = []
+  hold = undefined
+  yield* seedSession(sessionID, "REQUEST MARKER")
+  yield* seedSession(otherSessionID, "OTHER REQUEST MARKER")
+})
+
+const receipts = Effect.fnUntraced(function* () {
+  const { db } = yield* Database.Service
+  return yield* db.select().from(SessionOperationTable).all().pipe(Effect.orDie)
+})
+
+/** The typed reason of a refused compaction. */
+const refusal = Effect.fnUntraced(function* (
+  effect: Effect.Effect<
+    void,
+    SessionV2.NotFoundError | SessionV2.OperationUnavailableError | SessionV2.CompactRejectedError
+  >,
+) {
+  const error = yield* effect.pipe(Effect.flip)
+  if (error._tag !== "Session.CompactRejectedError") return yield* Effect.die(`unexpected refusal: ${error._tag}`)
+  return error.reason
+})
+
+const boundaries = Effect.fnUntraced(function* (id: SessionV2.ID) {
+  const session = yield* SessionV2.Service
+  return (yield* session.context(id)).filter((message) => message.type === "compaction")
+})
+
+describe("manual V2 operation record (plan 32 phase 2)", () => {
+  it.effect("records the completion of a manual compaction with its boundary", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const operationID = SessionOperation.ID.create()
+      responses = [summaryTurn("OPERATION_MARKER")]
+
+      yield* session.compact({ sessionID, operationID })
+
+      const record = yield* session.operation({ sessionID, operationID })
+      expect(record?.state).toBe("completed")
+      expect(record?.kind).toBe("compact")
+      expect(record?.cause).toBeUndefined()
+      expect(record?.messageID).toBeDefined()
+      expect(record?.time.completed).toBeDefined()
+      expect(record?.time.created).toBeDefined()
+      const published = yield* boundaries(sessionID)
+      expect(published).toHaveLength(1)
+      expect(record?.messageID).toBe(published[0]!.id)
+      expect(published[0]!.type === "compaction" ? published[0]!.summary : "").toContain("OPERATION_MARKER")
+    }),
+  )
+
+  it.effect("records the session scope and the authority of the operation", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const operationID = SessionOperation.ID.create()
+      responses = [summaryTurn("OPERATION_MARKER")]
+
+      yield* session.compact({ sessionID, operationID })
+
+      const rows = yield* receipts()
+      expect(rows).toHaveLength(1)
+      expect(rows[0]!.session_id).toBe(sessionID)
+      expect(rows[0]!.authority).toMatchObject({ directory: "/project", selection: "global" })
+      expect(rows[0]!.owner).toBeTruthy()
+    }),
+  )
+
+  it.effect("returns the original result for a repeated request with the same identity", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const operationID = SessionOperation.ID.create()
+      responses = [summaryTurn("OPERATION_MARKER")]
+
+      yield* session.compact({ sessionID, operationID })
+      yield* session.compact({ sessionID, operationID })
+
+      // The second request observed the original completion and did not call
+      // the provider again.
+      expect(requests).toHaveLength(1)
+      expect(yield* boundaries(sessionID)).toHaveLength(1)
+      expect((yield* receipts()).length).toBe(1)
+    }),
+  )
+
+  it.effect("reports the running operation for a repeated request while the first is in flight", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const operationID = SessionOperation.ID.create()
+      responses = [summaryTurn("OPERATION_MARKER")]
+      const gate = yield* Deferred.make<void>()
+      const entered = yield* Deferred.make<void>()
+      hold = { gate, entered }
+
+      const fiber = yield* Effect.forkChild(session.compact({ sessionID, operationID }))
+      yield* Deferred.await(entered)
+
+      expect(yield* refusal(session.compact({ sessionID, operationID }))).toBe("running")
+
+      Deferred.doneUnsafe(gate, Effect.void)
+      hold = undefined
+      yield* Fiber.join(fiber)
+      expect((yield* session.operation({ sessionID, operationID }))?.state).toBe("completed")
+    }),
+  )
+
+  it.effect("rejects the same identity for another session", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const operationID = SessionOperation.ID.create()
+      responses = [summaryTurn("OPERATION_MARKER")]
+
+      yield* session.compact({ sessionID, operationID })
+      const reason = yield* refusal(session.compact({ sessionID: otherSessionID, operationID }))
+
+      expect(reason).toBe("conflict")
+      expect(yield* boundaries(otherSessionID)).toHaveLength(0)
+    }),
+  )
+
+  it.effect("rejects the same identity with other request parameters", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const { db } = yield* Database.Service
+      const operationID = SessionOperation.ID.create()
+      responses = [summaryTurn("OPERATION_MARKER")]
+
+      yield* session.compact({ sessionID, operationID })
+      yield* db
+        .update(SessionTable)
+        .set({ model: { id: "other-model", providerID: "fake" } })
+        .where(eq(SessionTable.id, sessionID))
+        .run()
+        .pipe(Effect.orDie)
+
+      const reason = yield* refusal(session.compact({ sessionID, operationID }))
+      expect(reason).toBe("conflict")
+      expect(requests).toHaveLength(1)
+    }),
+  )
+
+  it.effect("records the typed cause of a refusal without a boundary", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const operationID = SessionOperation.ID.create()
+      responses = [invalidTurn()]
+
+      const reason = yield* refusal(session.compact({ sessionID, operationID }))
+
+      expect(reason).toBe("invalid")
+      const record = yield* session.operation({ sessionID, operationID })
+      expect(record?.state).toBe("failed")
+      expect(record?.cause).toBe("invalid")
+      expect(record?.messageID).toBeUndefined()
+      expect(yield* boundaries(sessionID)).toHaveLength(0)
+    }),
+  )
+
+  it.effect("records a cancelled operation without a boundary", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const operationID = SessionOperation.ID.create()
+      responses = [summaryTurn("OPERATION_MARKER")]
+      const gate = yield* Deferred.make<void>()
+      const entered = yield* Deferred.make<void>()
+      hold = { gate, entered }
+
+      const fiber = yield* Effect.forkChild(session.compact({ sessionID, operationID }))
+      yield* Deferred.await(entered)
+      // The interruption reaches the owner of the operation.
+      yield* session.interrupt(sessionID)
+      Deferred.doneUnsafe(gate, Effect.void)
+      hold = undefined
+      const reason = yield* refusal(Fiber.join(fiber))
+      expect(reason).toBe("canceled")
+
+      const record = yield* session.operation({ sessionID, operationID })
+      expect(record?.state).toBe("cancelled")
+      expect(record?.cause).toBe("canceled")
+      expect(yield* boundaries(sessionID)).toHaveLength(0)
+    }),
+  )
+
+  it.effect("records a cancelled operation when the transport closes the handler", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const operationID = SessionOperation.ID.create()
+      responses = [summaryTurn("OPERATION_MARKER")]
+      const gate = yield* Deferred.make<void>()
+      const entered = yield* Deferred.make<void>()
+      hold = { gate, entered }
+
+      const fiber = yield* Effect.forkChild(session.compact({ sessionID, operationID }))
+      yield* Deferred.await(entered)
+      // The transport closed the handler: the request fiber is interrupted
+      // without an explicit interruption of the session.
+      yield* Fiber.interrupt(fiber)
+      Deferred.doneUnsafe(gate, Effect.void)
+      hold = undefined
+
+      // The request and the owner of the operation die with the transport, so
+      // neither of them writes the terminal receipt.
+      const record = yield* session.operation({ sessionID, operationID })
+      expect(record?.state).toBe("running")
+      expect(yield* boundaries(sessionID)).toHaveLength(0)
+
+      // The next admission of the session marks the abandoned attempt as
+      // interrupted, without a new provider call for it.
+      const next = SessionOperation.ID.create()
+      responses = [summaryTurn("OPERATION_MARKER")]
+      yield* session.compact({ sessionID, operationID: next })
+
+      const interrupted = yield* session.operation({ sessionID, operationID })
+      expect(interrupted?.state).toBe("cancelled")
+      expect(interrupted?.cause).toBe("canceled")
+      // One call per attempt: the recovery never calls the provider again.
+      expect(requests).toHaveLength(2)
+    }),
+  )
+
+  it.effect("marks a running record of a disappeared owner as interrupted", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const { db } = yield* Database.Service
+      const orphan = SessionOperation.ID.create()
+      const operationID = SessionOperation.ID.create()
+      responses = [summaryTurn("OPERATION_MARKER")]
+      yield* db
+        .insert(SessionOperationTable)
+        .values({
+          id: orphan,
+          session_id: sessionID,
+          kind: "compact",
+          state: "running",
+          params: JSON.stringify({ reason: "manual" }),
+          authority: { directory: "/project", selection: "global" },
+          owner: "another-process",
+          time_created: Date.now(),
+          time_updated: Date.now(),
+        })
+        .run()
+        .pipe(Effect.orDie)
+
+      yield* session.compact({ sessionID, operationID })
+
+      const interrupted = yield* session.operation({ sessionID, operationID: orphan })
+      expect(interrupted?.state).toBe("cancelled")
+      expect(interrupted?.cause).toBe("canceled")
+      // The recovery never calls the provider for the interrupted record.
+      expect(requests).toHaveLength(1)
+    }),
+  )
+
+  it.effect("keeps the boundary of a historical compaction without an operation identity", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const events = yield* EventV2.Service
+
+      yield* events.publish(SessionEvent.Compaction.Ended, {
+        sessionID,
+        messageID: "msg_legacy_boundary" as never,
+        timestamp: DateTime.makeUnsafe(1_000),
+        reason: "manual",
+        text: "LEGACY SUMMARY",
+        recent: "",
+      })
+
+      const published = yield* boundaries(sessionID)
+      expect(published).toHaveLength(1)
+      expect(published[0]!.type === "compaction" ? published[0]!.summary : "").toBe("LEGACY SUMMARY")
+      expect(yield* receipts()).toHaveLength(0)
+    }),
+  )
+
+  it.effect("removes the receipt with its session", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const { db } = yield* Database.Service
+      const operationID = SessionOperation.ID.create()
+      responses = [summaryTurn("OPERATION_MARKER")]
+
+      yield* session.compact({ sessionID, operationID })
+      expect(yield* receipts()).toHaveLength(1)
+
+      yield* db.delete(SessionTable).where(eq(SessionTable.id, sessionID)).run().pipe(Effect.orDie)
+
+      expect(yield* receipts()).toHaveLength(0)
+    }),
+  )
+
+  it.effect("keeps two sessions independent", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const first = SessionOperation.ID.create()
+      const second = SessionOperation.ID.create()
+      responses = [summaryTurn("FIRST"), summaryTurn("SECOND")]
+
+      yield* Effect.all([
+        session.compact({ sessionID, operationID: first }),
+        session.compact({ sessionID: otherSessionID, operationID: second }),
+      ])
+
+      expect((yield* session.operation({ sessionID, operationID: first }))?.state).toBe("completed")
+      expect((yield* session.operation({ sessionID: otherSessionID, operationID: second }))?.state).toBe("completed")
+      expect(yield* boundaries(sessionID)).toHaveLength(1)
+      expect(yield* boundaries(otherSessionID)).toHaveLength(1)
+    }),
+  )
+
+  it.effect("keeps the admitted prompts eligible for the drain after the compaction", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const operationID = SessionOperation.ID.create()
+      responses = [summaryTurn("OPERATION_MARKER")]
+
+      yield* session.prompt({ sessionID, prompt: Prompt.make({ text: "PENDING MARKER" }), resume: false })
+      yield* session.compact({ sessionID, operationID })
+      expect(requests).toHaveLength(1)
+
+      responses = [turnTurn("Answer")]
+      yield* session.resume(sessionID)
+
+      const turn = requests.at(-1)!
+      expect(userTexts(turn).join("\n")).toContain("PENDING MARKER")
+      // The compaction is not a step of the agent loop: the turn after it
+      // still runs with its own budget.
+      expect(userTexts(turn).join("\n")).not.toContain("MAXIMUM STEPS REACHED")
+    }),
+  )
+
+  it.effect("creates an identity when the client omits one", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      responses = [summaryTurn("OPERATION_MARKER")]
+
+      yield* session.compact({ sessionID })
+
+      const rows = yield* receipts()
+      expect(rows).toHaveLength(1)
+      expect(rows[0]!.id.startsWith("op_")).toBe(true)
+      expect(rows[0]!.state).toBe("completed")
+    }),
+  )
+})

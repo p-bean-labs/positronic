@@ -181,16 +181,142 @@ O harness da Fase 0 serve, a partir de agora, uma resposta no template para a co
 
 ## Fase 2 — Registrar a operação sem alterar a janela do runner
 
-- [ ] Manter o POST síncrono e o 204 como confirmação de conclusão. Acrescentar uma identidade de intenção opcional para clientes atuais e uma leitura de resultado por sessão e operação. O cliente novo gera e guarda o ID, a sessão e a autoridade de destino antes do envio. O servidor gera um ID quando o cliente antigo não fornece um. Distinguir esse ID durável do token de posse do coordenador e do ID da mensagem de fronteira.
-- [ ] Reservar a identidade e registrar a decisão de admissão sob a autoridade da sessão. Um pedido repetido para a mesma sessão e parâmetros consulta o resultado original, inclusive uma recusa registrada. Sessão ou parâmetros conflitantes devolvem conflito. Uma operação em andamento pode ser consultada como `running` e a repetição do POST recebe um conflito tipado como operação em curso. O POST só retorna 204 quando houver conclusão. Distinguir sessão ausente, operação ausente e servidor sem contrato de consulta.
-- [ ] Projetar `running`, `completed`, `failed` e `cancelled` em um registro de operação separado da fronteira. Guardar escopo da sessão e da autoridade, timestamps, causa tipada sem texto bruto do provedor e referência à mensagem concluída. Recusas antes da posse continuam sem linha de compactação na transcrição. Reter o recibo mínimo durante a vida da sessão e removê-lo ao excluir a sessão.
-- [ ] Fazer a transição para `completed` e a publicação da única mensagem de fronteira serem atômicas. Verificar posse e cancelamento no ponto de commit, sem intervalo em que um dono removido ainda possa publicar. Usar eventos versionados para reproduzir o resultado no replay. `Ended` histórico continua produzindo sua fronteira e `Started` histórico sem identidade de operação não cria recibo `running`. Estado de progresso e saídas inválidas ficam fora de `latestCompaction`, da remontagem do resumo anterior e do corpo enviado ao modelo.
-- [ ] Preservar a aquisição exclusiva por Session ID, a recusa de filha em delegação ativa e a resolução da Location no momento da execução. Validar limites da leitura, undo e mudanças de Location concorrentes. Manter prompts admitidos no inbox e seus wakes elegíveis para o dreno depois da compactação. Provar paralelismo entre sessões diferentes e a preservação do orçamento de passos.
-- [ ] Usar a interrupção associada ao dono atual. Cancelamento antes do commit deixa uma operação terminal sem fronteira nova. Interrupção tardia conserva a conclusão e não atinge o próximo turno. Especificar o que acontece se o transporte encerrar o handler e testar esse caso separadamente da interrupção explícita.
-- [ ] Ao recuperar a autoridade após crash, marcar como interrompidos os registros `running` cujo dono desapareceu, sem nova chamada ao provedor. Executar essa recuperação após confirmar a posse exclusiva do banco e antes de admitir nova execução para a sessão. Se o commit final já ocorreu, devolver a conclusão. Cobrir DB antigo e replay de eventos antigos, sem revalidar retroativamente resumos publicados.
-- [ ] Atualizar os contratos de Schema, Protocol e Server afetados. Gerar os clientes com `bun run generate` em `packages/client` e usar o gerador do SDK legado quando a superfície dele mudar. Registrar a decisão de storage na ADR de contexto aplicável. Para alterações em fontes incorporadas, atualizar a ADR da família, regenerar e verificar o catálogo e executar a checagem de arquitetura.
+- [x] Manter o POST síncrono e o 204 como confirmação de conclusão. Acrescentar uma identidade de intenção opcional para clientes atuais e uma leitura de resultado por sessão e operação. O cliente novo gera e guarda o ID, a sessão e a autoridade de destino antes do envio. O servidor gera um ID quando o cliente antigo não fornece um. Distinguir esse ID durável do token de posse do coordenador e do ID da mensagem de fronteira.
+- [x] Reservar a identidade e registrar a decisão de admissão sob a autoridade da sessão. Um pedido repetido para a mesma sessão e parâmetros consulta o resultado original, inclusive uma recusa registrada. Sessão ou parâmetros conflitantes devolvem conflito. Uma operação em andamento pode ser consultada como `running` e a repetição do POST recebe um conflito tipado como operação em curso. O POST só retorna 204 quando houver conclusão. Distinguir sessão ausente, operação ausente e servidor sem contrato de consulta.
+- [x] Projetar `running`, `completed`, `failed` e `cancelled` em um registro de operação separado da fronteira. Guardar escopo da sessão e da autoridade, timestamps, causa tipada sem texto bruto do provedor e referência à mensagem concluída. Recusas antes da posse continuam sem linha de compactação na transcrição. Reter o recibo mínimo durante a vida da sessão e removê-lo ao excluir a sessão.
+- [x] Fazer a transição para `completed` e a publicação da única mensagem de fronteira serem atômicas. Verificar posse e cancelamento no ponto de commit, sem intervalo em que um dono removido ainda possa publicar. Usar eventos versionados para reproduzir o resultado no replay. `Ended` histórico continua produzindo sua fronteira e `Started` histórico sem identidade de operação não cria recibo `running`. Estado de progresso e saídas inválidas ficam fora de `latestCompaction`, da remontagem do resumo anterior e do corpo enviado ao modelo.
+- [x] Preservar a aquisição exclusiva por Session ID, a recusa de filha em delegação ativa e a resolução da Location no momento da execução. Validar limites da leitura, undo e mudanças de Location concorrentes. Manter prompts admitidos no inbox e seus wakes elegíveis para o dreno depois da compactação. Provar paralelismo entre sessões diferentes e a preservação do orçamento de passos.
+- [x] Usar a interrupção associada ao dono atual. Cancelamento antes do commit deixa uma operação terminal sem fronteira nova. Interrupção tardia conserva a conclusão e não atinge o próximo turno. Especificar o que acontece se o transporte encerrar o handler e testar esse caso separadamente da interrupção explícita.
+- [x] Ao recuperar a autoridade após crash, marcar como interrompidos os registros `running` cujo dono desapareceu, sem nova chamada ao provedor. Executar essa recuperação após confirmar a posse exclusiva do banco e antes de admitir nova execução para a sessão. Se o commit final já ocorreu, devolver a conclusão. Cobrir DB antigo e replay de eventos antigos, sem revalidar retroativamente resumos publicados.
+- [x] Atualizar os contratos de Schema, Protocol e Server afetados. Gerar os clientes com `bun run generate` em `packages/client` e usar o gerador do SDK legado quando a superfície dele mudar. Registrar a decisão de storage na ADR de contexto aplicável. Para alterações em fontes incorporadas, atualizar a ADR da família, regenerar e verificar o catálogo e executar a checagem de arquitetura.
 
 **Entrega.** A operação tem uma identidade consultável e um único desfecho. Apenas o commit de um resumo válido muda a fronteira.
+
+O recibo vive na tabela nova `session_operation`, com chave estrangeira e
+cascata sobre a sessão. A decisão de armazenamento está na ADR 0033.
+
+### Identidade da operação
+
+A sessão tem três identidades, e a fase mantém as três separadas.
+
+| Identidade | Quem a cria | Onde vale | Para que serve |
+| --- | --- | --- | --- |
+| Identidade da intenção | o cliente, antes do envio; o servidor cria uma quando o cliente antigo não envia | o pedido, o recibo e a leitura | reconciliar um pedido cujo horário se perdeu |
+| Token de posse do coordenador | o coordenador do processo | o dreno do processo | interromper o dono atual |
+| ID da mensagem de fronteira | o resumidor | a mensagem publicada | identificar a fronteira |
+
+A identidade da intenção é o parâmetro `operationID` do POST de compactação,
+opcional para o cliente atual. O cliente novo a cria, guarda com a sessão e a
+autoridade de destino, e a envia; o servidor cria uma quando o cliente antigo
+não fornece. A leitura do resultado é a rota `GET
+/api/session/:sessionID/operation/:operationID`.
+
+### Reserva e repetição
+
+A reserva é a decisão de admissão, e ela acontece antes da exclusão da sessão
+e antes da posse do coordenador. É um `INSERT` com conflito ignorado: só o
+primeiro pedido vence a identidade.
+
+| Pedido | Resposta |
+| --- | --- |
+| Mesma identidade, mesma sessão, mesmos parâmetros, operação concluída | 204, sem nova chamada ao provedor |
+| Mesma identidade, mesma sessão, mesmos parâmetros, operação recusada | a recusa original, com a causa tipada |
+| Mesma identidade, mesma sessão, mesmos parâmetros, operação em andamento | 409 com `kind` `running` |
+| Mesma identidade, outra sessão | 409 com `kind` `conflict` |
+| Mesma identidade, outros parâmetros | 409 com `kind` `conflict` |
+
+Os parâmetros são o motivo da compactação e o modelo da sessão no momento do
+pedido. Trocar o modelo entre duas tentativas com a mesma identidade é, por
+isso, um conflito: o pedido original não descreve o pedido repetido.
+
+O POST só devolve 204 quando há conclusão. A leitura distingue três casos: a
+sessão ausente responde `SessionNotFoundError`, a operação ausente responde
+`OperationNotFoundError` e um servidor sem a rota de consulta não responde
+com nenhum dos dois, o que o cliente reconhece pela forma da resposta.
+
+### Desfechos e recibo
+
+O recibo é separado da fronteira: ele não é uma linha da transcrição e uma
+recusa antes da posse não produz linha de compactação.
+
+| Estado | Causa | Fronteira |
+| --- | --- | --- |
+| `running` | a operação foi admitida e não terminou | nenhuma |
+| `completed` | sem causa | a mensagem de fronteira, referenciada no recibo |
+| `failed` | `busy`, `empty`, `unavailable`, `ambiguous`, `delegated`, `failed`, `lost` ou `invalid` | nenhuma |
+| `cancelled` | `canceled` | nenhuma |
+
+O recibo guarda o escopo da sessão e da autoridade, os carimbos de tempo, a
+causa tipada sem o texto bruto do provedor e a referência à mensagem
+concluída. Ele vive com a sessão e some com ela.
+
+### Atomicidade do commit
+
+A transição para `completed` e a publicação da única mensagem de fronteira
+são a mesma transação: o projetor do evento `Compaction.Ended` escreve o
+recibo e a mensagem antes do commit do evento. Uma fronteira sem o recibo que
+a concluiu não existe, e um recibo sem a fronteira que concluiu também não.
+
+A posse é lida no ponto de commit, imediatamente antes da publicação, e a
+publicação é ininterruptível: um dono que perdeu a sessão não publica, e uma
+interrupção tardia não desfaz uma fronteira já comprometida.
+
+Os eventos históricos continuam valendo: um `Ended` sem identidade publica a
+sua fronteira e não cria recibo, e um `Started` sem identidade de operação
+não cria recibo `running`. O estado de progresso e as saídas inválidas ficam
+fora de `latestCompaction`, da remontagem do resumo anterior e do corpo
+enviado ao modelo.
+
+### Recuperação
+
+A recuperação marca como interrompidos os registros `running` que não são a
+operação admitida, sem nova chamada ao provedor. Ela roda depois da posse
+exclusiva da sessão e antes da execução. Um commit final já ocorrido
+permanece `completed`, e um recibo de uma tentativa abandonada pelo
+transporte vira `cancelled` na próxima admissão da sessão.
+
+### Interrupção e transporte
+
+A interrupção explícita usa o dono atual: o pedido sobrevive à interrupção do
+dono e escreve o recibo terminal `cancelled`, sem fronteira nova.
+
+O fechamento do transporte é outro caso, e o plano pede que seja especificado
+à parte. O transporte encerra o handler, o pedido morre com ele e o dono
+morre junto: nenhuma das duas fibras escreve o recibo terminal. A tentativa
+abandonada fica `running` até a próxima admissão da sessão, e a recuperação a
+marca como interrompida. O cliente que perdeu a resposta descobre o desfecho
+pela leitura do recibo, nunca pela resposta perdida.
+
+### Regressões automatizadas
+
+| Regressão | Arquivo | O que fixa |
+| --- | --- | --- |
+| Ciclo do recibo | [Operação da compactação](../../../packages/core/test/session-operation-0032.test.ts) | conclusão com a fronteira, escopo e autoridade, repetição idempotente, operação em andamento, conflitos de sessão e de parâmetros, recusa com causa, cancelamento, recuperação do registro abandonado, fronteira histórica sem identidade, remoção com a sessão, sessões independentes e elegibilidade do inbox depois da compactação |
+| Interrupção e transporte | [Operação da compactação](../../../packages/core/test/session-operation-0032.test.ts) | cancelamento explícito deixa a operação terminal sem fronteira; o fechamento do transporte deixa a tentativa abandonada para a recuperação |
+| Contrato HTTP | [Cobertura das rotas](../../../packages/opencode/test/server/httpapi-exercise/index.ts) | a rota da operação responde 404 para sessão ausente e para operação ausente |
+| Identidade do cliente | [Intenção da operação](../../../packages/tui/test/routes/session-operation-0032.test.ts) | a identidade criada pelo cliente carrega a sessão e a autoridade, e cada intenção tem a sua |
+
+### Fixture
+
+O harness ganhou o cenário `control-operation`, que usa a TUI do checkout: o
+cliente cria a identidade, a envia no POST, e o cenário lê o recibo pela
+rota nova.
+
+| Verificação | Resultado observado |
+| --- | --- |
+| Identidade no pedido | o POST do cliente leva `operationID=op_...` |
+| Recibo | `200`, estado `completed`, com a referência da mensagem de fronteira e o carimbo de conclusão |
+| Repetição | o POST repetido com a mesma identidade responde `204` e não chama o provedor |
+| Conflito de sessão | a mesma identidade em outra sessão responde `409` com `kind` `conflict` |
+| Operação em andamento | a mesma identidade durante a execução responde `409` com `kind` `running` |
+
+### Limites
+
+- A prova é do checkout, sem release nativa candidata. A versão reportada pela autoridade é `local`.
+- A recuperação pressupõe a posse exclusiva do banco, como a instalação Native. Dois autores sobre o mesmo banco ao mesmo tempo não são um cenário qualificado.
+- O fechamento do transporte deixa a tentativa abandonada como `running` até a próxima admissão da sessão. O cliente que perdeu a resposta lê `running` nesse intervalo.
+- A mudança de modelo entre duas tentativas com a mesma identidade é um conflito. O cliente que quer um resumo com outro modelo precisa de uma identidade nova.
+- A tela ainda não mostra a operação: a Fase 3 trata a linha, o indicador e a reconciliação.
 
 ## Fase 3 — Mostrar a operação na tela em uso
 
@@ -231,3 +357,4 @@ O harness da Fase 0 serve, a partir de agora, uma resposta no template para a co
 - **Revisão documental no checkout `58b8f7396e`.** Confirmados no código o descarte de mensagens de compactação V2 pelo adaptador da tela, a seleção de fronteira só pelo tipo da linha e a limitação da heurística de reconciliação à primeira página. Fixadas as decisões de manter o POST síncrono e separar o registro da operação da fronteira. As fases acima seguem pendentes de execução.
 - **Fase 0 executada no checkout `cf832051af21e192ee8419898a49c123967adfd5`.** Harness novo `positronic/tests/plan32_phase0.py`, acionado pela flag `--plan32` do harness do Plano 30, com servidor, TUI, banco e provedor de fixture sob Bun 1.4.2 e marcadores sintéticos `plan32-previous-summary`, `plan32-head`, `plan32-tail`, `plan32-system` e `plan32-v1`. Os doze cenários passaram e a evidência ficou em `/tmp/positronic-plan29-7ukk4j9e`. Defeitos reproduzidos: o resumidor aceitou uma saída de 38 caracteres fora do template e a fronteira `manual` a publicou; a tela não mostrou indicador durante a chamada lenta; a fronteira concluída não apareceu na sessão viva, na reaberta nem na página antiga; a reconciliação perdeu a fronteira fora da primeira página de 50, atribuiu a fronteira de outra origem e transformou a falha 500 da primeira consulta em conjunto vazio. Controles fixados: seleção de janela V2 em sessão mista, correlação de resposta, eventos, projeção e próximo turno, resumo anterior com cauda, reconciliação de resposta perdida dentro da primeira página, cancelamento antes da publicação, 409 por posse concorrente e recusa sem chamada ao modelo quando falta material elegível. Regressões automatizadas com marcador `failing`: `packages/core/test/session-compaction-validation-0032.test.ts` (7 testes) e `packages/tui/test/routes/session-compaction-0032.test.tsx` (4 testes). Verificado com Bun 1.4.2: `packages/core` com 1281 testes e 10 falhas pré-existentes, idênticas às 10 da árvore sem a regressão nova (1274 testes); `packages/tui` com 993 testes, 992 passando, 1 ignorado e nenhuma falha; `bun typecheck` limpo em `core` e `tui`. Nenhum código de produção mudou, então o SDK e o catálogo do fork não foram regenerados. Limites: a prova é do checkout, sem release nativa candidata; a corrida entre as duas leituras da reconciliação é reproduzida por respostas de fixture, porque a corrida real não é determinística; a omissão da tela é lida por reconstrução do viewport a partir das escritas de cursor, porque o fluxo bruto de bytes perde caracteres sobrescritos; o defeito do indicador é observado com o provedor aberto e a espera de 30 segundos da fixture. As Fases 1 a 5 seguem pendentes de execução.
 - **Fase 1 executada no checkout `95836c6e5bdf85f79f70ebe4c61e777affc9fd10`.** Validador novo em `packages/core/src/session/summary.ts`, com o `SUMMARY_TEMPLATE` movido para lá e as seções exigidas e os placeholders recusados lidos do próprio template; o texto entregue ao provedor continua byte a byte igual. O caminho `manual` valida a resposta antes de `Ended`: forma, hierarquia, objetivo, placeholders, histórico vazio e término. Termo aceito: `stop` e `unknown`; recusados: `length`, `content-filter`, `tool-calls`, `error` e a ausência do evento terminal, que é a conexão perdida. Motivo novo e tipado `invalid`, com 400 e `kind` `invalid` na rota HTTP, distinto de `failed`, `canceled`, `empty` e `unavailable`. O marcador `failing` da regressão da Fase 0 foi removido. Regressões: `packages/core/test/session-summary-validation.test.ts` (19 testes) e `packages/core/test/session-compaction-validation-0032.test.ts` (13 testes); a fixture da regressão de 0049 em `packages/core/test/session-compaction-budget-0052.test.ts` passou a servir um resumo no template, porque o texto solto que ela usava deixou de ser uma resposta aceitável. Fixture: o harness serve um resumo no template e tem os cenários `control-invalid-summary` e `control-invalid-termination`; os treze cenários passaram e a evidência ficou em `/tmp/positronic-plan29-yrp9jpjv`. Verificado com Bun 1.4.2: `packages/core` com 1306 testes, 1296 passando e as mesmas 10 falhas pré-existentes; `packages/tui` com 993 testes, 992 passando, 1 ignorado e nenhuma falha; `bun typecheck` limpo em `core`, `server` e `tui`; `check:arch` e `docs:capabilities:check` verdes. O catálogo do fork foi regenerado, porque a regressão de 0049 é fonte incorporada, e a ADR 0033 registra a mudança. Limites: a recusa do histórico vazio alcança a conversa triviais; o motivo chega à TUI como `invalid`, sem a distinção fina entre forma e término; o caminho automático e a recuperação por estouro seguem sem validação, por decisão de escopo. As Fases 2 a 5 seguem pendentes de execução.
+- **Fase 2 executada no checkout `20dbec847667f1c963ef07790c6a2826b30ba02e`.** A compactação manual ganhou identidade durável de intenção e recibo consultável. O contrato novo está em `packages/schema/src/session-operation.ts` (identidade, estado, causa e parâmetros), a reserva e as transições em `packages/core/src/session/operation.ts`, e o armazenamento na tabela nova `session_operation`, com migração `20261215202845_session_operation` e chave estrangeira com cascata. O POST de compactação aceita o parâmetro opcional `operationID`; a leitura do resultado é a rota nova `GET /api/session/:sessionID/operation/:operationID`. O servidor cria a identidade quando o cliente antigo não envia. A repetição com a mesma identidade e os mesmos parâmetros devolve o resultado original sem nova chamada ao provedor; outra sessão ou outros parâmetros devolvem 409 com `kind` `conflict`; uma operação em andamento devolve 409 com `kind` `running`. O `ConflictError` do protocolo ganhou o campo opcional `kind`, e o erro novo `OperationNotFoundError` distingue a operação ausente da sessão ausente. A transição para `completed` e a publicação da única mensagem de fronteira são a mesma transação, porque o projetor de `Compaction.Ended` escreve o recibo e a mensagem; a posse é lida no ponto de commit e a publicação é ininterruptível. Eventos `Compaction.Failed` e `Compaction.Cancelled` projetam as recusas e o cancelamento sem linha de compactação. O `Started` e o `Ended` históricos sem identidade continuam produzindo a fronteira e não criam recibo. A recuperação marca como interrompidos os registros `running` que não são a operação admitida, sem nova chamada ao provedor. O cliente da TUI cria a identidade, guarda com a sessão e a autoridade, e a envia no pedido; a rota nova do SDK legado e o cliente tipado foram regenerados. Regressões: `packages/core/test/session-operation-0032.test.ts` (15 testes), `packages/tui/test/routes/session-operation-0032.test.ts` (3 testes) e dois cenários novos na cobertura de rotas do pacote `opencode`. Fixture: o cenário `control-operation` do harness dirigiu a TUI do checkout e provou a identidade no pedido, o recibo concluído, a repetição sem nova chamada, o conflito de sessão e o conflito de operação em andamento. Verificado com Bun 1.4.2: `bun typecheck` limpo em `core`, `server`, `protocol` e `tui`; `check:arch` e `docs:capabilities:check` verdes; o catálogo do fork foi regenerado e verificado, e a ADR 0033 registra a decisão de armazenamento. Limites: a recuperação pressupõe a posse exclusiva do banco; o fechamento do transporte deixa a tentativa abandonada como `running` até a próxima admissão da sessão; a mudança de modelo entre duas tentativas com a mesma identidade é um conflito; a tela ainda não mostra a operação, que é o escopo da Fase 3. As Fases 3 a 5 seguem pendentes de execução.

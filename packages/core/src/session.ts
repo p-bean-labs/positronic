@@ -31,6 +31,8 @@ import { makeGlobalNode } from "./effect/app-node"
 import { LocationServiceMap } from "./location-service-map"
 import { MessageDecodeError } from "./session/error"
 import { SessionEvent } from "./session/event"
+import { SessionOperation } from "@opencode-ai/schema/session-operation"
+import { SessionOperationStore } from "./session/operation"
 import { SessionInput } from "./session/input"
 import { SessionAdmission } from "./session/admission"
 import { SessionPlacementGuard } from "./session/placement-guard"
@@ -92,6 +94,8 @@ type CreateInput = {
 type CompactInput = {
   sessionID: SessionSchema.ID
   prompt?: Prompt
+  /** The durable identity of the operator intent. The server creates one when the client omits it. */
+  operationID?: SessionOperation.ID
 }
 
 export class NotFoundError extends Schema.TaggedErrorClass<NotFoundError>()("Session.NotFoundError", {
@@ -137,6 +141,8 @@ export class CompactRejectedError extends Schema.TaggedErrorClass<CompactRejecte
     "canceled",
     "lost",
     "invalid",
+    "running",
+    "conflict",
   ]),
 }) {}
 
@@ -223,6 +229,10 @@ export interface Interface {
   readonly compact: (
     input: CompactInput,
   ) => Effect.Effect<void, NotFoundError | OperationUnavailableError | CompactRejectedError>
+  readonly operation: (input: {
+    sessionID: SessionSchema.ID
+    operationID: SessionOperation.ID
+  }) => Effect.Effect<SessionOperation.Record | undefined, NotFoundError>
   readonly wait: (id: SessionSchema.ID) => Effect.Effect<void, NotFoundError | OperationUnavailableError>
   readonly active: Effect.Effect<ReadonlySet<SessionSchema.ID>>
   readonly resume: (sessionID: SessionSchema.ID) => Effect.Effect<void, NotFoundError | SessionRunner.RunError>
@@ -631,37 +641,102 @@ const layer = Layer.effect(
       }),
       compact: Effect.fn("V2Session.compact")(function* (input) {
         const session = yield* result.get(input.sessionID)
+        const placement = yield* result.placement(input.sessionID)
+        const admission: SessionOperation.Admission = {
+          id: input.operationID ?? SessionOperation.ID.create(),
+          params: { reason: "manual", ...(session.model ? { model: session.model.id } : {}) },
+          authority: {
+            directory: session.location.directory,
+            ...(session.location.workspaceID ? { workspaceID: session.location.workspaceID } : {}),
+            selection: placement?.selection ?? "global",
+            ...(placement?.projectKey ? { projectKey: placement.projectKey } : {}),
+          },
+          owner: SessionOperationStore.processID,
+        }
+        // The reservation is the admission decision. A repeated request for the
+        // same identity observes the original result instead of admitting a
+        // second execution.
+        const reservation = yield* SessionOperationStore.reserve(db, {
+          sessionID: input.sessionID,
+          operation: admission,
+        })
+        if (reservation.type === "existing") {
+          const record = reservation.record
+          if (!record || record.sessionID !== input.sessionID)
+            return yield* new CompactRejectedError({ sessionID: input.sessionID, reason: "conflict" })
+          const recorded = yield* SessionOperationStore.readParams(db, admission.id)
+          if (recorded !== SessionOperationStore.params(admission.params))
+            return yield* new CompactRejectedError({ sessionID: input.sessionID, reason: "conflict" })
+          if (record.state === "running")
+            return yield* new CompactRejectedError({ sessionID: input.sessionID, reason: "running" })
+          if (record.state === "completed") return
+          return yield* new CompactRejectedError({
+            sessionID: input.sessionID,
+            reason: record.cause ?? "failed",
+          })
+        }
+        const refuse = Effect.fnUntraced(function* (cause: SessionOperation.Cause) {
+          yield* events.publish(SessionEvent.Compaction.Failed, {
+            sessionID: input.sessionID,
+            timestamp: yield* DateTime.now,
+            operation: admission,
+            cause,
+          })
+        })
+        const interrupted = Effect.fnUntraced(function* () {
+          yield* events.publish(SessionEvent.Compaction.Cancelled, {
+            sessionID: input.sessionID,
+            timestamp: yield* DateTime.now,
+            operation: admission,
+          })
+        })
         const bound = yield* boundChild(input.sessionID)
-        if (bound && bound.state !== "terminal")
+        if (bound && bound.state !== "terminal") {
+          yield* refuse("delegated")
           return yield* new CompactRejectedError({ sessionID: input.sessionID, reason: "delegated" })
+        }
         if (!execution.claim) return yield* new OperationUnavailableError({ operation: "compact" })
         const ambient = yield* Effect.context()
-        const outcome = yield* Ref.make<"compacted" | CompactRejectedError["reason"]>("failed")
+        const outcome = yield* Ref.make<"compacted" | SessionOperation.Cause>("failed")
         const recorded = yield* Ref.make(false)
         yield* execution
           .claim(
             input.sessionID,
             Effect.gen(function* () {
-              const operationID = execution.operations
+              const drain = execution.operations
                 ? (yield* execution.operations).get(input.sessionID)
                 : undefined
+              if (drain)
+                yield* SessionOperationStore.attachDrain(db, {
+                  sessionID: input.sessionID,
+                  operationID: admission.id,
+                  drain,
+                })
+              // The session has an exclusive owner now. The attempts left
+              // running by an owner that disappeared become terminal without
+              // a new provider call.
+              yield* SessionOperationStore.interruptOrphans(db, {
+                sessionID: input.sessionID,
+                operationID: admission.id,
+                time: Date.now(),
+              })
               const owns = execution.operations
-                ? execution.operations.pipe(Effect.map((operations) => operations.get(input.sessionID) === operationID))
+                ? execution.operations.pipe(Effect.map((operations) => operations.get(input.sessionID) === drain))
                 : Effect.succeed(true)
               const runner = Context.getOption(ambient, SessionRunner.Service)
               const located = SessionRunner.Service.use((service) =>
-                service.compact({ sessionID: input.sessionID, owns }),
+                service.compact({ sessionID: input.sessionID, owns, operation: admission }),
               ).pipe(Effect.provide(locations.get(session.location)))
               // A runner already in the caller context can belong to another
               // Location. Its mismatch is reported as an ambiguous window, and
               // the session Location is the one the next turn would use.
               const compacting =
                 runner._tag === "Some"
-                  ? runner.value.compact({ sessionID: input.sessionID, owns }).pipe(
+                  ? runner.value.compact({ sessionID: input.sessionID, owns, operation: admission }).pipe(
                       Effect.flatMap((outcome) => (outcome === "ambiguous" ? located : Effect.succeed(outcome))),
                     )
                   : located
-              yield* Effect.uninterruptibleMask((restore) =>
+              const result = yield* Effect.uninterruptibleMask((restore) =>
                 restore(compacting).pipe(
                   Effect.catchCause((cause) =>
                     Cause.hasInterruptsOnly(cause)
@@ -671,9 +746,9 @@ const layer = Layer.effect(
                           Effect.as("ambiguous" as const),
                         ),
                   ),
-                  Effect.tap((value) => Ref.set(outcome, value).pipe(Effect.andThen(Ref.set(recorded, true)))),
                 ),
               )
+              yield* Ref.set(outcome, result).pipe(Effect.andThen(Ref.set(recorded, true)))
             }),
           )
           .pipe(
@@ -690,7 +765,16 @@ const layer = Layer.effect(
           )
         const reason = yield* Ref.get(outcome)
         if (reason === "compacted") return
+        // The request records the refusal. A transport that closed the handler
+        // takes the request with it, and the receipt of that attempt is
+        // marked interrupted by the recovery of the next admission.
+        if (reason === "canceled") yield* interrupted().pipe(Effect.uninterruptible)
+        else yield* refuse(reason).pipe(Effect.uninterruptible)
         return yield* new CompactRejectedError({ sessionID: input.sessionID, reason })
+      }),
+      operation: Effect.fn("V2Session.operation")(function* (input) {
+        yield* result.get(input.sessionID)
+        return yield* SessionOperationStore.read(db, input)
       }),
       wait: Effect.fn("V2Session.wait")(function* (sessionID) {
         yield* result.get(sessionID)

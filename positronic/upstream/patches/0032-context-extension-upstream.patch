@@ -21,7 +21,7 @@ index 2b465e5852fdb7dbaf013fc419e96a2c4ac43655..027a6247851e0abcf56e0fd20f425d7a
      "semver": "^7.6.3",
      "turndown": "7.2.0",
 diff --git c/packages/core/schema.json i/packages/core/schema.json
-index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d284d2e3ac 100644
+index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290372487e5 100644
 --- c/packages/core/schema.json
 +++ i/packages/core/schema.json
 @@ -1,8 +1,10 @@
@@ -30,9 +30,9 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
    "dialect": "sqlite",
 -  "id": "f14a9b18-8207-487e-a3d3-227e629ba9ad",
 -  "prevIds": ["169a0f0f-d58f-479f-b024-fa1c7b9a09db"],
-+  "id": "1258a74f-cefe-44b3-a56c-83c67e0f51dc",
++  "id": "0a6ae587-bac9-4fb0-a44b-c08013ab9f34",
 +  "prevIds": [
-+    "b3c71ac0-537c-4ba7-85db-6dc0ebd88e93"
++    "1258a74f-cefe-44b3-a56c-83c67e0f51dc"
 +  ],
    "ddl": [
      {
@@ -48,10 +48,14 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
      {
        "name": "session_input",
        "entityType": "tables"
-@@ -68,6 +74,10 @@
+@@ -68,6 +74,14 @@
        "name": "session_message",
        "entityType": "tables"
      },
++    {
++      "name": "session_operation",
++      "entityType": "tables"
++    },
 +    {
 +      "name": "session_placement_receipt",
 +      "entityType": "tables"
@@ -59,7 +63,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
      {
        "name": "session",
        "entityType": "tables"
-@@ -920,6 +930,326 @@
+@@ -920,6 +934,326 @@
        "entityType": "columns",
        "table": "session_context_epoch"
      },
@@ -386,7 +390,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
      {
        "type": "text",
        "notNull": false,
-@@ -960,6 +1290,26 @@
+@@ -960,6 +1294,26 @@
        "entityType": "columns",
        "table": "session_input"
      },
@@ -413,10 +417,140 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
      {
        "type": "integer",
        "notNull": true,
-@@ -1060,6 +1410,66 @@
+@@ -1060,6 +1414,196 @@
        "entityType": "columns",
        "table": "session_message"
      },
++    {
++      "type": "text",
++      "notNull": false,
++      "autoincrement": false,
++      "default": null,
++      "generated": null,
++      "name": "id",
++      "entityType": "columns",
++      "table": "session_operation"
++    },
++    {
++      "type": "text",
++      "notNull": true,
++      "autoincrement": false,
++      "default": null,
++      "generated": null,
++      "name": "session_id",
++      "entityType": "columns",
++      "table": "session_operation"
++    },
++    {
++      "type": "text",
++      "notNull": true,
++      "autoincrement": false,
++      "default": null,
++      "generated": null,
++      "name": "kind",
++      "entityType": "columns",
++      "table": "session_operation"
++    },
++    {
++      "type": "text",
++      "notNull": true,
++      "autoincrement": false,
++      "default": null,
++      "generated": null,
++      "name": "state",
++      "entityType": "columns",
++      "table": "session_operation"
++    },
++    {
++      "type": "text",
++      "notNull": false,
++      "autoincrement": false,
++      "default": null,
++      "generated": null,
++      "name": "cause",
++      "entityType": "columns",
++      "table": "session_operation"
++    },
++    {
++      "type": "text",
++      "notNull": false,
++      "autoincrement": false,
++      "default": null,
++      "generated": null,
++      "name": "message_id",
++      "entityType": "columns",
++      "table": "session_operation"
++    },
++    {
++      "type": "text",
++      "notNull": true,
++      "autoincrement": false,
++      "default": null,
++      "generated": null,
++      "name": "params",
++      "entityType": "columns",
++      "table": "session_operation"
++    },
++    {
++      "type": "text",
++      "notNull": true,
++      "autoincrement": false,
++      "default": null,
++      "generated": null,
++      "name": "authority",
++      "entityType": "columns",
++      "table": "session_operation"
++    },
++    {
++      "type": "text",
++      "notNull": true,
++      "autoincrement": false,
++      "default": null,
++      "generated": null,
++      "name": "owner",
++      "entityType": "columns",
++      "table": "session_operation"
++    },
++    {
++      "type": "text",
++      "notNull": false,
++      "autoincrement": false,
++      "default": null,
++      "generated": null,
++      "name": "drain",
++      "entityType": "columns",
++      "table": "session_operation"
++    },
++    {
++      "type": "integer",
++      "notNull": true,
++      "autoincrement": false,
++      "default": null,
++      "generated": null,
++      "name": "time_created",
++      "entityType": "columns",
++      "table": "session_operation"
++    },
++    {
++      "type": "integer",
++      "notNull": true,
++      "autoincrement": false,
++      "default": null,
++      "generated": null,
++      "name": "time_updated",
++      "entityType": "columns",
++      "table": "session_operation"
++    },
++    {
++      "type": "integer",
++      "notNull": false,
++      "autoincrement": false,
++      "default": null,
++      "generated": null,
++      "name": "time_completed",
++      "entityType": "columns",
++      "table": "session_operation"
++    },
 +    {
 +      "type": "text",
 +      "notNull": true,
@@ -480,7 +614,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
      {
        "type": "text",
        "notNull": false,
-@@ -1080,6 +1490,36 @@
+@@ -1080,6 +1624,36 @@
        "entityType": "columns",
        "table": "session"
      },
@@ -517,7 +651,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
      {
        "type": "text",
        "notNull": false,
-@@ -1481,9 +1921,13 @@
+@@ -1481,9 +2055,13 @@
        "table": "session_share"
      },
      {
@@ -533,7 +667,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1492,9 +1936,13 @@
+@@ -1492,9 +2070,13 @@
        "table": "workspace"
      },
      {
@@ -549,7 +683,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
        "onUpdate": "NO ACTION",
        "onDelete": "SET NULL",
        "nameExplicit": false,
-@@ -1503,9 +1951,13 @@
+@@ -1503,9 +2085,13 @@
        "table": "account_state"
      },
      {
@@ -565,7 +699,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1514,9 +1966,13 @@
+@@ -1514,9 +2100,13 @@
        "table": "event"
      },
      {
@@ -581,7 +715,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1525,9 +1981,13 @@
+@@ -1525,9 +2115,13 @@
        "table": "permission"
      },
      {
@@ -597,7 +731,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1536,9 +1996,13 @@
+@@ -1536,9 +2130,13 @@
        "table": "project_directory"
      },
      {
@@ -613,7 +747,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1547,9 +2011,13 @@
+@@ -1547,9 +2145,13 @@
        "table": "message"
      },
      {
@@ -629,7 +763,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1558,9 +2026,13 @@
+@@ -1558,9 +2160,13 @@
        "table": "part"
      },
      {
@@ -645,7 +779,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1569,9 +2041,13 @@
+@@ -1569,9 +2175,13 @@
        "table": "session_context_epoch"
      },
      {
@@ -661,7 +795,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1580,9 +2056,13 @@
+@@ -1580,9 +2190,13 @@
        "table": "session_input"
      },
      {
@@ -677,11 +811,26 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1591,9 +2071,28 @@
+@@ -1591,9 +2205,43 @@
        "table": "session_message"
      },
      {
 -      "columns": ["project_id"],
++      "columns": [
++        "session_id"
++      ],
++      "tableTo": "session",
++      "columnsTo": [
++        "id"
++      ],
++      "onUpdate": "NO ACTION",
++      "onDelete": "CASCADE",
++      "nameExplicit": false,
++      "name": "fk_session_operation_session_id_session_id_fk",
++      "entityType": "fks",
++      "table": "session_operation"
++    },
++    {
 +      "columns": [
 +        "session_id"
 +      ],
@@ -708,7 +857,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1602,9 +2101,13 @@
+@@ -1602,9 +2250,13 @@
        "table": "session"
      },
      {
@@ -724,7 +873,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1613,9 +2116,13 @@
+@@ -1613,9 +2265,13 @@
        "table": "todo"
      },
      {
@@ -740,7 +889,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1624,133 +2131,193 @@
+@@ -1624,133 +2280,202 @@
        "table": "session_share"
      },
      {
@@ -940,6 +1089,15 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
 +      "columns": [
 +        "id"
 +      ],
++      "nameExplicit": false,
++      "name": "session_operation_pk",
++      "table": "session_operation",
++      "entityType": "pks"
++    },
++    {
++      "columns": [
++        "id"
++      ],
        "nameExplicit": false,
        "name": "session_pk",
        "table": "session",
@@ -953,7 +1111,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
        "nameExplicit": false,
        "name": "session_share_pk",
        "table": "session_share",
-@@ -1872,6 +2439,88 @@
+@@ -1872,6 +2597,88 @@
        "entityType": "indexes",
        "table": "part"
      },
@@ -1042,7 +1200,42 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
      {
        "columns": [
          {
-@@ -2068,4 +2717,4 @@
+@@ -2010,6 +2817,34 @@
+       "entityType": "indexes",
+       "table": "session_message"
+     },
++    {
++      "columns": [
++        {
++          "value": "session_id",
++          "isExpression": false
++        }
++      ],
++      "isUnique": false,
++      "where": null,
++      "origin": "manual",
++      "name": "session_operation_session_idx",
++      "entityType": "indexes",
++      "table": "session_operation"
++    },
++    {
++      "columns": [
++        {
++          "value": "state",
++          "isExpression": false
++        }
++      ],
++      "isUnique": false,
++      "where": null,
++      "origin": "manual",
++      "name": "session_operation_state_idx",
++      "entityType": "indexes",
++      "table": "session_operation"
++    },
+     {
+       "columns": [
+         {
+@@ -2068,4 +2903,4 @@
      }
    ],
    "renames": []
@@ -1050,10 +1243,10 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ea3bf615f00d04300ea3c71ef6db40d2
 +}
 \ No newline at end of file
 diff --git c/packages/core/src/database/migration.gen.ts i/packages/core/src/database/migration.gen.ts
-index e6ea4eaa1477e80397c8cc5c6808f2ac1214891a..5c6aa1f480416377002b21ff9e4e44a2f04f8617 100644
+index e6ea4eaa1477e80397c8cc5c6808f2ac1214891a..741575a3a0f4f2e2c53466ddaf62391c8142f6bd 100644
 --- c/packages/core/src/database/migration.gen.ts
 +++ i/packages/core/src/database/migration.gen.ts
-@@ -40,5 +40,10 @@ export const migrations = (
+@@ -40,5 +40,11 @@ export const migrations = (
      import("./migration/20260622142730_simplify_session_context_epoch"),
      import("./migration/20260622170816_reset_v2_session_state"),
      import("./migration/20260622202450_simplify_session_input"),
@@ -1062,6 +1255,7 @@ index e6ea4eaa1477e80397c8cc5c6808f2ac1214891a..5c6aa1f480416377002b21ff9e4e44a2
 +    import("./migration/20261126193445_session_delegation"),
 +    import("./migration/20261126195159_session_delegation_authority"),
 +    import("./migration/20261126201546_session_delegation_result"),
++    import("./migration/20261215202845_session_operation"),
    ])
  ).map((module) => module.default) satisfies DatabaseMigration.Migration[]
 diff --git c/packages/core/src/database/migration.ts i/packages/core/src/database/migration.ts
@@ -1146,7 +1340,7 @@ index 644b22ab7a26f4ddf9aa796bdb5dbb3a8d3022d1..501f2101e752e36e267012f7cdb7e17a
  
      for (const migration of input) {
 diff --git c/packages/core/src/database/schema.gen.ts i/packages/core/src/database/schema.gen.ts
-index ed60fde6c55fe4df217bba241ed9e8fa1ba323d5..46f3d6a049a40548acdab8a90150e9a04cd6d833 100644
+index ed60fde6c55fe4df217bba241ed9e8fa1ba323d5..e6005bfd5e8101887c42ed0ac0aab880f300cd90 100644
 --- c/packages/core/src/database/schema.gen.ts
 +++ i/packages/core/src/database/schema.gen.ts
 @@ -154,12 +154,50 @@ export default {
@@ -1200,10 +1394,28 @@ index ed60fde6c55fe4df217bba241ed9e8fa1ba323d5..46f3d6a049a40548acdab8a90150e9a0
            \`admitted_seq\` integer NOT NULL,
            \`promoted_seq\` integer,
            \`time_created\` integer NOT NULL,
-@@ -178,10 +216,25 @@ export default {
+@@ -178,10 +216,43 @@ export default {
            CONSTRAINT \`fk_session_message_session_id_session_id_fk\` FOREIGN KEY (\`session_id\`) REFERENCES \`session\`(\`id\`) ON DELETE CASCADE
          );
        `)
++      yield* tx.run(`
++        CREATE TABLE \`session_operation\` (
++          \`id\` text PRIMARY KEY,
++          \`session_id\` text NOT NULL,
++          \`kind\` text NOT NULL,
++          \`state\` text NOT NULL,
++          \`cause\` text,
++          \`message_id\` text,
++          \`params\` text NOT NULL,
++          \`authority\` text NOT NULL,
++          \`owner\` text NOT NULL,
++          \`drain\` text,
++          \`time_created\` integer NOT NULL,
++          \`time_updated\` integer NOT NULL,
++          \`time_completed\` integer,
++          CONSTRAINT \`fk_session_operation_session_id_session_id_fk\` FOREIGN KEY (\`session_id\`) REFERENCES \`session\`(\`id\`) ON DELETE CASCADE
++        );
++      `)
 +      yield* tx.run(`
 +        CREATE TABLE \`session_placement_receipt\` (
 +          \`session_id\` text NOT NULL,
@@ -1226,7 +1438,7 @@ index ed60fde6c55fe4df217bba241ed9e8fa1ba323d5..46f3d6a049a40548acdab8a90150e9a0
            \`workspace_id\` text,
            \`parent_id\` text,
            \`slug\` text NOT NULL,
-@@ -246,6 +299,19 @@ export default {
+@@ -246,6 +317,19 @@ export default {
        )
        yield* tx.run(`CREATE INDEX \`part_message_id_id_idx\` ON \`part\` (\`message_id\`,\`id\`);`)
        yield* tx.run(`CREATE INDEX \`part_session_idx\` ON \`part\` (\`session_id\`);`)
@@ -1246,6 +1458,15 @@ index ed60fde6c55fe4df217bba241ed9e8fa1ba323d5..46f3d6a049a40548acdab8a90150e9a0
        yield* tx.run(
          `CREATE INDEX \`session_input_session_pending_delivery_seq_idx\` ON \`session_input\` (\`session_id\`,\`promoted_seq\`,\`delivery\`,\`admitted_seq\`);`,
        )
+@@ -265,6 +349,8 @@ export default {
+         `CREATE INDEX \`session_message_session_time_created_id_idx\` ON \`session_message\` (\`session_id\`,\`time_created\`,\`id\`);`,
+       )
+       yield* tx.run(`CREATE INDEX \`session_message_time_created_idx\` ON \`session_message\` (\`time_created\`);`)
++      yield* tx.run(`CREATE INDEX \`session_operation_session_idx\` ON \`session_operation\` (\`session_id\`);`)
++      yield* tx.run(`CREATE INDEX \`session_operation_state_idx\` ON \`session_operation\` (\`state\`);`)
+       yield* tx.run(`CREATE INDEX \`session_project_idx\` ON \`session\` (\`project_id\`);`)
+       yield* tx.run(`CREATE INDEX \`session_workspace_idx\` ON \`session\` (\`workspace_id\`);`)
+       yield* tx.run(`CREATE INDEX \`session_parent_idx\` ON \`session\` (\`parent_id\`);`)
 diff --git c/packages/core/src/event.ts i/packages/core/src/event.ts
 index c92ac0ac2ce30d7cdf0f44075e9a82bb2fc0875e..30937b7276f31b9e6561cc8993638f4d53f93e71 100644
 --- c/packages/core/src/event.ts

@@ -4,6 +4,7 @@ import type { LLMError } from "@opencode-ai/llm"
 import type { ManualOutcome } from "../compaction"
 import { Context, Effect } from "effect"
 import { SessionSchema } from "../schema"
+import { SessionOperation } from "@opencode-ai/schema/session-operation"
 import type { ContextSnapshotDecodeError, MessageDecodeError } from "../error"
 import { SessionRunnerModel } from "./model"
 import type { SystemContext } from "../../system-context/index"
@@ -30,6 +31,8 @@ export interface Interface {
   readonly compact: (input: {
     readonly sessionID: SessionSchema.ID
     readonly owns: Effect.Effect<boolean>
+    /** The admission of the operator intent, when the compaction carries one. */
+    readonly operation?: SessionOperation.Admission
   }) => Effect.Effect<ManualOutcome>
 }
 

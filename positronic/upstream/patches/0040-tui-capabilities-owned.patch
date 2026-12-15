@@ -22295,6 +22295,38 @@ index 0000000000000000000000000000000000000000..889f0d7f289077bffb10d04c41f0d2f5
 +    </box>
 +  )
 +}
+diff --git c/packages/tui/src/routes/session/operation.ts i/packages/tui/src/routes/session/operation.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..45c2a8d9bae9b66ad9fd90c2311507cf4bf2d4c4
+--- /dev/null
++++ i/packages/tui/src/routes/session/operation.ts
+@@ -0,0 +1,26 @@
++export * as SessionOperation from "./operation"
++
++/**
++ * The identity of an operator intent held by the client.
++ *
++ * The identity is created before the request leaves the client and kept with
++ * the session and the authority that received it, so a lost response can be
++ * reconciled against the same authority that owned the request.
++ */
++export type Intent = {
++  readonly sessionID: string
++  readonly operationID: string
++  readonly authority: string
++  readonly time: number
++}
++
++/** The key that holds the pending intent of one session. */
++export const key = (sessionID: string) => `session.operation.${sessionID}`
++
++/** Creates the identity of one operator intent. */
++export const create = (sessionID: string, authority: string): Intent => ({
++  sessionID,
++  operationID: `op_${crypto.randomUUID()}`,
++  authority,
++  time: Date.now(),
++})
 diff --git c/packages/tui/src/routes/session/permissions.ts i/packages/tui/src/routes/session/permissions.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..c5e4422902700e33785ce2675ec5fc18989d16ff
@@ -46159,6 +46191,43 @@ index 0000000000000000000000000000000000000000..bdf25cfa879cfd679974ba0215080cc8
 +  } finally {
 +    app.renderer.destroy()
 +  }
++})
+diff --git c/packages/tui/test/routes/session-operation-0032.test.ts i/packages/tui/test/routes/session-operation-0032.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..2f1c923d90ebcebecbc153a67c4016fc599192d5
+--- /dev/null
++++ i/packages/tui/test/routes/session-operation-0032.test.ts
+@@ -0,0 +1,31 @@
++import { expect, test } from "bun:test"
++import { SessionOperation } from "../../src/routes/session/operation"
++
++/**
++ * Plan 32, phase 2.
++ *
++ * The client that asks for a manual compaction owns the identity of the
++ * intent. It creates the identity before the request leaves the process and
++ * keeps it with the session and the authority that received it, so a lost
++ * response can be reconciled against the same authority.
++ */
++
++test("the operator intent carries the session, the authority and a durable identity", () => {
++  const intent = SessionOperation.create("ses_operation_0032", "http://127.0.0.1:4096")
++
++  expect(intent.sessionID).toBe("ses_operation_0032")
++  expect(intent.authority).toBe("http://127.0.0.1:4096")
++  expect(intent.operationID.startsWith("op_")).toBe(true)
++  expect(intent.time).toBeGreaterThan(0)
++})
++
++test("every intent has its own identity", () => {
++  const first = SessionOperation.create("ses_operation_0032", "http://127.0.0.1:4096")
++  const second = SessionOperation.create("ses_operation_0032", "http://127.0.0.1:4096")
++
++  expect(first.operationID).not.toBe(second.operationID)
++})
++
++test("the pending intent of a session has its own key", () => {
++  expect(SessionOperation.key("ses_operation_0032")).toBe("session.operation.ses_operation_0032")
 +})
 diff --git c/packages/tui/test/routes/session-permissions.test.ts i/packages/tui/test/routes/session-permissions.test.ts
 new file mode 100644
