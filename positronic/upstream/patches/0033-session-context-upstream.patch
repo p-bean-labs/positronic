@@ -1,5 +1,5 @@
 diff --git c/packages/core/src/session.ts i/packages/core/src/session.ts
-index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..fd826ecb7764e18c9bdeb7516e1b62cf27eae306 100644
+index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..940bab0d7389e36dc3a22e3f1e52bebe5152dfcb 100644
 --- c/packages/core/src/session.ts
 +++ i/packages/core/src/session.ts
 @@ -1,9 +1,9 @@
@@ -431,7 +431,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..fd826ecb7764e18c9bdeb7516e1b62cf
          if (
            session.model?.providerID === input.model.providerID &&
            session.model.id === input.model.id &&
-@@ -415,37 +620,98 @@ const layer = Layer.effect(
+@@ -415,37 +620,107 @@ const layer = Layer.effect(
          })
        }),
        compact: Effect.fn("V2Session.compact")(function* (input) {
@@ -444,6 +444,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..fd826ecb7764e18c9bdeb7516e1b62cf
 +        if (!execution.claim) return yield* new OperationUnavailableError({ operation: "compact" })
 +        const ambient = yield* Effect.context()
 +        const outcome = yield* Ref.make<"compacted" | CompactRejectedError["reason"]>("failed")
++        const recorded = yield* Ref.make(false)
 +        yield* execution
 +          .claim(
 +            input.sessionID,
@@ -461,23 +462,31 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..fd826ecb7764e18c9bdeb7516e1b62cf
 +                  : SessionRunner.Service.use((service) => service.compact({ sessionID: input.sessionID, owns })).pipe(
 +                      Effect.provide(locations.get(session.location)),
 +                    )
-+              const value = yield* compacting.pipe(
-+                Effect.catchCause((cause) =>
-+                  Cause.hasInterruptsOnly(cause)
-+                    ? Effect.succeed("canceled" as const)
-+                    : Effect.logWarning("manual compaction failed before publishing a boundary", cause).pipe(
-+                        Effect.annotateLogs({ sessionID: input.sessionID }),
-+                        Effect.as("ambiguous" as const),
-+                      ),
++              yield* Effect.uninterruptibleMask((restore) =>
++                restore(compacting).pipe(
++                  Effect.catchCause((cause) =>
++                    Cause.hasInterruptsOnly(cause)
++                      ? Effect.succeed("canceled" as const)
++                      : Effect.logWarning("manual compaction failed before publishing a boundary", cause).pipe(
++                          Effect.annotateLogs({ sessionID: input.sessionID }),
++                          Effect.as("ambiguous" as const),
++                        ),
++                  ),
++                  Effect.tap((value) => Ref.set(outcome, value).pipe(Effect.andThen(Ref.set(recorded, true)))),
 +                ),
 +              )
-+              yield* Ref.set(outcome, value)
 +            }),
 +          )
 +          .pipe(
 +            Effect.catchTag("SessionRunCoordinator.BusyError", () => Ref.set(outcome, "busy")),
 +            Effect.catchCause((cause) =>
-+              Ref.set(outcome, Cause.hasInterruptsOnly(cause) ? "canceled" : "failed"),
++              Ref.get(recorded).pipe(
++                Effect.flatMap((done) =>
++                  done
++                    ? Effect.void
++                    : Ref.set(outcome, Cause.hasInterruptsOnly(cause) ? "canceled" : "failed"),
++                ),
++              ),
 +            ),
 +          )
 +        const reason = yield* Ref.get(outcome)
@@ -549,7 +558,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..fd826ecb7764e18c9bdeb7516e1b62cf
          commit: Effect.fn("V2Session.revert.commit")(function* (sessionID) {
            const session = yield* result.get(sessionID)
            yield* SessionRevert.commit(session).pipe(Effect.provideService(EventV2.Service, events))
-@@ -479,6 +745,8 @@ export const node = makeGlobalNode({
+@@ -479,6 +754,8 @@ export const node = makeGlobalNode({
      EventV2.node,
      ProjectV2.node,
      SessionExecution.node,
@@ -1829,7 +1838,7 @@ index 792067017d14739f3d16ff1611c8d03b4ef247d7..e17c94709464e7ee19c60791f3211159
            .delete(SessionMessageTable)
            .where(
 diff --git c/packages/core/src/session/run-coordinator.ts i/packages/core/src/session/run-coordinator.ts
-index 2f89aff9e3d202ec4bbca181e551438ba01f4667..44d5c8e405ca46d8af0c4f5fd23172a4c4046913 100644
+index 2f89aff9e3d202ec4bbca181e551438ba01f4667..dd487154ab3c756ed595bb09c9fda56115f05d97 100644
 --- c/packages/core/src/session/run-coordinator.ts
 +++ i/packages/core/src/session/run-coordinator.ts
 @@ -1,21 +1,31 @@
@@ -1880,7 +1889,7 @@ index 2f89aff9e3d202ec4bbca181e551438ba01f4667..44d5c8e405ca46d8af0c4f5fd23172a4
        const ready = Deferred.makeUnsafe<void>()
        const owner = fork(
          (successor ? Effect.yieldNow : Deferred.await(ready)).pipe(
-@@ -78,6 +90,28 @@ export const make = <Key, E>(options: {
+@@ -78,6 +90,48 @@ export const make = <Key, E>(options: {
          return restore(Deferred.await(next.done))
        })
  
@@ -1895,7 +1904,22 @@ index 2f89aff9e3d202ec4bbca181e551438ba01f4667..44d5c8e405ca46d8af0c4f5fd23172a4
 +          Deferred.await(ready).pipe(
 +            Effect.andThen(restore(work)),
 +            Effect.onExit((exit) =>
-+              Effect.sync(() => settle(key, next, Exit.isSuccess(exit) ? Exit.succeed(undefined) : exit)),
++              Effect.sync(() => {
++                // The claim waiter is the compact request, not the next turn.
++                // A wake starts on a new entry so its failure cannot replace this result.
++                if (Exit.isSuccess(exit)) {
++                  const successor = next.pendingWake ? makeEntry() : undefined
++                  next.pendingWake = false
++                  if (successor === undefined) active.delete(key)
++                  else {
++                    active.set(key, successor)
++                    start(key, successor, false, true)
++                  }
++                  Deferred.doneUnsafe(next.done, Exit.succeed(undefined))
++                  return
++                }
++                settle(key, next, exit)
++              }),
 +            ),
 +            Effect.exit,
 +            Effect.asVoid,
@@ -1903,13 +1927,18 @@ index 2f89aff9e3d202ec4bbca181e551438ba01f4667..44d5c8e405ca46d8af0c4f5fd23172a4
 +        )
 +        next.owner = owner
 +        Deferred.doneUnsafe(ready, Effect.void)
-+        return restore(Deferred.await(next.done))
++        return restore(Deferred.await(next.done)).pipe(
++          Effect.onInterrupt(() => {
++            next.stopping = true
++            return next.owner ? Fiber.interrupt(next.owner) : Effect.void
++          }),
++        )
 +      })
 +
      const wake = (key: Key) =>
        Effect.sync(() => {
          const entry = active.get(key)
-@@ -91,14 +125,18 @@ export const make = <Key, E>(options: {
+@@ -91,14 +145,18 @@ export const make = <Key, E>(options: {
          start(key, next, false)
        })
  
@@ -3489,10 +3518,10 @@ index c6bc9430b3ac0467db3e00d437d2b321ad963e47..35c005b87f29bc71eae665da594fbd4c
          { id: messageID, type: "user", text: "Promote once" },
        ])
 diff --git c/packages/core/test/session-run-coordinator.test.ts i/packages/core/test/session-run-coordinator.test.ts
-index dfbeda664c5490413d7a2b9c9c5ea6f1d4fab0f8..b3fb8df5ebc9d5831046a4e9827b7df7c7afa9ba 100644
+index dfbeda664c5490413d7a2b9c9c5ea6f1d4fab0f8..94ed274c8d0b81a7cec4185a53f82715a8f4a23b 100644
 --- c/packages/core/test/session-run-coordinator.test.ts
 +++ i/packages/core/test/session-run-coordinator.test.ts
-@@ -138,6 +138,86 @@ describe("SessionRunCoordinator", () => {
+@@ -138,6 +138,145 @@ describe("SessionRunCoordinator", () => {
      }),
    )
  
@@ -3521,6 +3550,64 @@ index dfbeda664c5490413d7a2b9c9c5ea6f1d4fab0f8..b3fb8df5ebc9d5831046a4e9827b7df7
 +    ),
 +  )
 +
++  it.effect("returns the claim before the follow-up drain finishes", () =>
++    Effect.scoped(
++      Effect.gen(function* () {
++        const gate = yield* Deferred.make<void>()
++        const started = yield* Deferred.make<void>()
++        const drainStarted = yield* Deferred.make<void>()
++        const drainGate = yield* Deferred.make<void>()
++        let drains = 0
++        const coordinator = yield* SessionRunCoordinator.make<string, Error>({
++          drain: () =>
++            Effect.sync(() => {
++              drains++
++            }).pipe(Effect.andThen(Deferred.succeed(drainStarted, undefined)), Effect.andThen(Deferred.await(drainGate))),
++        })
++        const claim = yield* coordinator
++          .claim("session", Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(gate))))
++          .pipe(Effect.forkChild)
++        yield* Deferred.await(started)
++        yield* coordinator.wake("session")
++        yield* Deferred.succeed(gate, undefined)
++        yield* Fiber.join(claim)
++        yield* Deferred.await(drainStarted)
++        expect(drains).toBe(1)
++        expect(Array.from(yield* coordinator.active)).toEqual(["session"])
++        yield* Deferred.succeed(drainGate, undefined)
++        yield* Effect.yieldNow
++        expect(Array.from(yield* coordinator.active)).toEqual([])
++      }),
++    ),
++  )
++
++  it.effect("interrupts claimed work when the waiter is interrupted", () =>
++    Effect.scoped(
++      Effect.gen(function* () {
++        const started = yield* Deferred.make<void>()
++        let finished = false
++        const coordinator = yield* SessionRunCoordinator.make<string, never>({
++          drain: () => Effect.void,
++        })
++        const claim = yield* coordinator
++          .claim(
++            "session",
++            Deferred.succeed(started, undefined).pipe(
++              Effect.andThen(Effect.never),
++              Effect.ensuring(Effect.sync(() => {
++                finished = true
++              })),
++            ),
++          )
++          .pipe(Effect.forkChild)
++        yield* Deferred.await(started)
++        yield* Fiber.interrupt(claim)
++        expect(finished).toBe(true)
++        expect(Array.from(yield* coordinator.active)).toEqual([])
++      }),
++    ),
++  )
++
 +  it.effect("keeps a wake eligible and drains it after a claim releases the session", () =>
 +    Effect.scoped(
 +      Effect.gen(function* () {
@@ -3539,6 +3626,7 @@ index dfbeda664c5490413d7a2b9c9c5ea6f1d4fab0f8..b3fb8df5ebc9d5831046a4e9827b7df7
 +        yield* Deferred.succeed(gate, undefined)
 +        yield* Fiber.join(claim)
 +        yield* Deferred.await(drained)
++        yield* Effect.yieldNow
 +        expect(Array.from(yield* coordinator.active)).toEqual([])
 +      }),
 +    ),
@@ -4708,7 +4796,7 @@ index cc58b43b2957f11b3bbddc949a514756b4506b82..9e3cea2bf337f4c7a7bd8cbbf86dc0c3
 +  }),
 +)
 diff --git c/packages/opencode/src/session/compaction.ts i/packages/opencode/src/session/compaction.ts
-index 75d6374bfa54e5f492c2f0be83fa3029794009eb..b2b8c97dfda4decfece867b5cf8be09f79ecb7c7 100644
+index 75d6374bfa54e5f492c2f0be83fa3029794009eb..eb13430138465efc0db75f2b63821e3afda7d56b 100644
 --- c/packages/opencode/src/session/compaction.ts
 +++ i/packages/opencode/src/session/compaction.ts
 @@ -1,3 +1,4 @@
@@ -4741,19 +4829,17 @@ index 75d6374bfa54e5f492c2f0be83fa3029794009eb..b2b8c97dfda4decfece867b5cf8be09f
  
      const isOverflow = Effect.fn("SessionCompaction.isOverflow")(function* (input: {
        tokens: SessionV1.Assistant["tokens"]
-@@ -389,6 +392,32 @@ const layer = Layer.effect(
+@@ -389,6 +392,30 @@ const layer = Layer.effect(
          ]
            .filter(Boolean)
            .join("\n\n")
 +      // The window is verified again right before the provider call: the
 +      // history can move to the V2 projection after the request was admitted,
 +      // and selection plus hooks can leave the serialized conversation without
-+      // summarizable material. Either case refuses without calling the model
-+      // and without publishing a boundary, so the temporary marker is removed.
-+      const evidence = yield* SessionProjection.v2(db, input.sessionID).pipe(
-+        Effect.catchCause(() => Effect.succeed(undefined)),
-+      )
-+      const movedToV2 = evidence === undefined || evidence.messages > 0 || evidence.pending > 0
++      // summarizable material. Either observed case removes the temporary
++      // marker. A failed or interrupted read propagates so the marker stays.
++      const evidence = yield* SessionProjection.v2(db, input.sessionID)
++      const movedToV2 = evidence.messages > 0 || evidence.pending > 0
 +      const material =
 +        conversation.trim().length > 0 ||
 +        previousSummary !== undefined ||
@@ -4774,7 +4860,7 @@ index 75d6374bfa54e5f492c2f0be83fa3029794009eb..b2b8c97dfda4decfece867b5cf8be09f
        const ctx = yield* InstanceState.context
        const msg: SessionV1.Assistant = {
          id: MessageID.ascending(),
-@@ -579,6 +608,7 @@ const layer = Layer.effect(
+@@ -579,6 +606,7 @@ const layer = Layer.effect(
          auto: input.auto,
          overflow: input.overflow,
        })
@@ -4782,7 +4868,7 @@ index 75d6374bfa54e5f492c2f0be83fa3029794009eb..b2b8c97dfda4decfece867b5cf8be09f
      })
  
      return Service.of({
-@@ -602,6 +632,7 @@ export const node = LayerNode.make({
+@@ -602,6 +630,7 @@ export const node = LayerNode.make({
      Provider.node,
      EventV2Bridge.node,
      RuntimeFlags.node,

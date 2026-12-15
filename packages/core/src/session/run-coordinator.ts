@@ -101,7 +101,22 @@ export const make = <Key, E>(options: {
           Deferred.await(ready).pipe(
             Effect.andThen(restore(work)),
             Effect.onExit((exit) =>
-              Effect.sync(() => settle(key, next, Exit.isSuccess(exit) ? Exit.succeed(undefined) : exit)),
+              Effect.sync(() => {
+                // The claim waiter is the compact request, not the next turn.
+                // A wake starts on a new entry so its failure cannot replace this result.
+                if (Exit.isSuccess(exit)) {
+                  const successor = next.pendingWake ? makeEntry() : undefined
+                  next.pendingWake = false
+                  if (successor === undefined) active.delete(key)
+                  else {
+                    active.set(key, successor)
+                    start(key, successor, false, true)
+                  }
+                  Deferred.doneUnsafe(next.done, Exit.succeed(undefined))
+                  return
+                }
+                settle(key, next, exit)
+              }),
             ),
             Effect.exit,
             Effect.asVoid,
@@ -109,7 +124,12 @@ export const make = <Key, E>(options: {
         )
         next.owner = owner
         Deferred.doneUnsafe(ready, Effect.void)
-        return restore(Deferred.await(next.done))
+        return restore(Deferred.await(next.done)).pipe(
+          Effect.onInterrupt(() => {
+            next.stopping = true
+            return next.owner ? Fiber.interrupt(next.owner) : Effect.void
+          }),
+        )
       })
 
     const wake = (key: Key) =>

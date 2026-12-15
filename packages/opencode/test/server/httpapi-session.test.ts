@@ -656,11 +656,16 @@ describe("session HttpApi", () => {
         const session = yield* createSession({ title: "v2 unavailable" })
 
         const compact = yield* request(`/api/session/${session.id}/compact`, { method: "POST", headers })
-        const compactBody = yield* responseJson<{ _tag?: string; message?: string }>(compact)
+        const compactBody = yield* responseJson(compact)
         expect(compact.status).not.toBe(204)
-        expect(compactBody.message).not.toBe("Session compact is not available yet")
+        if (!compactBody || typeof compactBody !== "object" || Array.isArray(compactBody)) {
+          return yield* Effect.die(new Error("compact response was not an object"))
+        }
+        const compactError = compactBody as { _tag?: string; message?: string }
+        expect(compactError.message).not.toBe("Session compact is not available yet")
+        if (compactError._tag === undefined) return yield* Effect.die(new Error("compact response had no _tag"))
         expect(["InvalidRequestError", "ConflictError", "ServiceUnavailableError", "UnknownError"]).toContain(
-          compactBody._tag,
+          compactError._tag,
         )
 
         const wait = yield* request(`/api/session/${session.id}/wait`, { method: "POST", headers })

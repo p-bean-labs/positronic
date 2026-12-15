@@ -763,7 +763,7 @@ index e297bdd0a84310fe521a3a30945a1c95333bdfeb..f797c97c24fc2eadba6a0932e3a1ecfa
 +  )
 +}
 diff --git c/packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts i/packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts
-index 662585020a643d5d2e933a9f74e391d32a7afac7..def61a81c75c102857a377f4060df7e3ca5a25af 100644
+index 662585020a643d5d2e933a9f74e391d32a7afac7..2429bcbeaf6d541e270c9d2f268c90d6ef1b63e8 100644
 --- c/packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts
 +++ i/packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts
 @@ -1,3 +1,5 @@
@@ -869,7 +869,7 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..def61a81c75c102857a377f4060df7e3
        yield* promptSvc.cancel(ctx.params.sessionID)
        return true
      })
-@@ -270,17 +296,60 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -270,17 +296,64 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
        return yield* requireSession(ctx.params.sessionID)
      })
  
@@ -879,7 +879,11 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..def61a81c75c102857a377f4060df7e3
 +    // active V2 execution all outrank the legacy table.
 +    const classify = Effect.fn("SessionHttpApi.classifySummarize")(function* (sessionID: SessionID) {
 +      const { db } = yield* Database.Service
-+      const evidence = yield* SessionProjection.v2(db, sessionID).pipe(Effect.catchCause(() => Effect.succeed(undefined)))
++      const evidence = yield* SessionProjection.v2(db, sessionID).pipe(
++        Effect.catchCause((cause) =>
++          Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.succeed(undefined),
++        ),
++      )
 +      const legacy = yield* SessionError.mapStorageNotFound(session.messages({ sessionID }))
 +      if (evidence === undefined) return { runner: "unknown", reason: "indeterminate", window: 0 } as const
 +      if (evidence.messages > 0 || evidence.pending > 0 || (yield* execution.active).has(sessionID))
@@ -934,7 +938,7 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..def61a81c75c102857a377f4060df7e3
          agent: currentAgent,
          model: {
            providerID: ctx.payload.providerID,
-@@ -288,8 +357,18 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -288,8 +361,22 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
          },
          auto: ctx.payload.auto ?? false,
        })
@@ -948,13 +952,17 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..def61a81c75c102857a377f4060df7e3
 +      const summary = published.find(
 +        (message) => message.info.role === "assistant" && message.info.summary && message.info.parentID === markerID,
 +      )
-+      if (!summary) return yield* refuse(sessionID, { runner: "legacy", reason: "empty-material", window: initial.window })
++      if (!summary) {
++        const again = yield* classify(sessionID)
++        if (again.runner !== "legacy") return yield* refuse(sessionID, again)
++        return yield* refuse(sessionID, { runner: "legacy", reason: "empty-material", window: again.window })
++      }
        return true
 +      })).pipe(Effect.catchTag("SessionAdmission.Closed", () => Effect.fail(new HttpApiError.BadRequest({}))))
      })
  
      const prompt = Effect.fn("SessionHttpApi.prompt")(function* (ctx: {
-@@ -313,9 +392,14 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -313,9 +400,14 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
        payload: typeof PromptPayload.Type
      }) {
        yield* requireSession(ctx.params.sessionID)
@@ -970,7 +978,7 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..def61a81c75c102857a377f4060df7e3
              yield* Effect.logError("prompt_async failed", { sessionID: ctx.params.sessionID, cause })
              yield* events.publish(Session.Event.Error, {
                sessionID: ctx.params.sessionID,
-@@ -325,6 +409,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -325,6 +417,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
          ),
          Effect.forkIn(scope, { startImmediately: true }),
        )
@@ -978,7 +986,7 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..def61a81c75c102857a377f4060df7e3
        return HttpApiSchema.NoContent.make()
      })
  
-@@ -334,8 +419,14 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -334,8 +427,14 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
      }) {
        yield* requireSession(ctx.params.sessionID)
        return yield* promptSvc
@@ -995,7 +1003,7 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..def61a81c75c102857a377f4060df7e3
      })
  
      const shell = Effect.fn("SessionHttpApi.shell")(function* (ctx: {
-@@ -343,7 +434,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -343,7 +442,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
        payload: typeof ShellPayload.Type
      }) {
        yield* requireSession(ctx.params.sessionID)
@@ -1004,7 +1012,7 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..def61a81c75c102857a377f4060df7e3
      })
  
      const revert = Effect.fn("SessionHttpApi.revert")(function* (ctx: {
-@@ -351,11 +442,15 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -351,11 +450,15 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
        payload: typeof RevertPayload.Type
      }) {
        yield* requireSession(ctx.params.sessionID)
@@ -2655,7 +2663,7 @@ index c81b3b771b2400ffa7191b67330f1e03a4fea01d..9982148d0ad035d32390eedda450effa
          const session = yield* capture(() =>
            sdk.session.create({
 diff --git c/packages/opencode/test/server/httpapi-session.test.ts i/packages/opencode/test/server/httpapi-session.test.ts
-index 9d7643cb330906e2e49f4389c0d975cbc6ef94b9..34b4bbf550200b755ef3aa3f01df492df40900ba 100644
+index 9d7643cb330906e2e49f4389c0d975cbc6ef94b9..3fe20ffeb63e8aa1d8f685ee4c3b21362343f82d 100644
 --- c/packages/opencode/test/server/httpapi-session.test.ts
 +++ i/packages/opencode/test/server/httpapi-session.test.ts
 @@ -28,6 +28,7 @@ import { MessageID, PartID, SessionID, type SessionID as SessionIDType } from ".
@@ -2692,7 +2700,7 @@ index 9d7643cb330906e2e49f4389c0d975cbc6ef94b9..34b4bbf550200b755ef3aa3f01df492d
          const invalidWorkspace = yield* request(`/api/session?workspace=bad`, { headers })
          expect(invalidWorkspace.status).toBe(400)
          expect(yield* responseJson(invalidWorkspace)).toMatchObject({
-@@ -645,12 +656,12 @@ describe("session HttpApi", () => {
+@@ -645,12 +656,17 @@ describe("session HttpApi", () => {
          const session = yield* createSession({ title: "v2 unavailable" })
  
          const compact = yield* request(`/api/session/${session.id}/compact`, { method: "POST", headers })
@@ -2702,16 +2710,21 @@ index 9d7643cb330906e2e49f4389c0d975cbc6ef94b9..34b4bbf550200b755ef3aa3f01df492d
 -          message: "Session compact is not available yet",
 -          service: "session.compact",
 -        })
-+        const compactBody = yield* responseJson<{ _tag?: string; message?: string }>(compact)
++        const compactBody = yield* responseJson(compact)
 +        expect(compact.status).not.toBe(204)
-+        expect(compactBody.message).not.toBe("Session compact is not available yet")
++        if (!compactBody || typeof compactBody !== "object" || Array.isArray(compactBody)) {
++          return yield* Effect.die(new Error("compact response was not an object"))
++        }
++        const compactError = compactBody as { _tag?: string; message?: string }
++        expect(compactError.message).not.toBe("Session compact is not available yet")
++        if (compactError._tag === undefined) return yield* Effect.die(new Error("compact response had no _tag"))
 +        expect(["InvalidRequestError", "ConflictError", "ServiceUnavailableError", "UnknownError"]).toContain(
-+          compactBody._tag,
++          compactError._tag,
 +        )
  
          const wait = yield* request(`/api/session/${session.id}/wait`, { method: "POST", headers })
          expect(wait.status).toBe(503)
-@@ -1087,4 +1098,43 @@ describe("session HttpApi", () => {
+@@ -1087,4 +1103,43 @@ describe("session HttpApi", () => {
        }),
      { git: true, config: { formatter: false, lsp: false } },
    )

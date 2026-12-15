@@ -627,6 +627,7 @@ const layer = Layer.effect(
         if (!execution.claim) return yield* new OperationUnavailableError({ operation: "compact" })
         const ambient = yield* Effect.context()
         const outcome = yield* Ref.make<"compacted" | CompactRejectedError["reason"]>("failed")
+        const recorded = yield* Ref.make(false)
         yield* execution
           .claim(
             input.sessionID,
@@ -644,23 +645,31 @@ const layer = Layer.effect(
                   : SessionRunner.Service.use((service) => service.compact({ sessionID: input.sessionID, owns })).pipe(
                       Effect.provide(locations.get(session.location)),
                     )
-              const value = yield* compacting.pipe(
-                Effect.catchCause((cause) =>
-                  Cause.hasInterruptsOnly(cause)
-                    ? Effect.succeed("canceled" as const)
-                    : Effect.logWarning("manual compaction failed before publishing a boundary", cause).pipe(
-                        Effect.annotateLogs({ sessionID: input.sessionID }),
-                        Effect.as("ambiguous" as const),
-                      ),
+              yield* Effect.uninterruptibleMask((restore) =>
+                restore(compacting).pipe(
+                  Effect.catchCause((cause) =>
+                    Cause.hasInterruptsOnly(cause)
+                      ? Effect.succeed("canceled" as const)
+                      : Effect.logWarning("manual compaction failed before publishing a boundary", cause).pipe(
+                          Effect.annotateLogs({ sessionID: input.sessionID }),
+                          Effect.as("ambiguous" as const),
+                        ),
+                  ),
+                  Effect.tap((value) => Ref.set(outcome, value).pipe(Effect.andThen(Ref.set(recorded, true)))),
                 ),
               )
-              yield* Ref.set(outcome, value)
             }),
           )
           .pipe(
             Effect.catchTag("SessionRunCoordinator.BusyError", () => Ref.set(outcome, "busy")),
             Effect.catchCause((cause) =>
-              Ref.set(outcome, Cause.hasInterruptsOnly(cause) ? "canceled" : "failed"),
+              Ref.get(recorded).pipe(
+                Effect.flatMap((done) =>
+                  done
+                    ? Effect.void
+                    : Ref.set(outcome, Cause.hasInterruptsOnly(cause) ? "canceled" : "failed"),
+                ),
+              ),
             ),
           )
         const reason = yield* Ref.get(outcome)

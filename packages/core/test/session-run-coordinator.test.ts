@@ -163,6 +163,64 @@ describe("SessionRunCoordinator", () => {
     ),
   )
 
+  it.effect("returns the claim before the follow-up drain finishes", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const gate = yield* Deferred.make<void>()
+        const started = yield* Deferred.make<void>()
+        const drainStarted = yield* Deferred.make<void>()
+        const drainGate = yield* Deferred.make<void>()
+        let drains = 0
+        const coordinator = yield* SessionRunCoordinator.make<string, Error>({
+          drain: () =>
+            Effect.sync(() => {
+              drains++
+            }).pipe(Effect.andThen(Deferred.succeed(drainStarted, undefined)), Effect.andThen(Deferred.await(drainGate))),
+        })
+        const claim = yield* coordinator
+          .claim("session", Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(gate))))
+          .pipe(Effect.forkChild)
+        yield* Deferred.await(started)
+        yield* coordinator.wake("session")
+        yield* Deferred.succeed(gate, undefined)
+        yield* Fiber.join(claim)
+        yield* Deferred.await(drainStarted)
+        expect(drains).toBe(1)
+        expect(Array.from(yield* coordinator.active)).toEqual(["session"])
+        yield* Deferred.succeed(drainGate, undefined)
+        yield* Effect.yieldNow
+        expect(Array.from(yield* coordinator.active)).toEqual([])
+      }),
+    ),
+  )
+
+  it.effect("interrupts claimed work when the waiter is interrupted", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>()
+        let finished = false
+        const coordinator = yield* SessionRunCoordinator.make<string, never>({
+          drain: () => Effect.void,
+        })
+        const claim = yield* coordinator
+          .claim(
+            "session",
+            Deferred.succeed(started, undefined).pipe(
+              Effect.andThen(Effect.never),
+              Effect.ensuring(Effect.sync(() => {
+                finished = true
+              })),
+            ),
+          )
+          .pipe(Effect.forkChild)
+        yield* Deferred.await(started)
+        yield* Fiber.interrupt(claim)
+        expect(finished).toBe(true)
+        expect(Array.from(yield* coordinator.active)).toEqual([])
+      }),
+    ),
+  )
+
   it.effect("keeps a wake eligible and drains it after a claim releases the session", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -181,6 +239,7 @@ describe("SessionRunCoordinator", () => {
         yield* Deferred.succeed(gate, undefined)
         yield* Fiber.join(claim)
         yield* Deferred.await(drained)
+        yield* Effect.yieldNow
         expect(Array.from(yield* coordinator.active)).toEqual([])
       }),
     ),

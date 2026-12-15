@@ -302,7 +302,11 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session", 
     // active V2 execution all outrank the legacy table.
     const classify = Effect.fn("SessionHttpApi.classifySummarize")(function* (sessionID: SessionID) {
       const { db } = yield* Database.Service
-      const evidence = yield* SessionProjection.v2(db, sessionID).pipe(Effect.catchCause(() => Effect.succeed(undefined)))
+      const evidence = yield* SessionProjection.v2(db, sessionID).pipe(
+        Effect.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.succeed(undefined),
+        ),
+      )
       const legacy = yield* SessionError.mapStorageNotFound(session.messages({ sessionID }))
       if (evidence === undefined) return { runner: "unknown", reason: "indeterminate", window: 0 } as const
       if (evidence.messages > 0 || evidence.pending > 0 || (yield* execution.active).has(sessionID))
@@ -366,7 +370,11 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session", 
       const summary = published.find(
         (message) => message.info.role === "assistant" && message.info.summary && message.info.parentID === markerID,
       )
-      if (!summary) return yield* refuse(sessionID, { runner: "legacy", reason: "empty-material", window: initial.window })
+      if (!summary) {
+        const again = yield* classify(sessionID)
+        if (again.runner !== "legacy") return yield* refuse(sessionID, again)
+        return yield* refuse(sessionID, { runner: "legacy", reason: "empty-material", window: again.window })
+      }
       return true
       })).pipe(Effect.catchTag("SessionAdmission.Closed", () => Effect.fail(new HttpApiError.BadRequest({}))))
     })

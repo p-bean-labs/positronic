@@ -395,12 +395,10 @@ const layer = Layer.effect(
       // The window is verified again right before the provider call: the
       // history can move to the V2 projection after the request was admitted,
       // and selection plus hooks can leave the serialized conversation without
-      // summarizable material. Either case refuses without calling the model
-      // and without publishing a boundary, so the temporary marker is removed.
-      const evidence = yield* SessionProjection.v2(db, input.sessionID).pipe(
-        Effect.catchCause(() => Effect.succeed(undefined)),
-      )
-      const movedToV2 = evidence === undefined || evidence.messages > 0 || evidence.pending > 0
+      // summarizable material. Either observed case removes the temporary
+      // marker. A failed or interrupted read propagates so the marker stays.
+      const evidence = yield* SessionProjection.v2(db, input.sessionID)
+      const movedToV2 = evidence.messages > 0 || evidence.pending > 0
       const material =
         conversation.trim().length > 0 ||
         previousSummary !== undefined ||
