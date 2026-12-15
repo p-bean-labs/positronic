@@ -9029,10 +9029,10 @@ index 0000000000000000000000000000000000000000..c806e8bd2b75adec451f1873cbbaf494
 +})
 diff --git c/packages/opencode/test/server/httpapi-session-compaction-0049.test.ts i/packages/opencode/test/server/httpapi-session-compaction-0049.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..79a46da35a54c601cf8d25721fd5da5efb411c1c
+index 0000000000000000000000000000000000000000..2f1cf316337ae49a15d2adf7d6cc34ca8569d12a
 --- /dev/null
 +++ i/packages/opencode/test/server/httpapi-session-compaction-0049.test.ts
-@@ -0,0 +1,369 @@
+@@ -0,0 +1,423 @@
 +import { afterEach, describe, expect } from "bun:test"
 +import { NodeHttpServer, NodeServices } from "@effect/platform-node"
 +import { AppNodeBuilder } from "@opencode-ai/core/effect/app-node-builder"
@@ -9047,7 +9047,7 @@ index 0000000000000000000000000000000000000000..79a46da35a54c601cf8d25721fd5da5e
 +import { SessionMessageTable } from "@opencode-ai/core/session/sql"
 +import { Config, Effect, Layer } from "effect"
 +import * as DateTime from "effect/DateTime"
-+import { HttpClient, HttpClientRequest, HttpClientResponse, HttpRouter, HttpServer } from "effect/unstable/http"
++import { HttpClient, HttpClientRequest, HttpRouter, HttpServer } from "effect/unstable/http"
 +import { layerWebSocketConstructorGlobal } from "effect/unstable/socket/Socket"
 +import { InstanceBootstrap as InstanceBootstrapService } from "../../src/project/bootstrap-service"
 +import { InstanceStore } from "../../src/project/instance-store"
@@ -9064,19 +9064,18 @@ index 0000000000000000000000000000000000000000..79a46da35a54c601cf8d25721fd5da5e
 +import { testEffect } from "../lib/effect"
 +
 +/**
-+ * Regression for issue 0049: the legacy manual compaction route publishes a
-+ * false empty-history summary for a session whose real history lives in the V2
-+ * projection (`session_message`) instead of the legacy `message` table.
++ * Regression for issue 0049: the legacy manual compaction route used to read
++ * the legacy `message` table for sessions whose real history lives in the V2
++ * projection (`session_message`), published a false empty-history summary and
++ * answered 200.
 + *
-+ * The legacy route reads the legacy table, so a V2-only session reaches the
-+ * provider with an empty `<conversation></conversation>` template while the
-+ * route still answers 200 and records a summary message. The mixed session
-+ * shows the same mechanism producing a PARTIAL summary: the plausible legacy
-+ * marker is summarized while the V2 marker is silently dropped.
-+ *
-+ * The regressions below assert the current defective behavior and are marked
-+ * `failing`, so they pass while the defect exists and fail once the fix lands,
-+ * asking for the marker to be removed.
++ * Phase 1 contains the defect at the authority. The route now classifies the
++ * applicable window from durable evidence before producing any effect, refuses
++ * with 409 when that window is the V2 projection, empty, indeterminate or has
++ * no summarizable material, and only summarizes a session confirmed to be
++ * legacy-only. Manual V2 compaction stays unavailable until Phase 5, so the
++ * V2, mixed and empty sessions must produce zero provider calls and zero new
++ * compaction boundaries.
 + */
 +
 +const noopBootstrapLayer = Layer.succeed(
@@ -9125,7 +9124,7 @@ index 0000000000000000000000000000000000000000..79a46da35a54c601cf8d25721fd5da5e
 +}
 +
 +/** Writes a legacy V1 message and its text part into `message`/`part`. */
-+function createLegacyTextMessage(sessionID: SessionIDType, text: string) {
++function createLegacyTextMessage(sessionID: SessionIDType, text: string, ignored = false) {
 +  return Effect.gen(function* () {
 +    const svc = yield* Session.Service
 +    const info = yield* svc.updateMessage({
@@ -9142,6 +9141,7 @@ index 0000000000000000000000000000000000000000..79a46da35a54c601cf8d25721fd5da5e
 +      messageID: info.id,
 +      type: "text",
 +      text,
++      ignored,
 +    })
 +    return info
 +  })
@@ -9224,9 +9224,9 @@ index 0000000000000000000000000000000000000000..79a46da35a54c601cf8d25721fd5da5e
 +
 +/**
 + * Runs the legacy manual compaction route against a session and returns the
-+ * bodies the provider received.
++ * status, the refusal body and the bodies the provider received.
 + */
-+function summarize(sessionID: string, directory: string) {
++function summarize(sessionID: string, directory: string, payload?: { auto?: boolean }) {
 +  return Effect.gen(function* () {
 +    const llm = yield* TestLLMServer
 +    const response = yield* request(
@@ -9234,19 +9234,21 @@ index 0000000000000000000000000000000000000000..79a46da35a54c601cf8d25721fd5da5e
 +      {
 +        method: "POST",
 +        headers: { "content-type": "application/json" },
-+        body: JSON.stringify({ providerID: "test", modelID: "test-model" }),
++        body: JSON.stringify({ providerID: "test", modelID: "test-model", ...payload }),
 +      },
 +    )
++    const body = yield* response.json.pipe(
++      Effect.map((value) => value as { reason?: string; runner?: string; message?: string }),
++      Effect.orElseSucceed(() => ({}) as { reason?: string; runner?: string; message?: string }),
++    )
 +    const bodies = yield* llm.inputs
-+    return { status: response.status, bodies }
++    return { status: response.status, body, bodies }
 +  })
 +}
 +
 +/**
 + * Reads the legacy projection of a session: the paginated message page, the
-+ * compaction marker written by the route, the session revert state and the
-+ * session frontier. Together they show whether the manual compaction
-+ * published a summary and whether the original history stayed readable.
++ * compaction markers, the published summaries and the session revert state.
 + */
 +function legacyHistory(sessionID: string, directory: string) {
 +  return Effect.gen(function* () {
@@ -9262,18 +9264,16 @@ index 0000000000000000000000000000000000000000..79a46da35a54c601cf8d25721fd5da5e
 +    ).pipe(
 +      Effect.flatMap((response) =>
 +        response.json.pipe(
-+          Effect.map((value) => value as { revert?: unknown; time?: { updated?: number } }),
-+          Effect.orElseSucceed((): { revert?: unknown; time?: { updated?: number } } => ({})),
++          Effect.map((value) => value as { revert?: unknown }),
++          Effect.orElseSucceed((): { revert?: unknown } => ({})),
 +        ),
 +      ),
 +    )
-+    const markers = messages.filter((message) => message.info?.role === "user" || message.info?.summary)
 +    return {
-+      status: page.status,
 +      messages,
-+      markers,
++      markers: messages.filter((message) => message.info?.role === "user"),
++      summaries: messages.filter((message) => message.info?.summary),
 +      revert: detail.revert,
-+      frontier: detail.time?.updated,
 +    }
 +  })
 +}
@@ -9283,9 +9283,9 @@ index 0000000000000000000000000000000000000000..79a46da35a54c601cf8d25721fd5da5e
 +  await resetDatabase()
 +})
 +
-+describe("legacy manual compaction reads the legacy projection (issue 0049)", () => {
-+  it.live.failing(
-+    "summarizes the V2 history of a session whose history is only in the V2 projection",
++describe("manual compaction refuses the wrong projection (issue 0049)", () => {
++  it.live(
++    "refuses a session whose history is only in the V2 projection",
 +    () =>
 +      Effect.gen(function* () {
 +        const llm = yield* TestLLMServer
@@ -9296,25 +9296,26 @@ index 0000000000000000000000000000000000000000..79a46da35a54c601cf8d25721fd5da5e
 +        yield* insertV2UserMessage(session.id, V2_MARKER)
 +
 +        const before = yield* legacyHistory(session.id, directory)
-+        const { status, bodies } = yield* summarize(session.id, directory)
++        const { status, body, bodies } = yield* summarize(session.id, directory)
 +
-+        // The route answers 200 and the provider is called, so the summary is
-+        // published even though the window it summarized was empty.
-+        expect(status).toBe(200)
-+        expect(bodies.length).toBeGreaterThan(0)
++        // The server decides from the applicable window, so the request is
++        // refused before the provider is called.
++        expect(status).toBe(409)
++        expect(body.reason).toBe("v2-window")
++        expect(body.runner).toBe("v2")
++        expect(bodies).toHaveLength(0)
 +
-+        // The desired behavior: the V2 history reaches the provider.
-+        expect(providerText(bodies)).toContain(V2_MARKER)
-+
-+        // The V2 projection stays readable and the legacy window does not
-+        // grow a summary message on its own.
++        // No marker, no summary, no undo change and no new boundary.
 +        const after = yield* legacyHistory(session.id, directory)
 +        expect(after.messages).toHaveLength(before.messages.length)
++        expect(after.markers).toHaveLength(before.markers.length)
++        expect(after.summaries).toHaveLength(0)
++        expect(after.revert).toEqual(before.revert)
 +      }).pipe(Effect.provide(TestLLMServer.layer)),
 +  )
 +
-+  it.live.failing(
-+    "summarizes the legacy and the V2 history of a mixed session",
++  it.live(
++    "refuses a mixed session instead of summarizing only the legacy part",
 +    () =>
 +      Effect.gen(function* () {
 +        const llm = yield* TestLLMServer
@@ -9325,20 +9326,23 @@ index 0000000000000000000000000000000000000000..79a46da35a54c601cf8d25721fd5da5e
 +        yield* createLegacyTextMessage(session.id, V1_MARKER)
 +        yield* insertV2UserMessage(session.id, V2_MARKER, 2, 2)
 +
-+        const { status, bodies } = yield* summarize(session.id, directory)
-+        expect(status).toBe(200)
-+        expect(bodies.length).toBeGreaterThan(0)
++        const before = yield* legacyHistory(session.id, directory)
++        const { status, body, bodies } = yield* summarize(session.id, directory)
 +
-+        // The desired behavior: the mixed window summarizes both markers, so
-+        // no part of the session is silently dropped.
-+        const sent = providerText(bodies)
-+        expect(sent).toContain(V1_MARKER)
-+        expect(sent).toContain(V2_MARKER)
++        expect(status).toBe(409)
++        expect(body.reason).toBe("v2-window")
++        expect(bodies).toHaveLength(0)
++        expect(providerText(bodies)).not.toContain(V1_MARKER)
++
++        const after = yield* legacyHistory(session.id, directory)
++        expect(after.messages).toHaveLength(before.messages.length)
++        expect(after.summaries).toHaveLength(0)
++        expect(after.revert).toEqual(before.revert)
 +      }).pipe(Effect.provide(TestLLMServer.layer)),
 +  )
 +
-+  it.live.failing(
-+    "summarizes the previous summary and the V2 history of a session that has both",
++  it.live(
++    "refuses a session whose previous summary lives in the V2 projection",
 +    () =>
 +      Effect.gen(function* () {
 +        const llm = yield* TestLLMServer
@@ -9351,20 +9355,15 @@ index 0000000000000000000000000000000000000000..79a46da35a54c601cf8d25721fd5da5e
 +        yield* insertV2SummaryMessage(session.id, SUMMARY_MARKER, 1, 1)
 +        yield* insertV2UserMessage(session.id, V2_MARKER, 2, 2)
 +
-+        const { status, bodies } = yield* summarize(session.id, directory)
-+        expect(status).toBe(200)
-+        expect(bodies.length).toBeGreaterThan(0)
-+
-+        // The desired behavior: the previous summary and the new history both
-+        // reach the provider.
-+        const sent = providerText(bodies)
-+        expect(sent).toContain(SUMMARY_MARKER)
-+        expect(sent).toContain(V2_MARKER)
++        const { status, body, bodies } = yield* summarize(session.id, directory)
++        expect(status).toBe(409)
++        expect(body.reason).toBe("v2-window")
++        expect(bodies).toHaveLength(0)
 +      }).pipe(Effect.provide(TestLLMServer.layer)),
 +  )
 +
-+  it.live.failing(
-+    "summarizes an empty session without publishing a summary of an empty conversation",
++  it.live(
++    "refuses an empty session without asking the provider to summarize nothing",
 +    () =>
 +      Effect.gen(function* () {
 +        const llm = yield* TestLLMServer
@@ -9373,12 +9372,63 @@ index 0000000000000000000000000000000000000000..79a46da35a54c601cf8d25721fd5da5e
 +        const directory = yield* tmpdirScoped({ git: true, config })
 +        const session = yield* createSession({ title: "empty" }).pipe(provideInstanceEffect(directory))
 +
-+        const { status, bodies } = yield* summarize(session.id, directory)
-+        expect(status).toBe(200)
++        const before = yield* legacyHistory(session.id, directory)
++        const { status, body, bodies } = yield* summarize(session.id, directory)
 +
-+        // The desired behavior: a session without history has nothing to
-+        // summarize, so no provider call is made.
++        expect(status).toBe(409)
++        expect(body.reason).toBe("empty-window")
 +        expect(bodies).toHaveLength(0)
++
++        const after = yield* legacyHistory(session.id, directory)
++        expect(after.messages).toHaveLength(before.messages.length)
++        expect(after.revert).toEqual(before.revert)
++      }).pipe(Effect.provide(TestLLMServer.layer)),
++  )
++
++  it.live(
++    "keeps refusing a V2 session when the payload asks for auto compaction",
++    () =>
++      Effect.gen(function* () {
++        const llm = yield* TestLLMServer
++        yield* llm.text("summary of nothing")
++        const config = testProviderConfig(llm.url)
++        const directory = yield* tmpdirScoped({ git: true, config })
++        const session = yield* createSession({ title: "v2 auto" }).pipe(provideInstanceEffect(directory))
++        yield* insertV2UserMessage(session.id, V2_MARKER)
++
++        // `auto` describes the marker, not the projection the handler reads.
++        const { status, body, bodies } = yield* summarize(session.id, directory, { auto: true })
++        expect(status).toBe(409)
++        expect(body.reason).toBe("v2-window")
++        expect(bodies).toHaveLength(0)
++      }).pipe(Effect.provide(TestLLMServer.layer)),
++  )
++
++  it.live(
++    "refuses a legacy window that loses its summarizable material after selection",
++    () =>
++      Effect.gen(function* () {
++        const llm = yield* TestLLMServer
++        yield* llm.text("summary of nothing")
++        const config = testProviderConfig(llm.url)
++        const directory = yield* tmpdirScoped({ git: true, config })
++        const session = yield* createSession({ title: "legacy without material" }).pipe(
++          provideInstanceEffect(directory),
++        )
++        // The legacy window is not empty, but nothing in it is serializable.
++        yield* createLegacyTextMessage(session.id, V1_MARKER, true)
++
++        const before = yield* legacyHistory(session.id, directory)
++        const { status, body, bodies } = yield* summarize(session.id, directory)
++
++        expect(status).toBe(409)
++        expect(body.reason).toBe("empty-material")
++        expect(bodies).toHaveLength(0)
++
++        // The temporary marker does not survive as a boundary.
++        const after = yield* legacyHistory(session.id, directory)
++        expect(after.messages).toHaveLength(before.messages.length)
++        expect(after.summaries).toHaveLength(0)
 +      }).pipe(Effect.provide(TestLLMServer.layer)),
 +  )
 +
@@ -9399,10 +9449,13 @@ index 0000000000000000000000000000000000000000..79a46da35a54c601cf8d25721fd5da5e
 +        expect(bodies.length).toBeGreaterThan(0)
 +        // The control: the legacy route summarizes the legacy marker.
 +        expect(providerText(bodies)).toContain(V1_MARKER)
++
++        // And it publishes a valid summary on the legacy projection.
++        const after = yield* legacyHistory(session.id, directory)
++        expect(after.summaries.length).toBeGreaterThan(0)
 +      }).pipe(Effect.provide(TestLLMServer.layer)),
 +  )
 +})
-\ No newline at end of file
 diff --git c/packages/opencode/test/server/placement-signature.test.ts i/packages/opencode/test/server/placement-signature.test.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..63bfe9ad4a06c099270a458ee19be43af9dcef1c

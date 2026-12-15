@@ -33,7 +33,7 @@ index f5076ad080823c7a7b4d19ff98b6b57a877607a6..771a1f66a2998df02a87dd596af3f1e4
    .addHttpApi(ProjectCopyApi)
    .addHttpApi(PtyApi)
 diff --git c/packages/opencode/src/server/routes/instance/httpapi/errors.ts i/packages/opencode/src/server/routes/instance/httpapi/errors.ts
-index 5e35d6a79a3ca0547e05b6eb3b35b9de82ef8ceb..8e3ce7a0e8efa5333310e9f24bfd4a790ecfdf66 100644
+index 5e35d6a79a3ca0547e05b6eb3b35b9de82ef8ceb..91a35bc9aecda459a59833a22a187aa608eef923 100644
 --- c/packages/opencode/src/server/routes/instance/httpapi/errors.ts
 +++ i/packages/opencode/src/server/routes/instance/httpapi/errors.ts
 @@ -10,6 +10,15 @@ export class InvalidRequestError extends Schema.TaggedErrorClass<InvalidRequestE
@@ -52,6 +52,34 @@ index 5e35d6a79a3ca0547e05b6eb3b35b9de82ef8ceb..8e3ce7a0e8efa5333310e9f24bfd4a79
  export class UnauthorizedError extends Schema.TaggedErrorClass<UnauthorizedError>()(
    "UnauthorizedError",
    { message: Schema.String },
+@@ -140,6 +149,27 @@ export class PermissionNotFoundError extends Schema.TaggedErrorClass<PermissionN
+   { httpApiStatus: 404 },
+ ) {}
+ 
++/**
++ * The manual compaction route refused the request before producing effects.
++ *
++ * The reason tells the client which window applied: `v2-window` when the
++ * session already runs on the V2 projection, `empty-window` when no history
++ * exists, `empty-material` when the serialized legacy window lost its
++ * summarizable content, and `indeterminate` when the evidence could not be
++ * read. No provider call and no new compaction boundary result from any of
++ * them.
++ */
++export class SessionSummarizeRefusedError extends Schema.TaggedErrorClass<SessionSummarizeRefusedError>()(
++  "SessionSummarizeRefusedError",
++  {
++    message: Schema.String,
++    reason: Schema.Literals(["v2-window", "empty-window", "empty-material", "indeterminate"]),
++    runner: Schema.Literals(["v2", "legacy", "unknown"]),
++    window: Schema.optional(Schema.Number),
++  },
++  { httpApiStatus: 409 },
++) {}
++
+ export class McpServerNotFoundError extends Schema.TaggedErrorClass<McpServerNotFoundError>()(
+   "McpServerNotFoundError",
+   {
 diff --git c/packages/opencode/src/server/routes/instance/httpapi/groups/global.ts i/packages/opencode/src/server/routes/instance/httpapi/groups/global.ts
 index 5dded3acf3be0a3e41a9817a9477c439a8ccf97f..521f9a7096759160a8ae90e276a9ec9138d55a63 100644
 --- c/packages/opencode/src/server/routes/instance/httpapi/groups/global.ts
@@ -67,19 +95,25 @@ index 5dded3acf3be0a3e41a9817a9477c439a8ccf97f..521f9a7096759160a8ae90e276a9ec91
        ),
        HttpApiEndpoint.get("configGet", GlobalPaths.config, {
 diff --git c/packages/opencode/src/server/routes/instance/httpapi/groups/session.ts i/packages/opencode/src/server/routes/instance/httpapi/groups/session.ts
-index 959a303dc964e97c02056ea634213b39d9da3f08..804ff946fd4cdd672a6f7de5163991a656b9b1c2 100644
+index 959a303dc964e97c02056ea634213b39d9da3f08..9f79660ead9dac8ed064fd260ca28ccaaaea2f32 100644
 --- c/packages/opencode/src/server/routes/instance/httpapi/groups/session.ts
 +++ i/packages/opencode/src/server/routes/instance/httpapi/groups/session.ts
-@@ -20,7 +20,7 @@ import {
+@@ -20,7 +20,13 @@ import {
    WorkspaceRoutingQuery,
    WorkspaceRoutingQueryFields,
  } from "../middleware/workspace-routing"
 -import { ApiNotFoundError, PermissionNotFoundError, SessionBusyError } from "../errors"
-+import { ApiNotFoundError, PermissionNotFoundError, ProjectSlashCommandError, SessionBusyError } from "../errors"
++import {
++  ApiNotFoundError,
++  PermissionNotFoundError,
++  ProjectSlashCommandError,
++  SessionBusyError,
++  SessionSummarizeRefusedError,
++} from "../errors"
  import { described } from "./metadata"
  import { QueryBoolean } from "./query"
  import { ProviderV2 } from "@opencode-ai/core/provider"
-@@ -35,6 +35,10 @@ export const ListQuery = Schema.Struct({
+@@ -35,6 +41,10 @@ export const ListQuery = Schema.Struct({
    start: Schema.optional(Schema.NumberFromString),
    search: Schema.optional(Schema.String),
    limit: Schema.optional(Schema.NumberFromString),
@@ -90,7 +124,7 @@ index 959a303dc964e97c02056ea634213b39d9da3f08..804ff946fd4cdd672a6f7de5163991a6
  })
  export const DiffQuery = Schema.Struct({
    ...WorkspaceRoutingQueryFields,
-@@ -70,6 +74,7 @@ export const SummarizePayload = Schema.Struct({
+@@ -70,6 +80,7 @@ export const SummarizePayload = Schema.Struct({
  export const PromptPayload = Schema.Struct(Struct.omit(SessionPrompt.PromptInput.fields, ["sessionID"]))
  export const CommandPayload = Schema.Struct(Struct.omit(SessionPrompt.CommandInput.fields, ["sessionID"]))
  export const ShellPayload = Schema.Struct(Struct.omit(SessionPrompt.ShellInput.fields, ["sessionID"]))
@@ -98,7 +132,7 @@ index 959a303dc964e97c02056ea634213b39d9da3f08..804ff946fd4cdd672a6f7de5163991a6
  export const RevertPayload = Schema.Struct(Struct.omit(SessionRevert.RevertInput.fields, ["sessionID"]))
  export const PermissionResponsePayload = Schema.Struct({
    response: PermissionV1.Reply,
-@@ -252,14 +257,14 @@ export const SessionApi = HttpApi.make("session")
+@@ -252,14 +263,14 @@ export const SessionApi = HttpApi.make("session")
          ),
          HttpApiEndpoint.post("abort", SessionPaths.abort, {
            params: { sessionID: SessionID },
@@ -115,7 +149,16 @@ index 959a303dc964e97c02056ea634213b39d9da3f08..804ff946fd4cdd672a6f7de5163991a6
            }),
          ),
          HttpApiEndpoint.post("init", SessionPaths.init, {
-@@ -345,7 +350,7 @@ export const SessionApi = HttpApi.make("session")
+@@ -305,7 +316,7 @@ export const SessionApi = HttpApi.make("session")
+           query: WorkspaceRoutingQuery,
+           payload: SummarizePayload,
+           success: described(Schema.Boolean, "Summarized session"),
+-          error: [HttpApiError.BadRequest, ApiNotFoundError],
++          error: [HttpApiError.BadRequest, ApiNotFoundError, SessionSummarizeRefusedError],
+         }).annotateMerge(
+           OpenApi.annotations({
+             identifier: "session.summarize",
+@@ -345,7 +356,7 @@ export const SessionApi = HttpApi.make("session")
            query: WorkspaceRoutingQuery,
            payload: CommandPayload,
            success: described(SessionV1.WithParts, "Created message"),
@@ -720,15 +763,16 @@ index e297bdd0a84310fe521a3a30945a1c95333bdfeb..f797c97c24fc2eadba6a0932e3a1ecfa
 +  )
 +}
 diff --git c/packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts i/packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts
-index 662585020a643d5d2e933a9f74e391d32a7afac7..0d124dae44a9c0441763e3f452ed0a339117ffc1 100644
+index 662585020a643d5d2e933a9f74e391d32a7afac7..def61a81c75c102857a377f4060df7e3ca5a25af 100644
 --- c/packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts
 +++ i/packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts
-@@ -1,3 +1,4 @@
+@@ -1,3 +1,5 @@
++import { Database } from "@opencode-ai/core/database/database"
 +import { SessionExecution } from "@opencode-ai/core/session/execution"
  import { PermissionV1 } from "@opencode-ai/core/v1/permission"
  import { Agent } from "@/agent/agent"
  import { SessionV1 } from "@opencode-ai/core/v1/session"
-@@ -8,7 +9,7 @@ import { SessionShare } from "@/share/session"
+@@ -8,17 +10,19 @@ import { SessionShare } from "@/share/session"
  import { Session } from "@/session/session"
  import { SessionCompaction } from "@/session/compaction"
  import { MessageV2 } from "@/session/message-v2"
@@ -737,7 +781,8 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..0d124dae44a9c0441763e3f452ed0a33
  import { SessionRevert } from "@/session/revert"
  import { SessionRunState } from "@/session/run-state"
  import { SessionStatus } from "@/session/status"
-@@ -16,9 +17,10 @@ import { SessionSummary } from "@/session/summary"
++import { SessionProjection } from "@/session/projection"
+ import { SessionSummary } from "@/session/summary"
  import { Todo } from "@/session/todo"
  import { MessageID, PartID, SessionID } from "@/session/schema"
  import { NamedError } from "@opencode-ai/core/util/error"
@@ -749,7 +794,7 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..0d124dae44a9c0441763e3f452ed0a33
  import { HttpServerRequest, HttpServerResponse } from "effect/unstable/http"
  import { HttpApiBuilder, HttpApiError, HttpApiSchema } from "effect/unstable/httpapi"
  import { InstanceHttpApi } from "../api"
-@@ -32,11 +34,12 @@ import {
+@@ -32,13 +36,23 @@ import {
    PermissionResponsePayload,
    PromptPayload,
    RevertPayload,
@@ -759,11 +804,22 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..0d124dae44a9c0441763e3f452ed0a33
    UpdatePayload,
  } from "../groups/session"
 -import { PermissionNotFoundError } from "../errors"
-+import { PermissionNotFoundError, ProjectSlashCommandError } from "../errors"
++import { PermissionNotFoundError, ProjectSlashCommandError, SessionSummarizeRefusedError } from "../errors"
  import * as SessionError from "./session-errors"
  
++type RefusalReason = "v2-window" | "empty-window" | "empty-material" | "indeterminate"
++
++const REFUSAL_MESSAGES: Record<RefusalReason, string> = {
++  "v2-window": "This session runs on the V2 history projection and manual compaction is not available for it yet",
++  "empty-window": "This session has no history to summarize",
++  "empty-material": "The applicable history window has no summarizable material",
++  indeterminate: "The applicable history window could not be determined",
++}
++
  const tryParseJson = (text: string) =>
-@@ -53,6 +56,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+   Effect.try({
+     try: () => JSON.parse(text) as unknown,
+@@ -53,6 +67,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
      const revertSvc = yield* SessionRevert.Service
      const compactSvc = yield* SessionCompaction.Service
      const runState = yield* SessionRunState.Service
@@ -771,7 +827,7 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..0d124dae44a9c0441763e3f452ed0a33
      const agentSvc = yield* Agent.Service
      const permissionSvc = yield* Permission.Service
      const statusSvc = yield* SessionStatus.Service
-@@ -71,11 +75,17 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -71,11 +86,17 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
          start: ctx.query.start,
          search: ctx.query.search,
          limit: ctx.query.limit,
@@ -790,7 +846,7 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..0d124dae44a9c0441763e3f452ed0a33
      })
  
      const requireSession = Effect.fn("SessionHttpApi.requireSession")(function* (sessionID: SessionID) {
-@@ -100,7 +110,11 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -100,7 +121,11 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
        params: { sessionID: SessionID }
        query: typeof DiffQuery.Type
      }) {
@@ -803,7 +859,7 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..0d124dae44a9c0441763e3f452ed0a33
      })
  
      const messages = Effect.fn("SessionHttpApi.messages")(function* (ctx: {
-@@ -229,7 +243,8 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -229,7 +254,8 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
        return yield* fork({ params: ctx.params, payload })
      })
  
@@ -813,23 +869,92 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..0d124dae44a9c0441763e3f452ed0a33
        yield* promptSvc.cancel(ctx.params.sessionID)
        return true
      })
-@@ -274,6 +289,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -270,17 +296,60 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+       return yield* requireSession(ctx.params.sessionID)
+     })
+ 
++    // The manual route must never summarize a window the session does not
++    // run on, so the applicable projection is decided from durable evidence
++    // before any effect: projected V2 messages, admitted inbox inputs and an
++    // active V2 execution all outrank the legacy table.
++    const classify = Effect.fn("SessionHttpApi.classifySummarize")(function* (sessionID: SessionID) {
++      const { db } = yield* Database.Service
++      const evidence = yield* SessionProjection.v2(db, sessionID).pipe(Effect.catchCause(() => Effect.succeed(undefined)))
++      const legacy = yield* SessionError.mapStorageNotFound(session.messages({ sessionID }))
++      if (evidence === undefined) return { runner: "unknown", reason: "indeterminate", window: 0 } as const
++      if (evidence.messages > 0 || evidence.pending > 0 || (yield* execution.active).has(sessionID))
++        return { runner: "v2", reason: "v2-window", window: evidence.messages } as const
++      if (legacy.length === 0) return { runner: "unknown", reason: "empty-window", window: 0 } as const
++      return { runner: "legacy", window: legacy.length } as const
++    })
++
++    const refuse = Effect.fn("SessionHttpApi.refuseSummarize")(function* (
++      sessionID: SessionID,
++      input: { runner: "v2" | "legacy" | "unknown"; reason: RefusalReason; window: number },
++    ) {
++      yield* Effect.logWarning("manual compaction refused", {
++        "session.id": sessionID,
++        runner: input.runner,
++        reason: input.reason,
++        window: input.window,
++      })
++      return yield* new SessionSummarizeRefusedError({
++        message: REFUSAL_MESSAGES[input.reason],
++        reason: input.reason,
++        runner: input.runner,
++        window: input.window,
++      })
++    })
++
+     const summarize = Effect.fn("SessionHttpApi.summarize")(function* (ctx: {
        params: { sessionID: SessionID }
        payload: typeof SummarizePayload.Type
      }) {
+-      yield* revertSvc.cleanup(yield* requireSession(ctx.params.sessionID))
+-      const messages = yield* SessionError.mapStorageNotFound(session.messages({ sessionID: ctx.params.sessionID }))
 +      return yield* promptSvc.guard(ctx.params.sessionID, Effect.gen(function* () {
-       yield* revertSvc.cleanup(yield* requireSession(ctx.params.sessionID))
-       const messages = yield* SessionError.mapStorageNotFound(session.messages({ sessionID: ctx.params.sessionID }))
++      const sessionID = ctx.params.sessionID
++      const initial = yield* classify(sessionID)
++      if (initial.runner !== "legacy") return yield* refuse(sessionID, initial)
++
++      const messages = yield* SessionError.mapStorageNotFound(session.messages({ sessionID }))
        const defaultAgent = yield* agentSvc.defaultAgent()
-@@ -290,6 +306,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+       const currentAgent = messages.findLast((message) => message.info.role === "user")?.info.agent ?? defaultAgent
++      yield* revertSvc.cleanup(yield* requireSession(sessionID))
+ 
+-      yield* compactSvc.create({
+-        sessionID: ctx.params.sessionID,
++      // The history can move to the V2 projection while the request waits, so
++      // the window is verified again right before the marker and the loop.
++      const started = yield* classify(sessionID)
++      if (started.runner !== "legacy") return yield* refuse(sessionID, started)
++
++      const markerID = yield* compactSvc.create({
++        sessionID,
+         agent: currentAgent,
+         model: {
+           providerID: ctx.payload.providerID,
+@@ -288,8 +357,18 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+         },
+         auto: ctx.payload.auto ?? false,
        })
-       yield* promptSvc.loop({ sessionID: ctx.params.sessionID })
+-      yield* promptSvc.loop({ sessionID: ctx.params.sessionID })
++      yield* promptSvc.loop({ sessionID })
++
++      // The compaction refuses before the provider when the serialized window
++      // has no summarizable material, so a missing summary is a refusal and
++      // not a published boundary.
++      const published = yield* SessionError.mapStorageNotFound(session.messages({ sessionID }))
++      const summary = published.find(
++        (message) => message.info.role === "assistant" && message.info.summary && message.info.parentID === markerID,
++      )
++      if (!summary) return yield* refuse(sessionID, { runner: "legacy", reason: "empty-material", window: initial.window })
        return true
 +      })).pipe(Effect.catchTag("SessionAdmission.Closed", () => Effect.fail(new HttpApiError.BadRequest({}))))
      })
  
      const prompt = Effect.fn("SessionHttpApi.prompt")(function* (ctx: {
-@@ -313,9 +330,14 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -313,9 +392,14 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
        payload: typeof PromptPayload.Type
      }) {
        yield* requireSession(ctx.params.sessionID)
@@ -845,7 +970,7 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..0d124dae44a9c0441763e3f452ed0a33
              yield* Effect.logError("prompt_async failed", { sessionID: ctx.params.sessionID, cause })
              yield* events.publish(Session.Event.Error, {
                sessionID: ctx.params.sessionID,
-@@ -325,6 +347,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -325,6 +409,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
          ),
          Effect.forkIn(scope, { startImmediately: true }),
        )
@@ -853,7 +978,7 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..0d124dae44a9c0441763e3f452ed0a33
        return HttpApiSchema.NoContent.make()
      })
  
-@@ -334,8 +357,14 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -334,8 +419,14 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
      }) {
        yield* requireSession(ctx.params.sessionID)
        return yield* promptSvc
@@ -870,7 +995,7 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..0d124dae44a9c0441763e3f452ed0a33
      })
  
      const shell = Effect.fn("SessionHttpApi.shell")(function* (ctx: {
-@@ -343,7 +372,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -343,7 +434,7 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
        payload: typeof ShellPayload.Type
      }) {
        yield* requireSession(ctx.params.sessionID)
@@ -879,7 +1004,7 @@ index 662585020a643d5d2e933a9f74e391d32a7afac7..0d124dae44a9c0441763e3f452ed0a33
      })
  
      const revert = Effect.fn("SessionHttpApi.revert")(function* (ctx: {
-@@ -351,11 +380,15 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
+@@ -351,11 +442,15 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session",
        payload: typeof RevertPayload.Type
      }) {
        yield* requireSession(ctx.params.sessionID)

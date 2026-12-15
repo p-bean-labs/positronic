@@ -1,3 +1,4 @@
+import { Database } from "@opencode-ai/core/database/database"
 import { SessionExecution } from "@opencode-ai/core/session/execution"
 import { PermissionV1 } from "@opencode-ai/core/v1/permission"
 import { Agent } from "@/agent/agent"
@@ -13,6 +14,7 @@ import { ProjectSlashError, SessionPrompt } from "@/session/prompt"
 import { SessionRevert } from "@/session/revert"
 import { SessionRunState } from "@/session/run-state"
 import { SessionStatus } from "@/session/status"
+import { SessionProjection } from "@/session/projection"
 import { SessionSummary } from "@/session/summary"
 import { Todo } from "@/session/todo"
 import { MessageID, PartID, SessionID } from "@/session/schema"
@@ -39,8 +41,17 @@ import {
   SummarizePayload,
   UpdatePayload,
 } from "../groups/session"
-import { PermissionNotFoundError, ProjectSlashCommandError } from "../errors"
+import { PermissionNotFoundError, ProjectSlashCommandError, SessionSummarizeRefusedError } from "../errors"
 import * as SessionError from "./session-errors"
+
+type RefusalReason = "v2-window" | "empty-window" | "empty-material" | "indeterminate"
+
+const REFUSAL_MESSAGES: Record<RefusalReason, string> = {
+  "v2-window": "This session runs on the V2 history projection and manual compaction is not available for it yet",
+  "empty-window": "This session has no history to summarize",
+  "empty-material": "The applicable history window has no summarizable material",
+  indeterminate: "The applicable history window could not be determined",
+}
 
 const tryParseJson = (text: string) =>
   Effect.try({
@@ -285,18 +296,60 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session", 
       return yield* requireSession(ctx.params.sessionID)
     })
 
+    // The manual route must never summarize a window the session does not
+    // run on, so the applicable projection is decided from durable evidence
+    // before any effect: projected V2 messages, admitted inbox inputs and an
+    // active V2 execution all outrank the legacy table.
+    const classify = Effect.fn("SessionHttpApi.classifySummarize")(function* (sessionID: SessionID) {
+      const { db } = yield* Database.Service
+      const evidence = yield* SessionProjection.v2(db, sessionID).pipe(Effect.catchCause(() => Effect.succeed(undefined)))
+      const legacy = yield* SessionError.mapStorageNotFound(session.messages({ sessionID }))
+      if (evidence === undefined) return { runner: "unknown", reason: "indeterminate", window: 0 } as const
+      if (evidence.messages > 0 || evidence.pending > 0 || (yield* execution.active).has(sessionID))
+        return { runner: "v2", reason: "v2-window", window: evidence.messages } as const
+      if (legacy.length === 0) return { runner: "unknown", reason: "empty-window", window: 0 } as const
+      return { runner: "legacy", window: legacy.length } as const
+    })
+
+    const refuse = Effect.fn("SessionHttpApi.refuseSummarize")(function* (
+      sessionID: SessionID,
+      input: { runner: "v2" | "legacy" | "unknown"; reason: RefusalReason; window: number },
+    ) {
+      yield* Effect.logWarning("manual compaction refused", {
+        "session.id": sessionID,
+        runner: input.runner,
+        reason: input.reason,
+        window: input.window,
+      })
+      return yield* new SessionSummarizeRefusedError({
+        message: REFUSAL_MESSAGES[input.reason],
+        reason: input.reason,
+        runner: input.runner,
+        window: input.window,
+      })
+    })
+
     const summarize = Effect.fn("SessionHttpApi.summarize")(function* (ctx: {
       params: { sessionID: SessionID }
       payload: typeof SummarizePayload.Type
     }) {
       return yield* promptSvc.guard(ctx.params.sessionID, Effect.gen(function* () {
-      yield* revertSvc.cleanup(yield* requireSession(ctx.params.sessionID))
-      const messages = yield* SessionError.mapStorageNotFound(session.messages({ sessionID: ctx.params.sessionID }))
+      const sessionID = ctx.params.sessionID
+      const initial = yield* classify(sessionID)
+      if (initial.runner !== "legacy") return yield* refuse(sessionID, initial)
+
+      const messages = yield* SessionError.mapStorageNotFound(session.messages({ sessionID }))
       const defaultAgent = yield* agentSvc.defaultAgent()
       const currentAgent = messages.findLast((message) => message.info.role === "user")?.info.agent ?? defaultAgent
+      yield* revertSvc.cleanup(yield* requireSession(sessionID))
 
-      yield* compactSvc.create({
-        sessionID: ctx.params.sessionID,
+      // The history can move to the V2 projection while the request waits, so
+      // the window is verified again right before the marker and the loop.
+      const started = yield* classify(sessionID)
+      if (started.runner !== "legacy") return yield* refuse(sessionID, started)
+
+      const markerID = yield* compactSvc.create({
+        sessionID,
         agent: currentAgent,
         model: {
           providerID: ctx.payload.providerID,
@@ -304,7 +357,16 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session", 
         },
         auto: ctx.payload.auto ?? false,
       })
-      yield* promptSvc.loop({ sessionID: ctx.params.sessionID })
+      yield* promptSvc.loop({ sessionID })
+
+      // The compaction refuses before the provider when the serialized window
+      // has no summarizable material, so a missing summary is a refusal and
+      // not a published boundary.
+      const published = yield* SessionError.mapStorageNotFound(session.messages({ sessionID }))
+      const summary = published.find(
+        (message) => message.info.role === "assistant" && message.info.summary && message.info.parentID === markerID,
+      )
+      if (!summary) return yield* refuse(sessionID, { runner: "legacy", reason: "empty-material", window: initial.window })
       return true
       })).pipe(Effect.catchTag("SessionAdmission.Closed", () => Effect.fail(new HttpApiError.BadRequest({}))))
     })

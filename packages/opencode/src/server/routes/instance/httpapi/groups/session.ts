@@ -20,7 +20,13 @@ import {
   WorkspaceRoutingQuery,
   WorkspaceRoutingQueryFields,
 } from "../middleware/workspace-routing"
-import { ApiNotFoundError, PermissionNotFoundError, ProjectSlashCommandError, SessionBusyError } from "../errors"
+import {
+  ApiNotFoundError,
+  PermissionNotFoundError,
+  ProjectSlashCommandError,
+  SessionBusyError,
+  SessionSummarizeRefusedError,
+} from "../errors"
 import { described } from "./metadata"
 import { QueryBoolean } from "./query"
 import { ProviderV2 } from "@opencode-ai/core/provider"
@@ -310,7 +316,7 @@ export const SessionApi = HttpApi.make("session")
           query: WorkspaceRoutingQuery,
           payload: SummarizePayload,
           success: described(Schema.Boolean, "Summarized session"),
-          error: [HttpApiError.BadRequest, ApiNotFoundError],
+          error: [HttpApiError.BadRequest, ApiNotFoundError, SessionSummarizeRefusedError],
         }).annotateMerge(
           OpenApi.annotations({
             identifier: "session.summarize",

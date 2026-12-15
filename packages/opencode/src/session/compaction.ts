@@ -1,3 +1,4 @@
+import { Database } from "@opencode-ai/core/database/database"
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
 import { SessionV1 } from "@opencode-ai/core/v1/session"
 import { ConfigV1 } from "@opencode-ai/core/v1/config/config"
@@ -5,6 +6,7 @@ import { Session } from "./session"
 import { SessionID, MessageID, PartID } from "./schema"
 import { Provider } from "@/provider/provider"
 import { MessageV2 } from "./message-v2"
+import { SessionProjection } from "./projection"
 import { Token } from "@/util/token"
 import { SessionProcessor } from "./processor"
 import { Agent } from "@/agent/agent"
@@ -181,7 +183,7 @@ export interface Interface {
     model: { providerID: ProviderV2.ID; modelID: ModelV2.ID }
     auto: boolean
     overflow?: boolean
-  }) => Effect.Effect<void>
+  }) => Effect.Effect<MessageID>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/SessionCompaction") {}
@@ -199,6 +201,7 @@ const layer = Layer.effect(
     const provider = yield* Provider.Service
     const events = yield* EventV2Bridge.Service
     const flags = yield* RuntimeFlags.Service
+    const { db } = yield* Database.Service
 
     const isOverflow = Effect.fn("SessionCompaction.isOverflow")(function* (input: {
       tokens: SessionV1.Assistant["tokens"]
@@ -389,6 +392,32 @@ const layer = Layer.effect(
         ]
           .filter(Boolean)
           .join("\n\n")
+      // The window is verified again right before the provider call: the
+      // history can move to the V2 projection after the request was admitted,
+      // and selection plus hooks can leave the serialized conversation without
+      // summarizable material. Either case refuses without calling the model
+      // and without publishing a boundary, so the temporary marker is removed.
+      const evidence = yield* SessionProjection.v2(db, input.sessionID).pipe(
+        Effect.catchCause(() => Effect.succeed(undefined)),
+      )
+      const movedToV2 = evidence === undefined || evidence.messages > 0 || evidence.pending > 0
+      const material =
+        conversation.trim().length > 0 ||
+        previousSummary !== undefined ||
+        compacting.prompt !== undefined ||
+        compacting.context.length > 0
+      if (movedToV2 || !material) {
+        yield* Effect.logWarning("compaction refused", {
+          "session.id": input.sessionID,
+          runner: "legacy",
+          reason: movedToV2 ? "v2-window" : "empty-material",
+          window: selected.head.length,
+          auto: input.auto,
+        })
+        yield* session.removeMessage({ sessionID: input.sessionID, messageID: input.parentID })
+        return "stop"
+      }
+
       const ctx = yield* InstanceState.context
       const msg: SessionV1.Assistant = {
         id: MessageID.ascending(),
@@ -579,6 +608,7 @@ const layer = Layer.effect(
         auto: input.auto,
         overflow: input.overflow,
       })
+      return msg.id
     })
 
     return Service.of({
@@ -602,6 +632,7 @@ export const node = LayerNode.make({
     Provider.node,
     EventV2Bridge.node,
     RuntimeFlags.node,
+    Database.node,
   ],
 })
 

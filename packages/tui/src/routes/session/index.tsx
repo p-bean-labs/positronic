@@ -822,7 +822,7 @@ export function Session() {
         name: "compact",
         aliases: ["summarize"],
       },
-      run: () => {
+      run: async () => {
         const selectedModel = local.model.current()
         if (!selectedModel) {
           toast.show({
@@ -832,11 +832,26 @@ export function Session() {
           })
           return
         }
-        void sdk.client.session.summarize({
-          sessionID: route.sessionID,
-          modelID: selectedModel.modelID,
-          providerID: selectedModel.providerID,
-        })
+        // /compact, /summarize and the shortcut share this single flow: the
+        // server decides whether the applicable window can be summarized, so a
+        // refusal, timeout or transport failure ends the attempt with the
+        // server decision as feedback and never falls back to another route.
+        await sdk.client.session
+          .summarize(
+            {
+              sessionID: route.sessionID,
+              modelID: selectedModel.modelID,
+              providerID: selectedModel.providerID,
+            },
+            { throwOnError: true },
+          )
+          .catch((error) => {
+            toast.show({
+              variant: "error",
+              message: errorMessage(error),
+              duration: 6000,
+            })
+          })
         dialog.clear()
       },
     },

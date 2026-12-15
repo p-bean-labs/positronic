@@ -149,6 +149,27 @@ export class PermissionNotFoundError extends Schema.TaggedErrorClass<PermissionN
   { httpApiStatus: 404 },
 ) {}
 
+/**
+ * The manual compaction route refused the request before producing effects.
+ *
+ * The reason tells the client which window applied: `v2-window` when the
+ * session already runs on the V2 projection, `empty-window` when no history
+ * exists, `empty-material` when the serialized legacy window lost its
+ * summarizable content, and `indeterminate` when the evidence could not be
+ * read. No provider call and no new compaction boundary result from any of
+ * them.
+ */
+export class SessionSummarizeRefusedError extends Schema.TaggedErrorClass<SessionSummarizeRefusedError>()(
+  "SessionSummarizeRefusedError",
+  {
+    message: Schema.String,
+    reason: Schema.Literals(["v2-window", "empty-window", "empty-material", "indeterminate"]),
+    runner: Schema.Literals(["v2", "legacy", "unknown"]),
+    window: Schema.optional(Schema.Number),
+  },
+  { httpApiStatus: 409 },
+) {}
+
 export class McpServerNotFoundError extends Schema.TaggedErrorClass<McpServerNotFoundError>()(
   "McpServerNotFoundError",
   {
