@@ -18663,7 +18663,7 @@ index c3f25ab0dfc395295f46637debe31960bec2cd29..9b3fe90b86933098551d22fe18419453
        )
    }),
 diff --git c/packages/server/src/handlers/session.ts i/packages/server/src/handlers/session.ts
-index 5b7d354b04fc32567e41582e6a8e74537be6e57d..ce7936073e0a31168f0593bdb44534ce5fe91098 100644
+index 5b7d354b04fc32567e41582e6a8e74537be6e57d..ff1b8a0b1d4232e5e5bdb582a2931da677626c22 100644
 --- c/packages/server/src/handlers/session.ts
 +++ i/packages/server/src/handlers/session.ts
 @@ -6,7 +6,9 @@ import { SessionsCursor } from "@opencode-ai/protocol/groups/session"
@@ -18758,7 +18758,7 @@ index 5b7d354b04fc32567e41582e6a8e74537be6e57d..ce7936073e0a31168f0593bdb44534ce
 +                conflict: "This operation identity conflicts with another request",
 +              }[error.reason]
 +              if (error.reason === "busy" || error.reason === "delegated")
-+                return Effect.fail(new ConflictError({ message, resource: error.sessionID }))
++                return Effect.fail(new ConflictError({ message, resource: error.sessionID, kind: error.reason }))
 +              if (error.reason === "running" || error.reason === "conflict")
 +                return Effect.fail(new ConflictError({ message, resource: error.sessionID, kind: error.reason }))
 +              if (error.reason === "failed") return Effect.fail(new UnknownError({ message }))

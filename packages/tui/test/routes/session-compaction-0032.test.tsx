@@ -8,9 +8,8 @@
  * assistant turn, so a completed V2 compaction never reaches the screen and
  * never shows up in the paginated history either.
  *
- * The regressions assert the behavior the defect breaks and are marked
- * `failing`, so they pass while the defect exists and ask for the marker to
- * be removed once the compaction reaches the transcript.
+ * The regressions assert the behavior the defect broke. The markers are
+ * gone: the compaction reaches the transcript as a line of its own.
  */
 import { expect, test } from "bun:test"
 import { adaptV2Message } from "../../src/context/sync"
@@ -48,7 +47,7 @@ const assistantMessage = {
   content: [{ id: "prt_0032", type: "text", text: "PLAN32-ANSWER" }],
 }
 
-test.failing("a completed V2 compaction becomes a transcript row", () => {
+test("a completed V2 compaction becomes a transcript row", () => {
   const adapted = adaptV2Message(sessionID, compactionMessage)
 
   expect(adapted?.info.id).toBe(compactionID)
@@ -76,7 +75,7 @@ test("a compaction never becomes a fake user or assistant turn", () => {
   expect(adapted?.info.role).not.toBe("assistant")
 })
 
-test.failing("the paginated V2 history keeps a completed compaction", async () => {
+test("the paginated V2 history keeps a completed compaction", async () => {
   await using tmp = await tmpdir()
   await Bun.write(tmp.path + "/kv.json", "{}")
   const { app, sync } = await mount((url) => {
@@ -93,7 +92,8 @@ test.failing("the paginated V2 history keeps a completed compaction", async () =
     return undefined
   }, tmp.path)
   try {
-    await wait(() => (sync.data.message[sessionID]?.length ?? 0) >= 2)
+    await sync.session.sync(sessionID)
+    await wait(() => (sync.data.message[sessionID]?.length ?? 0) >= 3)
     expect(sync.data.message[sessionID]?.some((message) => message.id === compactionID)).toBe(true)
     expect(sync.data.part[compactionID]?.some((part) => part.type === "compaction")).toBe(true)
   } finally {

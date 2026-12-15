@@ -38,6 +38,14 @@ import { useKV } from "./kv"
 import { usePermission } from "./permission"
 import { operationFromStructured } from "../util/operation"
 import { toolDisplayMetadata } from "../util/tool-display"
+import {
+  compactionIndex,
+  mergeCompaction,
+  type CompactionCause,
+  type CompactionRow,
+  type CompactionState,
+  type TranscriptRow,
+} from "../util/compaction"
 
 type PendingQuestion = QuestionRequest & { source?: "v2" }
 
@@ -108,13 +116,14 @@ function search<T>(items: T[], target: string, key: (item: T) => string) {
   return { found: false, index: left }
 }
 
-function compareMessage(a: Message, b: Message) {
+function compareMessage(a: TranscriptRow, b: TranscriptRow) {
   return a.time.created - b.time.created || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 }
 
-export function adaptV2Message(sessionID: string, input: unknown): { info: Message; parts: Part[] } | undefined {
+export function adaptV2Message(sessionID: string, input: unknown): { info: TranscriptRow; parts: Part[] } | undefined {
   if (!input || typeof input !== "object") return undefined
   const value = input as Record<string, unknown>
+  if (value.type === "compaction") return adaptV2Compaction(sessionID, value)
   if (value.type !== "user" && value.type !== "assistant") return undefined
   const time = value.time
   if (!time || typeof time !== "object") return undefined
@@ -179,7 +188,50 @@ export function adaptV2Message(sessionID: string, input: unknown): { info: Messa
   return { info: info as unknown as Message, parts }
 }
 
-function mergeSessionMessages(sessionID: string, legacy: { info: Message; parts: Part[] }[], v2: unknown[]) {
+/**
+ * A compaction of the V2 message list.
+ *
+ * The boundary is a line of its own. It is not a turn of the conversation, so
+ * it never becomes a user message nor an assistant message.
+ */
+function adaptV2Compaction(
+  sessionID: string,
+  value: Record<string, unknown>,
+): { info: CompactionRow; parts: Part[] } | undefined {
+  if (typeof value.id !== "string") return undefined
+  const time = value.time
+  if (!time || typeof time !== "object") return undefined
+  const created = epoch((time as { created?: unknown }).created, 0)
+  const reason = value.reason === "auto" ? "auto" : "manual"
+  return {
+    info: {
+      id: value.id,
+      sessionID,
+      role: "compaction",
+      reason,
+      state: "completed",
+      summary: typeof value.summary === "string" ? value.summary : "",
+      recent: typeof value.recent === "string" ? value.recent : "",
+      messageID: value.id,
+      time: { created, updated: created, completed: created },
+    },
+    parts: [
+      {
+        id: `prt_compaction_${value.id}`,
+        sessionID,
+        messageID: value.id,
+        type: "compaction",
+        auto: reason === "auto",
+      },
+    ],
+  }
+}
+
+function mergeSessionMessages(
+  sessionID: string,
+  legacy: { info: TranscriptRow; parts: Part[] }[],
+  v2: unknown[],
+) {
   const byID = new Map(legacy.map((message) => [message.info.id, message]))
   for (const message of v2) {
     const adapted = adaptV2Message(sessionID, message)
@@ -332,7 +384,7 @@ function legacyToolPart(sessionID: string, messageID: string, item: Record<strin
 
 type HistorySource<Row> = { cursor?: string; skip: number; root?: { rows: Row[]; next?: string } }
 type HistoryCursor = { legacy?: HistorySource<HistoryMessage>; v2?: HistorySource<unknown> }
-type HistoryMessage = { info: Message; parts: Part[] }
+type HistoryMessage = { info: TranscriptRow; parts: Part[] }
 
 const firstHistoryPage: HistoryCursor = { legacy: { skip: 0 }, v2: { skip: 0 } }
 const transcriptCacheLimit = 5
@@ -396,7 +448,7 @@ export const {
         [sessionID: string]: Todo[]
       }
       message: {
-        [sessionID: string]: Message[]
+        [sessionID: string]: TranscriptRow[]
       }
       part: {
         [messageID: string]: Part[]
@@ -565,7 +617,7 @@ export const {
         legacyNext ? legacyRemaining.at(-1)?.info : undefined,
         v2Next ? v2Remaining.at(-1)?.info : undefined,
       ].flatMap((message) => message ? [message] : []).sort(compareMessage).at(-1)
-      const eligible = ({ info }: { info: Message }) => !frontier || compareMessage(info, frontier) >= 0
+      const eligible = ({ info }: { info: TranscriptRow }) => !frontier || compareMessage(info, frontier) >= 0
       const legacyPage = legacyRemaining.filter(eligible)
       const v2Page = v2Remaining.filter(eligible)
       const advance = <Row,>(
@@ -684,6 +736,27 @@ export const {
           )
         })
       }
+    }
+
+    /**
+     * The line of one compaction.
+     *
+     * The line carries the identity of the operator intent and the identity
+     * of the boundary it publishes. Both reach the same line, so the operator
+     * never sees the same compaction twice.
+     */
+    const upsertCompaction = (row: CompactionRow) => {
+      if (!acceptTranscriptEvent(row.sessionID)) return
+      touchMessage(row.sessionID, row.id)
+      const messages = store.message[row.sessionID] ?? []
+      const index = compactionIndex(messages, row)
+      if (index !== -1) {
+        const current = messages[index]
+        if (current.role !== "compaction") return
+        setStore("message", row.sessionID, index, reconcile(mergeCompaction(current, row)))
+        return
+      }
+      setStore("message", row.sessionID, [...messages, row].sort(compareMessage))
     }
 
     const upsertPart = (part: Part) => {
@@ -1307,7 +1380,7 @@ export const {
             "message",
             props.sessionID,
             index,
-            produce((draft: Message) => {
+            produce((draft: TranscriptRow) => {
               if (draft.role !== "assistant") return
               draft.time.completed = millis(props.timestamp)
               draft.finish = props.finish
@@ -1331,7 +1404,7 @@ export const {
             "message",
             props.sessionID,
             index,
-            produce((draft: Message) => {
+            produce((draft: TranscriptRow) => {
               if (draft.role !== "assistant") return
               draft.time.completed = props.timestamp
               draft.error = toLegacyError(props.error)
@@ -1445,6 +1518,106 @@ export const {
               draft.time = { start: draft.time?.start ?? millis(props.timestamp), end: millis(props.timestamp) }
             }),
           )
+          break
+        }
+
+        case "session.next.compaction.started": {
+          const props = event.properties
+          upsertCompaction({
+            id: props.operation?.id ?? props.messageID,
+            sessionID: props.sessionID,
+            role: "compaction",
+            reason: props.reason,
+            state: "running",
+            operationID: props.operation?.id,
+            messageID: props.messageID,
+            time: { created: millis(props.timestamp), updated: millis(props.timestamp) },
+          })
+          break
+        }
+
+        case "session.next.compaction.delta": {
+          const props = event.properties
+          const messages = store.message[props.sessionID] ?? []
+          const index = compactionIndex(messages, { id: props.messageID, messageID: props.messageID })
+          if (index === -1) {
+            // The start of the compaction was not observed. The line still
+            // belongs to the boundary the provider is writing.
+            upsertCompaction({
+              id: props.messageID,
+              sessionID: props.sessionID,
+              role: "compaction",
+              reason: "manual",
+              state: "running",
+              messageID: props.messageID,
+              draft: props.text,
+              time: { created: millis(props.timestamp), updated: millis(props.timestamp) },
+            })
+            break
+          }
+          const current = messages[index]
+          if (current.role !== "compaction") break
+          touchMessage(props.sessionID, current.id)
+          setStore(
+            "message",
+            props.sessionID,
+            index,
+            reconcile(
+              mergeCompaction(current, {
+                ...current,
+                state: "running",
+                draft: (current.draft ?? "") + props.text,
+                time: { created: current.time.created, updated: millis(props.timestamp) },
+              }),
+            ),
+          )
+          break
+        }
+
+        case "session.next.compaction.ended": {
+          const props = event.properties
+          upsertCompaction({
+            id: props.operation?.id ?? props.messageID,
+            sessionID: props.sessionID,
+            role: "compaction",
+            reason: props.reason,
+            state: "completed",
+            operationID: props.operation?.id,
+            messageID: props.messageID,
+            summary: props.text,
+            recent: props.recent,
+            time: { created: millis(props.timestamp), updated: millis(props.timestamp), completed: millis(props.timestamp) },
+          })
+          break
+        }
+
+        case "session.next.compaction.failed": {
+          const props = event.properties
+          upsertCompaction({
+            id: props.operation.id,
+            sessionID: props.sessionID,
+            role: "compaction",
+            reason: props.operation.params.reason,
+            state: "failed",
+            cause: props.cause,
+            operationID: props.operation.id,
+            time: { created: millis(props.timestamp), updated: millis(props.timestamp), completed: millis(props.timestamp) },
+          })
+          break
+        }
+
+        case "session.next.compaction.cancelled": {
+          const props = event.properties
+          upsertCompaction({
+            id: props.operation.id,
+            sessionID: props.sessionID,
+            role: "compaction",
+            reason: props.operation.params.reason,
+            state: "cancelled",
+            cause: "canceled",
+            operationID: props.operation.id,
+            time: { created: millis(props.timestamp), updated: millis(props.timestamp), completed: millis(props.timestamp) },
+          })
           break
         }
 
@@ -1832,6 +2005,61 @@ export const {
           if (!last) return "idle"
           if (last.role === "user") return "working"
           return last.time.completed ? "idle" : "working"
+        },
+        /**
+         * The line of one compaction of a session.
+         *
+         * The client owns the intent before the authority admits it, so the
+         * line appears with the identity the operator sent. Every update
+         * carries that identity, so an update of another session or of
+         * another attempt never reaches this line.
+         */
+        compaction: {
+          intent(input: { sessionID: string; operationID: string }) {
+            const now = Date.now()
+            upsertCompaction({
+              id: input.operationID,
+              sessionID: input.sessionID,
+              role: "compaction",
+              reason: "manual",
+              state: "intent",
+              operationID: input.operationID,
+              time: { created: now, updated: now },
+            })
+          },
+          outcome(input: {
+            sessionID: string
+            operationID: string
+            state: CompactionState
+            cause?: CompactionCause
+          }) {
+            const now = Date.now()
+            upsertCompaction({
+              id: input.operationID,
+              sessionID: input.sessionID,
+              role: "compaction",
+              reason: "manual",
+              state: input.state,
+              cause: input.cause,
+              operationID: input.operationID,
+              time: { created: now, updated: now, completed: now },
+            })
+          },
+          remove(input: { sessionID: string; operationID: string }) {
+            const messages = store.message[input.sessionID] ?? []
+            const index = compactionIndex(messages, {
+              id: input.operationID,
+              operationID: input.operationID,
+            })
+            if (index === -1) return
+            setStore(
+              "message",
+              input.sessionID,
+              produce((draft) => {
+                draft.splice(index, 1)
+              }),
+            )
+          },
         },
         deleted(sessionID: string) {
           deletedRevision()

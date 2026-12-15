@@ -224,7 +224,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                 conflict: "This operation identity conflicts with another request",
               }[error.reason]
               if (error.reason === "busy" || error.reason === "delegated")
-                return Effect.fail(new ConflictError({ message, resource: error.sessionID }))
+                return Effect.fail(new ConflictError({ message, resource: error.sessionID, kind: error.reason }))
               if (error.reason === "running" || error.reason === "conflict")
                 return Effect.fail(new ConflictError({ message, resource: error.sessionID, kind: error.reason }))
               if (error.reason === "failed") return Effect.fail(new UnknownError({ message }))

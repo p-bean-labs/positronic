@@ -2495,10 +2495,20 @@ index c48c751739ce86c84da3f878d13f4cdfc2bb0c35..6d6b2a10375f3ea6bae4274acf37d301
 +  return `${status} ${statusText}`
 +}
 diff --git c/packages/tui/src/component/prompt/move.tsx i/packages/tui/src/component/prompt/move.tsx
-index f3f5a94bf243a55d81f505302c8bada4fc268b28..cad5f6c639cde27a8fccd37a91dc0810efea5870 100644
+index f3f5a94bf243a55d81f505302c8bada4fc268b28..b89dc27dd3d02fc4f5aa7228f0adb7a49a53fe23 100644
 --- c/packages/tui/src/component/prompt/move.tsx
 +++ i/packages/tui/src/component/prompt/move.tsx
-@@ -176,8 +176,8 @@ export function usePromptMove(input: { projectID: () => string | undefined; sess
+@@ -104,6 +104,9 @@ export function usePromptMove(input: { projectID: () => string | undefined; sess
+   function sessionContext(sessionID: string) {
+     const session = sync.session.get(sessionID)
+     const messages = (sync.data.message[sessionID] ?? [])
++      // A compaction line is not a turn of the conversation, so it is not
++      // part of the context of the moved session.
++      .filter((message) => message.role !== "compaction")
+       .slice(-6)
+       .map((message) =>
+         [
+@@ -176,8 +179,8 @@ export function usePromptMove(input: { projectID: () => string | undefined; sess
      if (progress()) setProgress("Submitting prompt")
    }
  
@@ -3892,7 +3902,7 @@ index 93180c6e21da227c1a5b8bd326a11999ed9df140..0ab71a422152b6245982b0c275680fe2
        event: emitter,
        fetch: props.fetch ?? fetch,
 diff --git c/packages/tui/src/context/sync.tsx i/packages/tui/src/context/sync.tsx
-index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca95727e35 100644
+index 71e050d11e68cc87df3dda585a2f0503ef02b189..c9d94bb881f4d1f3e5ddd2d797cbddfa5efd3fcb 100644
 --- c/packages/tui/src/context/sync.tsx
 +++ i/packages/tui/src/context/sync.tsx
 @@ -4,6 +4,8 @@ import type {
@@ -3912,7 +3922,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
  } from "@opencode-ai/sdk/v2"
  import { createStore, produce, reconcile } from "solid-js/store"
  import { useProject } from "./project"
-@@ -28,16 +31,70 @@ import { useTuiStartup } from "./runtime"
+@@ -28,16 +31,78 @@ import { useTuiStartup } from "./runtime"
  import { createSimpleContext } from "./helper"
  import { useExit } from "./exit"
  import { useArgs } from "./args"
@@ -3924,6 +3934,14 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
  import { usePermission } from "./permission"
 +import { operationFromStructured } from "../util/operation"
 +import { toolDisplayMetadata } from "../util/tool-display"
++import {
++  compactionIndex,
++  mergeCompaction,
++  type CompactionCause,
++  type CompactionRow,
++  type CompactionState,
++  type TranscriptRow,
++} from "../util/compaction"
 +
 +type PendingQuestion = QuestionRequest & { source?: "v2" }
  
@@ -3984,18 +4002,21 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
  function search<T>(items: T[], target: string, key: (item: T) => string) {
    let left = 0
    let right = items.length - 1
-@@ -52,10 +109,251 @@ function search<T>(items: T[], target: string, key: (item: T) => string) {
+@@ -51,11 +116,296 @@ function search<T>(items: T[], target: string, key: (item: T) => string) {
+   return { found: false, index: left }
  }
  
- function compareMessage(a: Message, b: Message) {
+-function compareMessage(a: Message, b: Message) {
 -  return a.time.created - b.time.created || a.id.localeCompare(b.id)
++function compareMessage(a: TranscriptRow, b: TranscriptRow) {
 +  return a.time.created - b.time.created || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
  }
  
 -const messageKey = (message: Message) => message.time.created + message.id
-+export function adaptV2Message(sessionID: string, input: unknown): { info: Message; parts: Part[] } | undefined {
++export function adaptV2Message(sessionID: string, input: unknown): { info: TranscriptRow; parts: Part[] } | undefined {
 +  if (!input || typeof input !== "object") return undefined
 +  const value = input as Record<string, unknown>
++  if (value.type === "compaction") return adaptV2Compaction(sessionID, value)
 +  if (value.type !== "user" && value.type !== "assistant") return undefined
 +  const time = value.time
 +  if (!time || typeof time !== "object") return undefined
@@ -4060,7 +4081,50 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
 +  return { info: info as unknown as Message, parts }
 +}
 +
-+function mergeSessionMessages(sessionID: string, legacy: { info: Message; parts: Part[] }[], v2: unknown[]) {
++/**
++ * A compaction of the V2 message list.
++ *
++ * The boundary is a line of its own. It is not a turn of the conversation, so
++ * it never becomes a user message nor an assistant message.
++ */
++function adaptV2Compaction(
++  sessionID: string,
++  value: Record<string, unknown>,
++): { info: CompactionRow; parts: Part[] } | undefined {
++  if (typeof value.id !== "string") return undefined
++  const time = value.time
++  if (!time || typeof time !== "object") return undefined
++  const created = epoch((time as { created?: unknown }).created, 0)
++  const reason = value.reason === "auto" ? "auto" : "manual"
++  return {
++    info: {
++      id: value.id,
++      sessionID,
++      role: "compaction",
++      reason,
++      state: "completed",
++      summary: typeof value.summary === "string" ? value.summary : "",
++      recent: typeof value.recent === "string" ? value.recent : "",
++      messageID: value.id,
++      time: { created, updated: created, completed: created },
++    },
++    parts: [
++      {
++        id: `prt_compaction_${value.id}`,
++        sessionID,
++        messageID: value.id,
++        type: "compaction",
++        auto: reason === "auto",
++      },
++    ],
++  }
++}
++
++function mergeSessionMessages(
++  sessionID: string,
++  legacy: { info: TranscriptRow; parts: Part[] }[],
++  v2: unknown[],
++) {
 +  const byID = new Map(legacy.map((message) => [message.info.id, message]))
 +  for (const message of v2) {
 +    const adapted = adaptV2Message(sessionID, message)
@@ -4213,7 +4277,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
 +
 +type HistorySource<Row> = { cursor?: string; skip: number; root?: { rows: Row[]; next?: string } }
 +type HistoryCursor = { legacy?: HistorySource<HistoryMessage>; v2?: HistorySource<unknown> }
-+type HistoryMessage = { info: Message; parts: Part[] }
++type HistoryMessage = { info: TranscriptRow; parts: Part[] }
 +
 +const firstHistoryPage: HistoryCursor = { legacy: { skip: 0 }, v2: { skip: 0 } }
 +const transcriptCacheLimit = 5
@@ -4238,7 +4302,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
  
  export const {
    context: SyncContext,
-@@ -87,6 +385,7 @@ export const {
+@@ -87,6 +437,7 @@ export const {
        }
        config: Config
        session: Session[]
@@ -4246,7 +4310,16 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
        session_status: {
          [sessionID: string]: SessionStatus
        }
-@@ -132,6 +431,7 @@ export const {
+@@ -97,7 +448,7 @@ export const {
+         [sessionID: string]: Todo[]
+       }
+       message: {
+-        [sessionID: string]: Message[]
++        [sessionID: string]: TranscriptRow[]
+       }
+       part: {
+         [messageID: string]: Part[]
+@@ -132,6 +483,7 @@ export const {
        provider_default: {},
        session: [],
        session_status: {},
@@ -4254,7 +4327,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
        session_diff: {},
        todo: {},
        message: {},
-@@ -148,16 +448,277 @@ export const {
+@@ -148,16 +500,298 @@ export const {
      const sdk = useSDK()
  
      const fullSyncedSessions = new Set<string>()
@@ -4377,7 +4450,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
 +        legacyNext ? legacyRemaining.at(-1)?.info : undefined,
 +        v2Next ? v2Remaining.at(-1)?.info : undefined,
 +      ].flatMap((message) => message ? [message] : []).sort(compareMessage).at(-1)
-+      const eligible = ({ info }: { info: Message }) => !frontier || compareMessage(info, frontier) >= 0
++      const eligible = ({ info }: { info: TranscriptRow }) => !frontier || compareMessage(info, frontier) >= 0
 +      const legacyPage = legacyRemaining.filter(eligible)
 +      const v2Page = v2Remaining.filter(eligible)
 +      const advance = <Row,>(
@@ -4500,6 +4573,27 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
 +      }
 +    }
 +
++    /**
++     * The line of one compaction.
++     *
++     * The line carries the identity of the operator intent and the identity
++     * of the boundary it publishes. Both reach the same line, so the operator
++     * never sees the same compaction twice.
++     */
++    const upsertCompaction = (row: CompactionRow) => {
++      if (!acceptTranscriptEvent(row.sessionID)) return
++      touchMessage(row.sessionID, row.id)
++      const messages = store.message[row.sessionID] ?? []
++      const index = compactionIndex(messages, row)
++      if (index !== -1) {
++        const current = messages[index]
++        if (current.role !== "compaction") return
++        setStore("message", row.sessionID, index, reconcile(mergeCompaction(current, row)))
++        return
++      }
++      setStore("message", row.sessionID, [...messages, row].sort(compareMessage))
++    }
++
 +    const upsertPart = (part: Part) => {
 +      if (historyChanges?.sessionID === part.sessionID) historyChanges.messages.add(part.messageID)
 +      if (!store.message[part.sessionID]?.some((message) => message.id === part.messageID)) {
@@ -4536,7 +4630,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
        if (!kv.get("session_directory_filter_enabled", true)) return { scope: "project" }
        if (!project.data.instance.path.worktree || !project.data.instance.path.directory) return { scope: "project" }
        return {
-@@ -167,18 +728,340 @@ export const {
+@@ -167,18 +801,340 @@ export const {
        }
      }
  
@@ -4882,7 +4976,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
            const requests = store.permission[event.properties.sessionID]
            if (!requests) break
            const match = search(requests, event.properties.requestID, (r) => r.id)
-@@ -193,39 +1076,38 @@ export const {
+@@ -193,39 +1149,38 @@ export const {
            break
          }
  
@@ -4948,7 +5042,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
            const requests = store.question[event.properties.sessionID]
            if (!requests) break
            const match = search(requests, event.properties.requestID, (r) => r.id)
-@@ -240,8 +1122,12 @@ export const {
+@@ -240,8 +1195,12 @@ export const {
            break
          }
  
@@ -4962,7 +5056,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
            const requests = store.question[request.sessionID]
            if (!requests) {
              setStore("question", request.sessionID, [request])
-@@ -263,14 +1149,18 @@ export const {
+@@ -263,14 +1222,18 @@ export const {
          }
  
          case "todo.updated":
@@ -4981,7 +5075,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
            const result = search(store.session, event.properties.info.id, (s) => s.id)
            if (result.found) {
              setStore(
-@@ -283,9 +1173,18 @@ export const {
+@@ -283,9 +1246,18 @@ export const {
            break
          }
          case "session.updated": {
@@ -5000,7 +5094,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
              break
            }
            setStore(
-@@ -298,6 +1197,9 @@ export const {
+@@ -298,6 +1270,9 @@ export const {
          }
  
          case "session.next.moved": {
@@ -5010,7 +5104,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
            const result = search(store.session, event.properties.sessionID, (s) => s.id)
            if (!result.found) break
            setStore(
-@@ -313,56 +1215,330 @@ export const {
+@@ -313,56 +1288,430 @@ export const {
            break
          }
  
@@ -5144,7 +5238,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
 +            "message",
 +            props.sessionID,
 +            index,
-+            produce((draft: Message) => {
++            produce((draft: TranscriptRow) => {
 +              if (draft.role !== "assistant") return
 +              draft.time.completed = millis(props.timestamp)
 +              draft.finish = props.finish
@@ -5168,7 +5262,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
 +            "message",
 +            props.sessionID,
 +            index,
-+            produce((draft: Message) => {
++            produce((draft: TranscriptRow) => {
 +              if (draft.role !== "assistant") return
 +              draft.time.completed = props.timestamp
 +              draft.error = toLegacyError(props.error)
@@ -5285,6 +5379,106 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
 +          break
 +        }
 +
++        case "session.next.compaction.started": {
++          const props = event.properties
++          upsertCompaction({
++            id: props.operation?.id ?? props.messageID,
++            sessionID: props.sessionID,
++            role: "compaction",
++            reason: props.reason,
++            state: "running",
++            operationID: props.operation?.id,
++            messageID: props.messageID,
++            time: { created: millis(props.timestamp), updated: millis(props.timestamp) },
++          })
++          break
++        }
++
++        case "session.next.compaction.delta": {
++          const props = event.properties
++          const messages = store.message[props.sessionID] ?? []
++          const index = compactionIndex(messages, { id: props.messageID, messageID: props.messageID })
++          if (index === -1) {
++            // The start of the compaction was not observed. The line still
++            // belongs to the boundary the provider is writing.
++            upsertCompaction({
++              id: props.messageID,
++              sessionID: props.sessionID,
++              role: "compaction",
++              reason: "manual",
++              state: "running",
++              messageID: props.messageID,
++              draft: props.text,
++              time: { created: millis(props.timestamp), updated: millis(props.timestamp) },
++            })
++            break
++          }
++          const current = messages[index]
++          if (current.role !== "compaction") break
++          touchMessage(props.sessionID, current.id)
++          setStore(
++            "message",
++            props.sessionID,
++            index,
++            reconcile(
++              mergeCompaction(current, {
++                ...current,
++                state: "running",
++                draft: (current.draft ?? "") + props.text,
++                time: { created: current.time.created, updated: millis(props.timestamp) },
++              }),
++            ),
++          )
++          break
++        }
++
++        case "session.next.compaction.ended": {
++          const props = event.properties
++          upsertCompaction({
++            id: props.operation?.id ?? props.messageID,
++            sessionID: props.sessionID,
++            role: "compaction",
++            reason: props.reason,
++            state: "completed",
++            operationID: props.operation?.id,
++            messageID: props.messageID,
++            summary: props.text,
++            recent: props.recent,
++            time: { created: millis(props.timestamp), updated: millis(props.timestamp), completed: millis(props.timestamp) },
++          })
++          break
++        }
++
++        case "session.next.compaction.failed": {
++          const props = event.properties
++          upsertCompaction({
++            id: props.operation.id,
++            sessionID: props.sessionID,
++            role: "compaction",
++            reason: props.operation.params.reason,
++            state: "failed",
++            cause: props.cause,
++            operationID: props.operation.id,
++            time: { created: millis(props.timestamp), updated: millis(props.timestamp), completed: millis(props.timestamp) },
++          })
++          break
++        }
++
++        case "session.next.compaction.cancelled": {
++          const props = event.properties
++          upsertCompaction({
++            id: props.operation.id,
++            sessionID: props.sessionID,
++            role: "compaction",
++            reason: props.operation.params.reason,
++            state: "cancelled",
++            cause: "canceled",
++            operationID: props.operation.id,
++            time: { created: millis(props.timestamp), updated: millis(props.timestamp), completed: millis(props.timestamp) },
++          })
++          break
++        }
++
 +        case "session.next.revert.staged":
 +        case "session.next.revert.cleared": {
 +          const props = event.properties
@@ -5381,7 +5575,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
              setStore(
                "message",
                event.properties.sessionID,
-@@ -370,37 +1546,23 @@ export const {
+@@ -370,37 +1719,23 @@ export const {
                  draft.splice(index, 1)
                }),
              )
@@ -5427,7 +5621,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
            setStore(
              "part",
              event.properties.messageID,
-@@ -415,9 +1577,9 @@ export const {
+@@ -415,9 +1750,9 @@ export const {
          }
  
          case "message.part.removed": {
@@ -5439,7 +5633,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
            if (result.found) {
              setStore(
                "part",
-@@ -431,14 +1593,18 @@ export const {
+@@ -431,14 +1766,18 @@ export const {
          }
  
          case "lsp.updated": {
@@ -5461,7 +5655,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
            }
            break
          }
-@@ -450,105 +1616,62 @@ export const {
+@@ -450,105 +1789,62 @@ export const {
  
      async function bootstrap(input: { fatal?: boolean } = {}) {
        const fatal = input.fatal ?? true
@@ -5611,7 +5805,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
      }
  
      onMount(() => {
-@@ -557,7 +1680,116 @@ export const {
+@@ -557,7 +1853,116 @@ export const {
  
      const result = {
        data: store,
@@ -5728,7 +5922,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
        get status() {
          return store.status
        },
-@@ -577,9 +1809,19 @@ export const {
+@@ -577,9 +1982,19 @@ export const {
          query() {
            return sessionListQuery()
          },
@@ -5750,10 +5944,65 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
          },
          status(sessionID: string) {
            const session = result.session.get(sessionID)
-@@ -591,27 +1833,94 @@ export const {
+@@ -591,27 +2006,149 @@ export const {
            if (last.role === "user") return "working"
            return last.time.completed ? "idle" : "working"
          },
++        /**
++         * The line of one compaction of a session.
++         *
++         * The client owns the intent before the authority admits it, so the
++         * line appears with the identity the operator sent. Every update
++         * carries that identity, so an update of another session or of
++         * another attempt never reaches this line.
++         */
++        compaction: {
++          intent(input: { sessionID: string; operationID: string }) {
++            const now = Date.now()
++            upsertCompaction({
++              id: input.operationID,
++              sessionID: input.sessionID,
++              role: "compaction",
++              reason: "manual",
++              state: "intent",
++              operationID: input.operationID,
++              time: { created: now, updated: now },
++            })
++          },
++          outcome(input: {
++            sessionID: string
++            operationID: string
++            state: CompactionState
++            cause?: CompactionCause
++          }) {
++            const now = Date.now()
++            upsertCompaction({
++              id: input.operationID,
++              sessionID: input.sessionID,
++              role: "compaction",
++              reason: "manual",
++              state: input.state,
++              cause: input.cause,
++              operationID: input.operationID,
++              time: { created: now, updated: now, completed: now },
++            })
++          },
++          remove(input: { sessionID: string; operationID: string }) {
++            const messages = store.message[input.sessionID] ?? []
++            const index = compactionIndex(messages, {
++              id: input.operationID,
++              operationID: input.operationID,
++            })
++            if (index === -1) return
++            setStore(
++              "message",
++              input.sessionID,
++              produce((draft) => {
++                draft.splice(index, 1)
++              }),
++            )
++          },
++        },
 +        deleted(sessionID: string) {
 +          deletedRevision()
 +          return deletedSessions.has(sessionID)
@@ -5857,7 +6106,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
                    if (!tracker.messages.has(message.info.id)) return [message.info]
                    const current = currentMessages.find((item) => item.id === message.info.id)
                    return current ? [current] : []
-@@ -622,10 +1931,10 @@ export const {
+@@ -622,10 +2159,10 @@ export const {
                    ),
                  )
                  infos.sort(compareMessage)
@@ -5871,7 +6120,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..adf9225d91479fa637e404dabddb0aca
                    if (!visibleIDs.has(message.info.id)) {
                      delete draft.part[message.info.id]
                      continue
-@@ -652,22 +1961,195 @@ export const {
+@@ -652,22 +2189,195 @@ export const {
                    )
                    draft.part[message.info.id] = parts
                  }
@@ -6690,7 +6939,7 @@ index 8d0aefc8f5dcc9f9800c3668b629a11ddd14a99c..cc379297fe2862e60f1e809eb843a9fb
    const keymap = useOpencodeKeymap()
    const entries = useKeymapSelector((keymap: OpenTuiKeymap) =>
 diff --git c/packages/tui/src/plugin/adapters.tsx i/packages/tui/src/plugin/adapters.tsx
-index fef0ec8eb8ddc7c5f269668cc5200452fd6c8ceb..235bfe4b04b263b4de1a16aeda724b560fcfd1a1 100644
+index fef0ec8eb8ddc7c5f269668cc5200452fd6c8ceb..5117ee79c3969f327745484f52903edb06065a1a 100644
 --- c/packages/tui/src/plugin/adapters.tsx
 +++ i/packages/tui/src/plugin/adapters.tsx
 @@ -1,5 +1,6 @@
@@ -6731,7 +6980,18 @@ index fef0ec8eb8ddc7c5f269668cc5200452fd6c8ceb..235bfe4b04b263b4de1a16aeda724b56
  function routeCurrent(route: ReturnType<typeof useRoute>): TuiPluginApi["route"]["current"] {
    if (route.data.type === "home") return { name: "home" }
    if (route.data.type === "session") {
-@@ -174,6 +190,7 @@ export function createTuiApiAdapters(input: Input): Omit<TuiPluginApi, "lifecycl
+@@ -132,7 +148,9 @@ function stateApi(sync: ReturnType<typeof useSync>): TuiPluginApi["state"] {
+         return sync.data.todo[sessionID] ?? []
+       },
+       messages(sessionID) {
+-        return sync.data.message[sessionID] ?? []
++        // The plugin interface speaks the legacy shape. A compaction line is
++        // not a turn of the conversation, so it stays out of it.
++        return (sync.data.message[sessionID] ?? []).filter((message) => message.role !== "compaction")
+       },
+       status(sessionID) {
+         return sync.data.session_status[sessionID]
+@@ -174,6 +192,7 @@ export function createTuiApiAdapters(input: Input): Omit<TuiPluginApi, "lifecycl
    return {
      app: appApi(input.version),
      attention: input.attention,
@@ -7470,10 +7730,19 @@ index b7d01842060b31f4a6127b82d65ee22c3e45a6f4..b993001f913c885f3b1e377a7f41c5c7
                      if (part.type === "text") {
                        if (!part.synthetic) agg.input += part.text
 diff --git c/packages/tui/src/routes/session/index.tsx i/packages/tui/src/routes/session/index.tsx
-index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5bccb97672 100644
+index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..f34fb51a87efbba6ef31d68733f560f4e36f3bda 100644
 --- c/packages/tui/src/routes/session/index.tsx
 +++ i/packages/tui/src/routes/session/index.tsx
-@@ -59,6 +59,7 @@ import parsers from "../../parsers-config"
+@@ -50,6 +50,8 @@ import { DialogMessage } from "./dialog-message"
+ import type { PromptInfo } from "../../component/prompt/history"
+ import { DialogConfirm } from "../../ui/dialog-confirm"
+ import { DialogTimeline } from "./dialog-timeline"
++import { CompactionLine } from "./compaction-line"
++import { compactionCauseMessage, compactionCauseOf, type CompactionRow } from "../../util/compaction"
+ import { DialogForkFromTimeline } from "./dialog-fork-from-timeline"
+ import { DialogSessionRename } from "../../component/dialog-session-rename"
+ import { Sidebar } from "./sidebar"
+@@ -59,6 +61,7 @@ import parsers from "../../parsers-config"
  import { errorMessage } from "../../util/error"
  import { Toast, useToast } from "../../ui/toast"
  import { useKV } from "../../context/kv.tsx"
@@ -7481,7 +7750,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
  import stripAnsi from "strip-ansi"
  import { usePromptRef } from "../../context/prompt"
  import { useEpilogue } from "../../context/epilogue"
-@@ -73,6 +74,7 @@ import { setPreLayoutSiblingMargin } from "../../util/layout"
+@@ -73,6 +76,7 @@ import { setPreLayoutSiblingMargin } from "../../util/layout"
  import { useTuiConfig } from "../../config"
  import { useClipboard } from "../../context/clipboard"
  import { nextThinkingMode, reasoningSummary, useThinkingMode, type ThinkingMode } from "../../context/thinking"
@@ -7489,7 +7758,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
  import { getScrollAcceleration } from "../../util/scroll"
  import { collapseToolOutput } from "../../util/collapse-tool-output"
  import { usePluginRuntime } from "../../plugin/runtime"
-@@ -81,6 +83,14 @@ import { getRevertDiffFiles } from "../../util/revert-diff"
+@@ -81,6 +85,14 @@ import { getRevertDiffFiles } from "../../util/revert-diff"
  import { OPENCODE_BASE_MODE, useBindings, useCommandShortcut, useOpencodeKeymap } from "../../keymap"
  import { usePathFormatter } from "../../context/path-format"
  import { LocationProvider } from "../../context/location"
@@ -7504,7 +7773,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
  
  addDefaultParsers(parsers.parsers)
  
-@@ -119,6 +129,7 @@ const sessionBindingCommands = [
+@@ -119,6 +131,7 @@ const sessionBindingCommands = [
    "session.fork",
    "session.compact",
    "session.unshare",
@@ -7512,7 +7781,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
    "session.undo",
    "session.redo",
    "session.sidebar.toggle",
-@@ -126,6 +137,7 @@ const sessionBindingCommands = [
+@@ -126,6 +139,7 @@ const sessionBindingCommands = [
    "session.toggle.timestamps",
    "session.toggle.thinking",
    "session.toggle.actions",
@@ -7520,7 +7789,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
    "session.toggle.scrollbar",
    "session.toggle.generic_tool_output",
    "session.first",
-@@ -163,6 +175,10 @@ const context = createContext<{
+@@ -163,6 +177,10 @@ const context = createContext<{
    showDetails: () => boolean
    showGenericToolOutput: () => boolean
    diffWrapMode: () => "word" | "none"
@@ -7531,7 +7800,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
    providers: () => ReadonlyMap<string, Provider>
    sync: ReturnType<typeof useSync>
    tui: ReturnType<typeof useTuiConfig>
-@@ -183,7 +199,8 @@ export function Session() {
+@@ -183,7 +201,8 @@ export function Session() {
    }
    const pluginRuntime = usePluginRuntime()
    const route = useRouteData("session")
@@ -7541,7 +7810,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
    const sync = useSync()
    const event = useEvent()
    const project = useProject()
-@@ -196,6 +213,8 @@ export function Session() {
+@@ -196,6 +215,8 @@ export function Session() {
    const location = createMemo(() => {
      const current = session()
      return current ? { directory: current.directory, workspaceID: current.workspaceID } : undefined
@@ -7550,7 +7819,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
    })
  
    createEffect(() => {
-@@ -209,16 +228,133 @@ export function Session() {
+@@ -209,16 +230,133 @@ export function Session() {
        .filter((x) => x.parentID === parentID || x.id === parentID)
        .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
    })
@@ -7687,7 +7956,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
            (sync.data.part[message.id] ?? []).filter(
              (part): part is ToolPart =>
                part.type === "tool" &&
-@@ -229,10 +365,8 @@ export function Session() {
+@@ -229,10 +367,8 @@ export function Session() {
          )
        : [],
    )
@@ -7700,7 +7969,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
    const questions = createMemo(() => {
      if (session()?.parentID) return []
      return children().flatMap((x) => sync.data.question[x.id] ?? [])
-@@ -240,7 +374,14 @@ export function Session() {
+@@ -240,7 +376,14 @@ export function Session() {
    const visible = createMemo(() => !session()?.parentID && permissions().length === 0 && questions().length === 0)
    const disabled = createMemo(() => permissions().length > 0 || questions().length > 0)
  
@@ -7715,7 +7984,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
      const completed = messages().findLastIndex((message) => message.role === "assistant" && message.time.completed)
      const pending = messages().findLastIndex(
        (message, index) => index > completed && message.role === "assistant" && !message.time.completed,
-@@ -249,7 +390,7 @@ export function Session() {
+@@ -249,7 +392,7 @@ export function Session() {
    })
  
    const lastAssistant = createMemo(() => {
@@ -7724,7 +7993,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
    })
  
    const dimensions = useTerminalDimensions()
-@@ -266,6 +407,8 @@ export function Session() {
+@@ -266,6 +409,8 @@ export function Session() {
    const [diffWrapMode] = kv.signal<"word" | "none">("diff_wrap_mode", "word")
    const [_animationsEnabled, _setAnimationsEnabled] = kv.signal("animations_enabled", true)
    const [showGenericToolOutput, setShowGenericToolOutput] = kv.signal("generic_tool_output_visibility", false)
@@ -7733,7 +8002,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
  
    const wide = createMemo(() => dimensions().width > 120)
    const sidebarVisible = createMemo(() => {
-@@ -285,10 +428,14 @@ export function Session() {
+@@ -285,10 +430,14 @@ export function Session() {
  
    createEffect(() => {
      const sessionID = route.sessionID
@@ -7750,7 +8019,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
          toast.show({
            message: `Session not found: ${sessionID}`,
            variant: "error",
-@@ -298,6 +445,7 @@ export function Session() {
+@@ -298,6 +447,7 @@ export function Session() {
          return
        }
  
@@ -7758,7 +8027,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
        if (result.data.workspaceID !== previousWorkspace) {
          project.workspace.set(result.data.workspaceID)
  
-@@ -309,11 +457,17 @@ export function Session() {
+@@ -309,11 +459,17 @@ export function Session() {
            await sync.bootstrap({ fatal: false })
          } catch {}
        }
@@ -7778,7 +8047,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
        toast.show({
          message: errorMessage(error),
          variant: "error",
-@@ -377,19 +531,17 @@ export function Session() {
+@@ -377,19 +533,17 @@ export function Session() {
    // Helper: Find next visible message boundary in direction
    const findNextVisibleMessage = (direction: "next" | "prev"): string | null => {
      const children = scroll.getChildren()
@@ -7802,7 +8071,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
  
          return parts.some((part) => part && part.type === "text" && !part.synthetic && !part.ignored)
        })
-@@ -410,23 +562,128 @@ export function Session() {
+@@ -410,23 +564,128 @@ export function Session() {
      const targetID = findNextVisibleMessage(direction)
  
      if (!targetID) {
@@ -7938,7 +8207,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
    const local = useLocal()
  
    function enterChild(sessionID: string) {
-@@ -566,21 +823,53 @@ export function Session() {
+@@ -566,21 +825,68 @@ export function Session() {
          name: "compact",
          aliases: ["summarize"],
        },
@@ -7953,27 +8222,27 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
 -          })
 -          return
 +        const sessionID = route.sessionID
++        const show = (message: string, variant: "error" | "info" | "warning" = "error") =>
++          toast.show({ variant, message, duration: variant === "error" ? 6000 : 3000 })
 +        // /compact, /summarize and the shortcut share this flow. A session the
 +        // V2 route knows is summarized there. The legacy route is only used
 +        // when that session does not exist, which is the confirmed V1 case.
-+        const compactionIDs = async () => {
-+          const listed = await sdk.client.v2.session.messages({ sessionID, order: "asc" })
-+          return new Set(
-+            (listed.data?.data ?? []).flatMap((message) => (message.type === "compaction" ? [message.id] : [])),
-+          )
-+        }
-+        const before = await compactionIDs().catch(() => new Set<string>())
-+        const show = (message: string, variant: "error" | "info" | "warning" = "error") =>
-+          toast.show({ variant, message, duration: variant === "error" ? 6000 : 3000 })
++        //
 +        // The intent identity is created and kept before the request leaves
 +        // the client, with the session and the authority that receives it.
 +        const intent = SessionOperation.create(sessionID, sdk.url)
 +        kv.set(SessionOperation.key(sessionID), intent)
++        // The line of the operation appears with the intent, before the
++        // authority admits it.
++        sync.session.compaction.intent({ sessionID, operationID: intent.operationID })
 +        try {
 +          const result = await sdk.client.v2.session.compact({ sessionID, operationID: intent.operationID })
 +          // The authority answered, so the intent is no longer pending.
 +          kv.set(SessionOperation.key(sessionID), undefined)
 +          if (result.response.status === 404) {
++            // The V2 route does not know this session. The legacy route owns
++            // the summary of a V1 session.
++            sync.session.compaction.remove({ sessionID, operationID: intent.operationID })
 +            if (!selectedModel) {
 +              show("Connect a provider to summarize this session", "warning")
 +            } else {
@@ -7985,16 +8254,31 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
 +                .catch((error) => show(errorMessage(error)))
 +            }
 +          } else if (result.error) {
-+            show(errorMessage(result.error))
++            const kind = "kind" in result.error ? result.error.kind : undefined
++            if (result.response.status === 409 && kind === "running") {
++              // The operation is already in progress. The line follows the
++              // attempt that owns the identity.
++              sync.session.compaction.outcome({ sessionID, operationID: intent.operationID, state: "running" })
++              show("This compaction is already running. The line follows it.", "info")
++            } else {
++              const cause = compactionCauseOf({ status: result.response.status, kind })
++              sync.session.compaction.outcome({
++                sessionID,
++                operationID: intent.operationID,
++                state: "failed",
++                cause: cause ?? "failed",
++              })
++              show(cause ? compactionCauseMessage(cause) : errorMessage(result.error))
++            }
 +          }
 +        } catch (error) {
-+          const after = await compactionIDs().catch(() => before)
-+          const published = [...after].some((id) => !before.has(id))
++          // The transport lost the response. The authority may have admitted
++          // the operation, so the line waits for the reconciliation instead of
++          // claiming an outcome.
++          sync.session.compaction.outcome({ sessionID, operationID: intent.operationID, state: "pending" })
 +          show(
-+            published
-+              ? "The summary was published. The transcript is already updated."
-+              : errorMessage(error),
-+            published ? "info" : "error",
++            `The response of the compaction was lost. The result is pending reconciliation: ${errorMessage(error)}`,
++            "warning",
 +          )
          }
 -        void sdk.client.session.summarize({
@@ -8005,7 +8289,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
          dialog.clear()
        },
      },
-@@ -607,6 +896,47 @@ export function Session() {
+@@ -607,6 +913,47 @@ export function Session() {
          dialog.clear()
        },
      },
@@ -8053,7 +8337,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
      {
        title: "Undo previous message",
        value: "session.undo",
-@@ -614,34 +944,7 @@ export function Session() {
+@@ -614,34 +961,7 @@ export function Session() {
        slash: {
          name: "undo",
        },
@@ -8089,7 +8373,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
      },
      {
        title: "Redo",
-@@ -651,23 +954,7 @@ export function Session() {
+@@ -651,23 +971,7 @@ export function Session() {
        slash: {
          name: "redo",
        },
@@ -8114,7 +8398,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
      },
      {
        title: sidebarVisible() ? "Hide sidebar" : "Show sidebar",
-@@ -730,6 +1017,19 @@ export function Session() {
+@@ -730,6 +1034,19 @@ export function Session() {
          dialog.clear()
        },
      },
@@ -8134,7 +8418,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
      {
        title: "Toggle session scrollbar",
        value: "session.toggle.scrollbar",
-@@ -754,7 +1054,7 @@ export function Session() {
+@@ -754,7 +1071,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -8143,7 +8427,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
          dialog.clear()
        },
      },
-@@ -764,7 +1064,7 @@ export function Session() {
+@@ -764,7 +1081,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -8152,7 +8436,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
          dialog.clear()
        },
      },
-@@ -774,7 +1074,7 @@ export function Session() {
+@@ -774,7 +1091,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -8161,7 +8445,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
          dialog.clear()
        },
      },
-@@ -784,7 +1084,7 @@ export function Session() {
+@@ -784,7 +1101,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -8170,7 +8454,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
          dialog.clear()
        },
      },
-@@ -794,7 +1094,7 @@ export function Session() {
+@@ -794,7 +1111,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -8179,7 +8463,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
          dialog.clear()
        },
      },
-@@ -804,7 +1104,7 @@ export function Session() {
+@@ -804,7 +1121,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -8188,7 +8472,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
          dialog.clear()
        },
      },
-@@ -813,8 +1113,8 @@ export function Session() {
+@@ -813,8 +1130,8 @@ export function Session() {
        value: "session.first",
        category: "Session",
        hidden: true,
@@ -8199,7 +8483,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
          dialog.clear()
        },
      },
-@@ -823,9 +1123,9 @@ export function Session() {
+@@ -823,9 +1140,9 @@ export function Session() {
        value: "session.last",
        category: "Session",
        hidden: true,
@@ -8211,7 +8495,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
        },
      },
      {
-@@ -833,7 +1133,8 @@ export function Session() {
+@@ -833,7 +1150,8 @@ export function Session() {
        value: "session.messages_last_user",
        category: "Session",
        hidden: true,
@@ -8221,7 +8505,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
          const messages = sync.data.message[route.sessionID]
          if (!messages || !messages.length) return
  
-@@ -850,10 +1151,13 @@ export function Session() {
+@@ -850,10 +1168,13 @@ export function Session() {
            )
  
            if (hasValidTextPart) {
@@ -8238,7 +8522,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
              break
            }
          }
-@@ -924,10 +1228,9 @@ export function Session() {
+@@ -924,10 +1245,9 @@ export function Session() {
          try {
            const sessionData = session()
            if (!sessionData) return
@@ -8250,7 +8534,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
              {
                thinking: showThinking(),
                toolDetails: showDetails(),
-@@ -954,7 +1257,6 @@ export function Session() {
+@@ -954,7 +1274,6 @@ export function Session() {
          try {
            const sessionData = session()
            if (!sessionData) return
@@ -8258,7 +8542,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
  
            const defaultFilename = `session-${sessionData.id.slice(0, 8)}.md`
  
-@@ -967,11 +1269,11 @@ export function Session() {
+@@ -967,11 +1286,11 @@ export function Session() {
              false,
            )
  
@@ -8272,7 +8556,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
              {
                thinking: options.thinking,
                toolDetails: options.toolDetails,
-@@ -982,7 +1284,7 @@ export function Session() {
+@@ -982,7 +1301,7 @@ export function Session() {
  
            if (options.openWithoutSaving) {
              // Just open in editor without saving
@@ -8281,7 +8565,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
                renderer,
                value: transcript,
                cwd:
-@@ -990,6 +1292,7 @@ export function Session() {
+@@ -990,6 +1309,7 @@ export function Session() {
                  project.instance.directory() ||
                  paths.cwd,
              })
@@ -8289,7 +8573,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
            } else {
              const exportDir = paths.cwd
              const filename = options.filename.trim()
-@@ -1006,8 +1309,9 @@ export function Session() {
+@@ -1006,8 +1326,9 @@ export function Session() {
                  project.instance.directory() ||
                  paths.cwd,
              })
@@ -8301,7 +8585,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
              }
  
              toast.show({ message: `Session exported to ${filename}`, variant: "success" })
-@@ -1169,6 +1473,10 @@ export function Session() {
+@@ -1169,6 +1490,10 @@ export function Session() {
            showDetails,
            showGenericToolOutput,
            diffWrapMode,
@@ -8312,7 +8596,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
            providers,
            sync,
            tui: tuiConfig,
-@@ -1185,12 +1493,13 @@ export function Session() {
+@@ -1185,12 +1510,13 @@ export function Session() {
                  verticalScrollbarOptions={{
                    paddingLeft: 1,
                    visible: showScrollbar(),
@@ -8327,7 +8611,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
                  stickyStart="bottom"
                  flexGrow={1}
                  scrollAcceleration={scrollAcceleration()}
-@@ -1278,15 +1587,19 @@ export function Session() {
+@@ -1278,15 +1604,22 @@ export function Session() {
                              ))
                            }}
                            message={message as UserMessage}
@@ -8336,6 +8620,9 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
                            pending={pending()}
                          />
                        </Match>
++                      <Match when={message.role === "compaction"}>
++                        <CompactionLine row={message as CompactionRow} />
++                      </Match>
                        <Match when={message.role === "assistant"}>
                          <AssistantMessage
                            last={lastAssistant()?.id === message.id}
@@ -8349,7 +8636,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
                          />
                        </Match>
                      </Switch>
-@@ -1294,42 +1607,58 @@ export function Session() {
+@@ -1294,42 +1627,58 @@ export function Session() {
                  </For>
                </scrollbox>
                <box flexShrink={0}>
@@ -8437,7 +8724,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
                  </Show>
                </box>
              </Show>
-@@ -1466,12 +1795,27 @@ function UserMessage(props: {
+@@ -1466,12 +1815,27 @@ function UserMessage(props: {
    )
  }
  
@@ -8467,7 +8754,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
    const model = createMemo(() => Model.name(ctx.providers(), props.message.providerID, props.message.modelID))
  
    const final = createMemo(() => {
-@@ -1483,28 +1827,117 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
+@@ -1483,28 +1847,117 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
      if (!props.message.time.completed) return 0
      const user = messages().find((x) => x.role === "user" && x.id === props.message.parentID)
      if (!user || !user.time) return 0
@@ -8600,7 +8887,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
        </For>
        <Show when={props.parts.some((x) => x.type === "tool" && x.tool === "task")}>
          <box paddingTop={1} paddingLeft={3}>
-@@ -1564,6 +1997,9 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
+@@ -1564,6 +2017,9 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
                <Show when={duration()}>
                  <span style={{ fg: theme.textMuted }}> · {Locale.duration(duration())}</span>
                </Show>
@@ -8610,7 +8897,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
                <Show when={props.message.error?.name === "MessageAbortedError"}>
                  <span style={{ fg: theme.textMuted }}> · interrupted</span>
                </Show>
-@@ -1586,6 +2022,7 @@ const INLINE_TOOL_ICON_WIDTH = 2
+@@ -1586,6 +2042,7 @@ const INLINE_TOOL_ICON_WIDTH = 2
  function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: AssistantMessage }) {
    const { theme } = useTheme()
    const ctx = use()
@@ -8618,7 +8905,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
    // Collapsed by default in hide mode: a single line throughout, so the
    // layout never shifts. Click to open the full markdown block, click to close.
    const [expanded, setExpanded] = createSignal(false)
-@@ -1604,7 +2041,7 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
+@@ -1604,7 +2061,7 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
      return end === undefined ? 0 : Math.max(0, end - props.part.time.start)
    })
    const summary = createMemo(() => reasoningSummary(content()))
@@ -8627,7 +8914,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
  
    const toggle = () => {
      if (!inMinimal() || opaque()) return
-@@ -1632,10 +2069,8 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
+@@ -1632,10 +2089,8 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
          </box>
          <Show when={!opaque() && (!inMinimal() || expanded()) && summary().body}>
            <box paddingLeft={inMinimal() ? 2 : 0} marginTop={1}>
@@ -8640,7 +8927,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
                syntaxStyle={syntax()}
                content={summary().body}
                conceal={ctx.conceal()}
-@@ -1683,22 +2118,24 @@ function ReasoningHeader(props: {
+@@ -1683,22 +2138,24 @@ function ReasoningHeader(props: {
    )
  }
  
@@ -8677,7 +8964,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
        </box>
      </Show>
    )
-@@ -1725,7 +2162,10 @@ function ToolPart(props: { last: boolean; part: ToolPart; message: AssistantMess
+@@ -1725,7 +2182,10 @@ function ToolPart(props: { last: boolean; part: ToolPart; message: AssistantMess
        return props.part.state.input ?? {}
      },
      get output() {
@@ -8689,7 +8976,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..541976faaf017634c104070b4a77ba5b
      },
      get tool() {
        return props.part.tool
-@@ -2214,13 +2654,14 @@ function WebSearch(props: ToolProps) {
+@@ -2214,13 +2674,14 @@ function WebSearch(props: ToolProps) {
  
  function Task(props: ToolProps) {
    const { theme } = useTheme()
@@ -9150,6 +9437,46 @@ index 94ccad22d0931f7bc1527157a3c450ae2a4575a7..795ab97ec3c6c86cf07f06341b4c517e
 +  if (!normalized) return undefined
 +  return normalized.length > titleMaxLength ? `${normalized.slice(0, titleMaxLength - 3)}...` : normalized
 +}
+diff --git c/packages/tui/src/util/transcript.ts i/packages/tui/src/util/transcript.ts
+index c27e58d8e171ceeebefad9bcdfdc17aa214babc2..496a940f6d2741c10e68db25157e04c06335b812 100644
+--- c/packages/tui/src/util/transcript.ts
++++ i/packages/tui/src/util/transcript.ts
+@@ -1,6 +1,7 @@
+ import type { AssistantMessage, Part, Provider, UserMessage } from "@opencode-ai/sdk/v2"
+ import { Locale } from "./locale"
+ import * as Model from "./model"
++import type { TranscriptRow } from "./compaction"
+ 
+ export type TranscriptOptions = {
+   thinking: boolean
+@@ -19,7 +20,7 @@ export type SessionInfo = {
+ }
+ 
+ export type MessageWithParts = {
+-  info: UserMessage | AssistantMessage
++  info: TranscriptRow
+   parts: Part[]
+ }
+ 
+@@ -46,13 +47,17 @@ export function formatTranscript(
+ }
+ 
+ export function formatMessage(
+-  msg: UserMessage | AssistantMessage,
++  msg: TranscriptRow,
+   parts: Part[],
+   options: TranscriptOptions,
+   providers?: Provider[] | ReadonlyMap<string, Provider>,
+ ): string {
+   let result = ""
+ 
++  if (msg.role === "compaction") {
++    return `## Compaction\n\n${msg.summary ?? ""}\n\n`
++  }
++
+   if (msg.role === "user") {
+     result += `## User\n\n`
+   } else {
 diff --git c/packages/tui/test/app-lifecycle.test.tsx i/packages/tui/test/app-lifecycle.test.tsx
 index 8cd40315ccc50b1503a7a9c4959552a0be385d82..ac3f624ed33942962485d1a8401acb4a38c99c99 100644
 --- c/packages/tui/test/app-lifecycle.test.tsx

@@ -50,6 +50,8 @@ import { DialogMessage } from "./dialog-message"
 import type { PromptInfo } from "../../component/prompt/history"
 import { DialogConfirm } from "../../ui/dialog-confirm"
 import { DialogTimeline } from "./dialog-timeline"
+import { CompactionLine } from "./compaction-line"
+import { compactionCauseMessage, compactionCauseOf, type CompactionRow } from "../../util/compaction"
 import { DialogForkFromTimeline } from "./dialog-fork-from-timeline"
 import { DialogSessionRename } from "../../component/dialog-session-rename"
 import { Sidebar } from "./sidebar"
@@ -826,27 +828,27 @@ export function Session() {
       run: async () => {
         const selectedModel = local.model.current()
         const sessionID = route.sessionID
+        const show = (message: string, variant: "error" | "info" | "warning" = "error") =>
+          toast.show({ variant, message, duration: variant === "error" ? 6000 : 3000 })
         // /compact, /summarize and the shortcut share this flow. A session the
         // V2 route knows is summarized there. The legacy route is only used
         // when that session does not exist, which is the confirmed V1 case.
-        const compactionIDs = async () => {
-          const listed = await sdk.client.v2.session.messages({ sessionID, order: "asc" })
-          return new Set(
-            (listed.data?.data ?? []).flatMap((message) => (message.type === "compaction" ? [message.id] : [])),
-          )
-        }
-        const before = await compactionIDs().catch(() => new Set<string>())
-        const show = (message: string, variant: "error" | "info" | "warning" = "error") =>
-          toast.show({ variant, message, duration: variant === "error" ? 6000 : 3000 })
+        //
         // The intent identity is created and kept before the request leaves
         // the client, with the session and the authority that receives it.
         const intent = SessionOperation.create(sessionID, sdk.url)
         kv.set(SessionOperation.key(sessionID), intent)
+        // The line of the operation appears with the intent, before the
+        // authority admits it.
+        sync.session.compaction.intent({ sessionID, operationID: intent.operationID })
         try {
           const result = await sdk.client.v2.session.compact({ sessionID, operationID: intent.operationID })
           // The authority answered, so the intent is no longer pending.
           kv.set(SessionOperation.key(sessionID), undefined)
           if (result.response.status === 404) {
+            // The V2 route does not know this session. The legacy route owns
+            // the summary of a V1 session.
+            sync.session.compaction.remove({ sessionID, operationID: intent.operationID })
             if (!selectedModel) {
               show("Connect a provider to summarize this session", "warning")
             } else {
@@ -858,16 +860,31 @@ export function Session() {
                 .catch((error) => show(errorMessage(error)))
             }
           } else if (result.error) {
-            show(errorMessage(result.error))
+            const kind = "kind" in result.error ? result.error.kind : undefined
+            if (result.response.status === 409 && kind === "running") {
+              // The operation is already in progress. The line follows the
+              // attempt that owns the identity.
+              sync.session.compaction.outcome({ sessionID, operationID: intent.operationID, state: "running" })
+              show("This compaction is already running. The line follows it.", "info")
+            } else {
+              const cause = compactionCauseOf({ status: result.response.status, kind })
+              sync.session.compaction.outcome({
+                sessionID,
+                operationID: intent.operationID,
+                state: "failed",
+                cause: cause ?? "failed",
+              })
+              show(cause ? compactionCauseMessage(cause) : errorMessage(result.error))
+            }
           }
         } catch (error) {
-          const after = await compactionIDs().catch(() => before)
-          const published = [...after].some((id) => !before.has(id))
+          // The transport lost the response. The authority may have admitted
+          // the operation, so the line waits for the reconciliation instead of
+          // claiming an outcome.
+          sync.session.compaction.outcome({ sessionID, operationID: intent.operationID, state: "pending" })
           show(
-            published
-              ? "The summary was published. The transcript is already updated."
-              : errorMessage(error),
-            published ? "info" : "error",
+            `The response of the compaction was lost. The result is pending reconciliation: ${errorMessage(error)}`,
+            "warning",
           )
         }
         dialog.clear()
@@ -1590,6 +1607,9 @@ export function Session() {
                           parts={partsFor(message.id)}
                           pending={pending()}
                         />
+                      </Match>
+                      <Match when={message.role === "compaction"}>
+                        <CompactionLine row={message as CompactionRow} />
                       </Match>
                       <Match when={message.role === "assistant"}>
                         <AssistantMessage

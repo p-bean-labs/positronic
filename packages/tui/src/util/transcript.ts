@@ -1,6 +1,7 @@
 import type { AssistantMessage, Part, Provider, UserMessage } from "@opencode-ai/sdk/v2"
 import { Locale } from "./locale"
 import * as Model from "./model"
+import type { TranscriptRow } from "./compaction"
 
 export type TranscriptOptions = {
   thinking: boolean
@@ -19,7 +20,7 @@ export type SessionInfo = {
 }
 
 export type MessageWithParts = {
-  info: UserMessage | AssistantMessage
+  info: TranscriptRow
   parts: Part[]
 }
 
@@ -46,12 +47,16 @@ export function formatTranscript(
 }
 
 export function formatMessage(
-  msg: UserMessage | AssistantMessage,
+  msg: TranscriptRow,
   parts: Part[],
   options: TranscriptOptions,
   providers?: Provider[] | ReadonlyMap<string, Provider>,
 ): string {
   let result = ""
+
+  if (msg.role === "compaction") {
+    return `## Compaction\n\n${msg.summary ?? ""}\n\n`
+  }
 
   if (msg.role === "user") {
     result += `## User\n\n`

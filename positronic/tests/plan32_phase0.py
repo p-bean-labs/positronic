@@ -253,14 +253,6 @@ def wait_screen(client, needle, seconds=20):
     return False
 
 
-def reconciliation_reads(proxy):
-    """The ascending reads the client uses to reconcile a lost response."""
-    return [
-        call for call in proxy.calls
-        if call["method"] == "GET" and "order=asc" in call.get("query", "")
-    ]
-
-
 def baseline(root, record, bun):
     """The checkout that served the screen and the version it reported."""
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=chat.ROOT, text=True).strip()
@@ -466,8 +458,8 @@ def control_invalid_termination(project, request, attach, record, proxy, databas
     })
 
 
-def defect_no_indicator(project, request, attach, record, proxy, database):
-    """A slow manual compaction shows nothing while the request is in flight."""
+def control_indicator(project, request, attach, record, proxy, database):
+    """A slow manual compaction shows the run and the partial summary."""
     session = new_session(request, project)
     seed_system(database, session)
     client = attach(None, session, "plan32-slow")
@@ -489,12 +481,11 @@ def defect_no_indicator(project, request, attach, record, proxy, database):
         20,
     )
     mark = len(client.output)
-    time.sleep(2)
+    # CONTROL: the line of the operation names the run and the partial summary.
+    assert wait_screen(client, "Compacting", seconds=25), screen(client.output)[-400:]
     view = screen(client.output, mark)
-    # DEFECT: nothing on the screen tells that the compaction is running.
-    assert "compact" not in view.lower(), view[-400:]
-    assert "summar" not in view.lower(), view[-400:]
-    assert DRAFT not in view, "the summary draft was rendered"
+    assert DRAFT in view, "the partial summary was not rendered"
+    assert "partial" in view.lower(), "the partial summary was not named as partial"
     assert scenario["gate"].wait(1) is False
     scenario["gate"].set()
     wait_for(
@@ -502,16 +493,16 @@ def defect_no_indicator(project, request, attach, record, proxy, database):
         "the manual boundary was not published",
         40,
     )
-    record("defect-no-indicator", {
+    record("control-indicator", {
         "session": session,
-        "indicator": False,
-        "draft": False,
+        "indicator": True,
+        "draft": True,
         "published": True,
     })
 
 
-def defect_omitted_summary(project, request, attach, record, proxy, database):
-    """A published boundary never reaches the transcript."""
+def control_summary(project, request, attach, record, proxy, database):
+    """A published boundary reaches the transcript of the live and of the reopened session."""
     session = new_session(request, project)
     seed_system(database, session)
     client = attach(None, session, "plan32-omitted")
@@ -529,29 +520,24 @@ def defect_omitted_summary(project, request, attach, record, proxy, database):
     )
     time.sleep(1)
     live = screen(client.output)
-    # DEFECT: the boundary is durable, but the screen never shows it.
-    assert "Compaction" not in live, live[-400:]
-    assert SUMMARY not in live, "the summary was rendered as a turn"
+    # CONTROL: the boundary is a line of the transcript, with its summary.
+    assert "Compaction" in live, live[-400:]
+    assert SUMMARY in live, "the summary was not rendered"
 
     reopened = attach(None, session, "plan32-reopened")
     assert reopened.visible("Alpha", seconds=30)
-    time.sleep(1)
-    assert "Compaction" not in screen(reopened.output), "the reopened session showed the boundary"
-    page = len(reopened.output)
-    reopened.send(b"\x1b[5~")
-    time.sleep(1)
-    assert "Compaction" not in screen(reopened.output, page), "the older page showed the boundary"
-    record("defect-omitted-summary", {
+    assert wait_screen(reopened, "Compaction", seconds=25), screen(reopened.output)[-400:]
+    assert SUMMARY in screen(reopened.output), "the reopened session did not render the summary"
+    record("control-summary", {
         "session": session,
-        "live": False,
-        "reopened": False,
-        "olderPage": False,
+        "live": True,
+        "reopened": True,
         "durable": len([row for row in compactions(database, session) if row.get("reason") == "manual"]),
     })
 
 
-def defect_reconciliation_page(project, request, attach, record, proxy, database):
-    """A published boundary outside the first page is lost by the reconciliation."""
+def control_reconciliation_outside_page(project, request, attach, record, proxy, database):
+    """A published boundary outside the first page still reaches the transcript."""
     session = new_session(request, project)
     seed_system(database, session)
     admit_history(request, session, 55)
@@ -561,36 +547,32 @@ def defect_reconciliation_page(project, request, attach, record, proxy, database
     wait_idle(request, session)
     chat.Llm.next_scenario = stream("manual-summary", summary(SUMMARY))
     proxy.faults[f"/api/session/{session}/compact"] = "drop"
-    reads = len(reconciliation_reads(proxy))
     client.submit("/compact")
     wait_for(
         lambda: any(row.get("reason") == "manual" for row in compactions(database, session)),
         "the manual boundary was not published",
         40,
     )
-    wait_for(
-        lambda: len(reconciliation_reads(proxy)) >= reads + 2,
-        "the client did not reconcile the lost response",
-        30,
-    )
-    # DEFECT: the summary was published, but the client could not find it.
-    assert not wait_screen(client, "was published", seconds=12), screen(client.output)[-400:]
+    # CONTROL: the boundary is outside the first page of the reads, and the
+    # transcript shows it anyway.
+    assert wait_screen(client, "Compaction", seconds=25), screen(client.output)[-400:]
+    assert "was published" not in screen(client.output), "the client claimed a publication it cannot prove"
     boundaries = [row for row in compactions(database, session) if row.get("reason") == "manual"]
     assert boundaries, "the authority did not publish the boundary"
     rows = published_compaction(request, session)
     # The published boundary sits outside the page the reconciliation reads.
     assert not rows, rows
-    record("defect-reconciliation-page", {
+    record("control-reconciliation-outside-page", {
         "session": session,
         "messages": 55,
         "published": len(boundaries),
         "firstPage": len(rows),
-        "reported": "error",
+        "reported": "pending",
     })
 
 
-def control_reconciliation_page(project, request, attach, record, proxy, database):
-    """A published boundary inside the first page is found by the reconciliation."""
+def control_reconciliation_lost_response(project, request, attach, record, proxy, database):
+    """A lost response does not hide the published boundary, nor invents one."""
     session = new_session(request, project)
     seed_system(database, session)
     client = attach(None, session, "plan32-page-control")
@@ -602,27 +584,26 @@ def control_reconciliation_page(project, request, attach, record, proxy, databas
     wait_idle(request, session)
     chat.Llm.next_scenario = stream("manual-summary", summary(SUMMARY))
     proxy.faults[f"/api/session/{session}/compact"] = "drop"
-    reads = len(reconciliation_reads(proxy))
     client.submit("/compact")
     wait_for(
         lambda: any(row.get("reason") == "manual" for row in compactions(database, session)),
         "the manual boundary was not published",
         40,
     )
-    wait_for(
-        lambda: len(reconciliation_reads(proxy)) >= reads + 2,
-        "the client did not reconcile the lost response",
-        30,
-    )
-    assert wait_screen(client, "was published"), screen(client.output)[-400:]
-    record("control-reconciliation-page", {
+    # CONTROL: the boundary reaches the transcript through the event, and the
+    # client never claims a publication it cannot prove.
+    assert wait_screen(client, "Compaction", seconds=25), screen(client.output)[-400:]
+    assert SUMMARY in screen(client.output), "the summary was not rendered"
+    assert "was published" not in screen(client.output), "the client claimed a publication it cannot prove"
+    record("control-reconciliation-lost-response", {
         "session": session,
-        "reported": "published",
+        "reported": "pending",
+        "boundary": True,
     })
 
 
-def defect_reconciliation_foreign(project, request, attach, record, proxy, database):
-    """A compaction from another origin is attributed to this request."""
+def control_reconciliation_foreign(project, request, attach, record, proxy, database):
+    """A compaction from another origin is never attributed to this request."""
     session = new_session(request, project)
     seed_system(database, session)
     client = attach(None, session, "plan32-foreign")
@@ -652,20 +633,21 @@ def defect_reconciliation_foreign(project, request, attach, record, proxy, datab
     }
     proxy.faults[f"/api/session/{session}/compact"] = "drop-before"
     client.submit("/compact")
-    # DEFECT: this request published nothing, but the client claims it did.
-    assert wait_screen(client, "was published"), screen(client.output)[-400:]
+    # CONTROL: this request published nothing, and the client claims nothing.
+    assert wait_screen(client, "pending reconciliation", seconds=25), screen(client.output)[-400:]
+    assert "was published" not in screen(client.output), "the client claimed a publication it cannot prove"
     boundaries = [row for row in compactions(database, session) if row.get("reason") == "manual"]
     assert len(boundaries) == 1, boundaries
-    record("defect-reconciliation-foreign", {
+    record("control-reconciliation-foreign", {
         "session": session,
         "foreign": foreign.get("id"),
         "ownBoundaries": 0,
-        "reported": "published",
+        "reported": "pending",
     })
 
 
-def defect_reconciliation_first_query(project, request, attach, record, proxy, database):
-    """A failed first read leaves an empty baseline that accepts any boundary."""
+def control_reconciliation_first_query(project, request, attach, record, proxy, database):
+    """A failed read never turns into a claim about this request."""
     session = new_session(request, project)
     seed_system(database, session)
     client = attach(None, session, "plan32-first-query")
@@ -689,16 +671,17 @@ def defect_reconciliation_first_query(project, request, attach, record, proxy, d
     }
     proxy.faults[f"/api/session/{session}/compact"] = "drop-before"
     client.submit("/compact")
-    # DEFECT: the first read failed, so the baseline is empty and the verdict
-    # rests on the boundary of another origin.
-    assert wait_screen(client, "was published"), screen(client.output)[-400:]
+    # CONTROL: the first read failed, and the client claims nothing about the
+    # boundary of another origin.
+    assert wait_screen(client, "pending reconciliation", seconds=25), screen(client.output)[-400:]
+    assert "was published" not in screen(client.output), "the client claimed a publication it cannot prove"
     boundaries = [row for row in compactions(database, session) if row.get("reason") == "manual"]
     assert len(boundaries) == 1, boundaries
-    record("defect-reconciliation-first-query", {
+    record("control-reconciliation-first-query", {
         "session": session,
         "firstRead": 500,
         "ownBoundaries": 0,
-        "reported": "published",
+        "reported": "pending",
     })
 
 
@@ -875,12 +858,12 @@ SCENARIOS = (
     ("control-previous-summary", control_previous_summary),
     ("control-invalid-summary", control_invalid_summary),
     ("control-invalid-termination", control_invalid_termination),
-    ("defect-no-indicator", defect_no_indicator),
-    ("defect-omitted-summary", defect_omitted_summary),
-    ("defect-reconciliation-page", defect_reconciliation_page),
-    ("control-reconciliation-page", control_reconciliation_page),
-    ("defect-reconciliation-foreign", defect_reconciliation_foreign),
-    ("defect-reconciliation-first-query", defect_reconciliation_first_query),
+    ("control-indicator", control_indicator),
+    ("control-summary", control_summary),
+    ("control-reconciliation-outside-page", control_reconciliation_outside_page),
+    ("control-reconciliation-lost-response", control_reconciliation_lost_response),
+    ("control-reconciliation-foreign", control_reconciliation_foreign),
+    ("control-reconciliation-first-query", control_reconciliation_first_query),
     ("control-cancel", control_cancel),
     ("control-busy", control_busy),
     ("control-empty", control_empty),

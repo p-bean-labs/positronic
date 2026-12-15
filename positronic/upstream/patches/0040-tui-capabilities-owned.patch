@@ -21883,6 +21883,83 @@ index 0000000000000000000000000000000000000000..c268981d13df67f4e8c047ea0c798d40
 +  if (/\b404\b/.test(error)) return "project-not-found: project registry entry was not found"
 +  return `registry-unavailable: ${error}`
 +}
+diff --git c/packages/tui/src/routes/session/compaction-line.tsx i/packages/tui/src/routes/session/compaction-line.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..b23e1dee9219af9c1ad0580e3b30ce0fa4feb865
+--- /dev/null
++++ i/packages/tui/src/routes/session/compaction-line.tsx
+@@ -0,0 +1,71 @@
++/** @jsxImportSource @opentui/solid */
++import { createMemo, Show } from "solid-js"
++import { Spinner } from "../../component/spinner"
++import { useTheme } from "../../context/theme"
++import { SplitBorder } from "../../ui/border"
++import { Locale } from "../../util/locale"
++import { compactionCauseMessage, compactionStateLabel, type CompactionRow } from "../../util/compaction"
++
++/** The id of the line in the transcript, so the route and the tests find it. */
++export function compactionDOMID(id: string) {
++  return `compaction_${id.replace(/[^a-zA-Z0-9_-]/g, "_")}`
++}
++
++/**
++ * The line of a compaction in the transcript.
++ *
++ * The line shows the state of the operation and, when there is one, its
++ * summary. A run shows the partial summary the provider wrote so far and
++ * names it as partial. A terminal line keeps no partial text: the outcome
++ * replaces the draft.
++ */
++export function CompactionLine(props: { row: CompactionRow }) {
++  const { theme } = useTheme()
++
++  const state = createMemo(() => props.row.state)
++  const running = createMemo(() => state() === "running")
++  const accent = createMemo(() => {
++    if (state() === "failed") return theme.error
++    if (state() === "completed") return theme.textMuted
++    return theme.warning
++  })
++  const detail = createMemo(() => {
++    if (state() === "completed") return props.row.summary
++    if (state() === "running") return props.row.draft
++    if (state() === "failed" || state() === "cancelled")
++      return props.row.cause ? compactionCauseMessage(props.row.cause) : undefined
++    if (state() === "pending")
++      return "The result of this compaction is not known yet. It waits for the reconciliation with the authority that received it."
++    return "The request was sent. The authority has not admitted it yet."
++  })
++
++  return (
++    <box
++      id={compactionDOMID(props.row.id)}
++      marginTop={1}
++      flexShrink={0}
++      border={["left"]}
++      borderColor={accent()}
++      customBorderChars={SplitBorder.customBorderChars}
++    >
++      <box paddingLeft={2} paddingTop={1} paddingBottom={1} flexDirection="column">
++        <box flexDirection="row" gap={1}>
++          <Show when={running()}>
++            <Spinner color={accent()} />
++          </Show>
++          <text fg={accent()}>{compactionStateLabel(state())}</text>
++          <text fg={theme.textMuted}>· {props.row.reason}</text>
++          <Show when={running() && props.row.draft}>
++            <text fg={theme.textMuted}>· partial</text>
++          </Show>
++          <text fg={theme.textMuted}>· {Locale.todayTimeOrDateTime(props.row.time.created)}</text>
++        </box>
++        <Show when={detail()}>
++          <text fg={state() === "completed" ? theme.text : theme.textMuted} marginTop={1}>
++            {detail()}
++          </text>
++        </Show>
++      </box>
++    </box>
++  )
++}
 diff --git c/packages/tui/src/routes/session/group-state.ts i/packages/tui/src/routes/session/group-state.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..967ecaf3f0b2fb335ea01b4215d9540b86694403
@@ -22439,6 +22516,180 @@ index 0000000000000000000000000000000000000000..e27084df57c7af13f50cc9d5396db8ad
 +    input.toBottom()
 +  }
 +}
+diff --git c/packages/tui/src/util/compaction.ts i/packages/tui/src/util/compaction.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..2e4a1ec440e73e3b3c0927ff652189ba08c991af
+--- /dev/null
++++ i/packages/tui/src/util/compaction.ts
+@@ -0,0 +1,168 @@
++import type { Message } from "@opencode-ai/sdk/v2"
++
++/**
++ * The compaction line of the transcript.
++ *
++ * A compaction is one operation with one outcome. The line shows the intent
++ * the operator sent, the run the provider made, and the conclusion or the
++ * refusal that ended it. The line is not a turn of the conversation: it never
++ * becomes a user message nor an assistant message, and a refusal never leaves
++ * a line of the transcript behind.
++ */
++
++/** The states a compaction line can show. */
++export type CompactionState = "intent" | "running" | "completed" | "failed" | "cancelled" | "pending"
++
++/** The typed cause of a refusal or of a failure. */
++export type CompactionCause =
++  | "busy"
++  | "empty"
++  | "unavailable"
++  | "ambiguous"
++  | "delegated"
++  | "failed"
++  | "canceled"
++  | "lost"
++  | "invalid"
++  | "conflict"
++
++/** One compaction line of the transcript. */
++export type CompactionRow = {
++  /** The stable identity of the line. */
++  id: string
++  sessionID: string
++  role: "compaction"
++  /** Why the compaction was asked for. */
++  reason: "auto" | "manual"
++  /** The state the line shows. */
++  state: CompactionState
++  /** The typed cause of a refusal or of a failure. */
++  cause?: CompactionCause
++  /** The durable identity of the operator intent. */
++  operationID?: string
++  /** The identity of the boundary message. */
++  messageID?: string
++  /** The accepted summary. */
++  summary?: string
++  /** The tail the summary keeps. */
++  recent?: string
++  /** The partial summary, while the provider writes it. */
++  draft?: string
++  time: { created: number; updated: number; completed?: number }
++}
++
++/** A row of the transcript: a turn of the conversation or a compaction line. */
++export type TranscriptRow = Message | CompactionRow
++
++/** Whether the line already reached its outcome. */
++export function compactionTerminal(state: CompactionState) {
++  return state === "completed" || state === "failed" || state === "cancelled"
++}
++
++/** The label of the state, as the line shows it. */
++export function compactionStateLabel(state: CompactionState) {
++  if (state === "intent") return "Compaction requested"
++  if (state === "running") return "Compacting"
++  if (state === "completed") return "Compaction"
++  if (state === "failed") return "Compaction refused"
++  if (state === "cancelled") return "Compaction cancelled"
++  return "Waiting for the compaction result"
++}
++
++/**
++ * The actionable message of a cause.
++ *
++ * Every refusal names what the operator can do next, so the line never leaves
++ * the reader with a bare reason.
++ */
++export function compactionCauseMessage(cause: CompactionCause) {
++  if (cause === "busy")
++    return "This session is busy. Wait for the current turn to finish, then compact again."
++  if (cause === "delegated")
++    return "This session is running delegated work. Compact it in the session that owns the work."
++  if (cause === "empty") return "There is nothing new to summarize. Send a message before compacting."
++  if (cause === "unavailable")
++    return "No model can summarize this session. Choose a model with a known window and try again."
++  if (cause === "ambiguous")
++    return "The window of this session is not available. Reopen the session and try again."
++  if (cause === "failed") return "The provider failed while writing the summary. Try again."
++  if (cause === "canceled") return "The compaction was cancelled before the summary was published."
++  if (cause === "lost")
++    return "The session changed hands before the summary was published. Compact again in the session that owns it."
++  if (cause === "invalid")
++    return "The summary did not follow the required template. No boundary was published."
++  return "This request identity belongs to another attempt. Run the compaction again for a new attempt."
++}
++
++/**
++ * The line of the list that a change belongs to.
++ *
++ * A change reaches its line by the identity of the line, by the identity of
++ * the boundary it published or by the identity of the operator intent. The
++ * operation and the boundary are one line, so a change that arrives with
++ * either identity finds the same line.
++ */
++export function compactionIndex(
++  rows: readonly TranscriptRow[],
++  change: { id: string; messageID?: string; operationID?: string },
++) {
++  return rows.findIndex((row) => {
++    if (row.role !== "compaction") return false
++    if (row.id === change.id) return true
++    if (change.messageID !== undefined && row.messageID === change.messageID) return true
++    if (change.operationID !== undefined && row.operationID === change.operationID) return true
++    return false
++  })
++}
++
++/**
++ * The line that results from applying a change to the line it belongs to.
++ *
++ * The identity of the line never changes. The change brings the state it
++ * observed and keeps the times the line already knows, and a line that
++ * reached its outcome keeps no partial text.
++ */
++export function mergeCompaction(current: CompactionRow, change: CompactionRow): CompactionRow {
++  return {
++    ...current,
++    ...change,
++    id: current.id,
++    operationID: change.operationID ?? current.operationID,
++    messageID: change.messageID ?? current.messageID,
++    summary: change.summary ?? current.summary,
++    recent: change.recent ?? current.recent,
++    cause: change.cause ?? current.cause,
++    draft: compactionTerminal(change.state) ? undefined : (change.draft ?? current.draft),
++    time: {
++      created: Math.min(current.time.created, change.time.created),
++      updated: Math.max(current.time.updated, change.time.updated),
++      completed: change.time.completed ?? current.time.completed,
++    },
++  }
++}
++
++/**
++ * The cause a refusal of the authority carries.
++ *
++ * The status says which family of refusal it is and the typed kind says which
++ * one inside that family. A refusal without a kind carries no cause, because
++ * the line cannot name something the authority did not name.
++ */
++export function compactionCauseOf(input: { status: number; kind?: string }): CompactionCause | undefined {
++  if (input.status === 409) {
++    if (input.kind === "conflict") return "conflict"
++    if (input.kind === "busy") return "busy"
++    if (input.kind === "delegated") return "delegated"
++    return undefined
++  }
++  if (input.status === 503) return "unavailable"
++  if (input.status === 500) return "failed"
++  if (input.status === 400) {
++    if (input.kind === "empty") return "empty"
++    if (input.kind === "canceled") return "canceled"
++    if (input.kind === "lost") return "lost"
++    if (input.kind === "invalid") return "invalid"
++    if (input.kind === "ambiguous") return "ambiguous"
++  }
++  return undefined
++}
 diff --git c/packages/tui/src/util/operation.ts i/packages/tui/src/util/operation.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..7fcace2136733aaa1a8cd68b109e2d87890aa307
@@ -22715,10 +22966,10 @@ index 0000000000000000000000000000000000000000..9499b08bdf124082600a56634330f443
 +}
 diff --git c/packages/tui/test/cli/cmd/tui/sync-v2-live.test.tsx i/packages/tui/test/cli/cmd/tui/sync-v2-live.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..f1bbeb085717fd25664f66448a98a7808c8d5b64
+index 0000000000000000000000000000000000000000..67009b3aa2b072a42ecd9e64e03e062643ff3b74
 --- /dev/null
 +++ i/packages/tui/test/cli/cmd/tui/sync-v2-live.test.tsx
-@@ -0,0 +1,576 @@
+@@ -0,0 +1,577 @@
 +/** @jsxImportSource @opentui/solid */
 +/**
 + * Live delivery of durable V2 stream events (`session.next.*`) into the
@@ -22727,11 +22978,12 @@ index 0000000000000000000000000000000000000000..f1bbeb085717fd25664f66448a98a780
 + * stays blank until a hydration reload.
 + */
 +import { expect, test } from "bun:test"
-+import type { AssistantMessage, GlobalEvent, Message, TextPart } from "@opencode-ai/sdk/v2"
++import type { AssistantMessage, GlobalEvent, TextPart } from "@opencode-ai/sdk/v2"
++import type { TranscriptRow } from "../../../../src/util/compaction"
 +import { tmpdir } from "../../../fixture/fixture"
 +import { json, mount, wait } from "./sync-fixture"
 +
-+const assistantOf = (messages: Message[] | undefined) =>
++const assistantOf = (messages: TranscriptRow[] | undefined) =>
 +  messages?.find((message): message is AssistantMessage => message.role === "assistant")
 +
 +const sessionID = "ses_v2_live"
@@ -46086,7 +46338,7 @@ index 0000000000000000000000000000000000000000..45d8888531fbf9e4b39d91c1b0473ba5
 +})
 diff --git c/packages/tui/test/routes/session-compaction-0032.test.tsx i/packages/tui/test/routes/session-compaction-0032.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..bdf25cfa879cfd679974ba0215080cc8a55bf3ed
+index 0000000000000000000000000000000000000000..0f5cd8d9ef1da2dcac722d9e7d17be9c012b1ebb
 --- /dev/null
 +++ i/packages/tui/test/routes/session-compaction-0032.test.tsx
 @@ -0,0 +1,102 @@
@@ -46100,9 +46352,8 @@ index 0000000000000000000000000000000000000000..bdf25cfa879cfd679974ba0215080cc8
 + * assistant turn, so a completed V2 compaction never reaches the screen and
 + * never shows up in the paginated history either.
 + *
-+ * The regressions assert the behavior the defect breaks and are marked
-+ * `failing`, so they pass while the defect exists and ask for the marker to
-+ * be removed once the compaction reaches the transcript.
++ * The regressions assert the behavior the defect broke. The markers are
++ * gone: the compaction reaches the transcript as a line of its own.
 + */
 +import { expect, test } from "bun:test"
 +import { adaptV2Message } from "../../src/context/sync"
@@ -46140,7 +46391,7 @@ index 0000000000000000000000000000000000000000..bdf25cfa879cfd679974ba0215080cc8
 +  content: [{ id: "prt_0032", type: "text", text: "PLAN32-ANSWER" }],
 +}
 +
-+test.failing("a completed V2 compaction becomes a transcript row", () => {
++test("a completed V2 compaction becomes a transcript row", () => {
 +  const adapted = adaptV2Message(sessionID, compactionMessage)
 +
 +  expect(adapted?.info.id).toBe(compactionID)
@@ -46168,7 +46419,7 @@ index 0000000000000000000000000000000000000000..bdf25cfa879cfd679974ba0215080cc8
 +  expect(adapted?.info.role).not.toBe("assistant")
 +})
 +
-+test.failing("the paginated V2 history keeps a completed compaction", async () => {
++test("the paginated V2 history keeps a completed compaction", async () => {
 +  await using tmp = await tmpdir()
 +  await Bun.write(tmp.path + "/kv.json", "{}")
 +  const { app, sync } = await mount((url) => {
@@ -46185,11 +46436,359 @@ index 0000000000000000000000000000000000000000..bdf25cfa879cfd679974ba0215080cc8
 +    return undefined
 +  }, tmp.path)
 +  try {
-+    await wait(() => (sync.data.message[sessionID]?.length ?? 0) >= 2)
++    await sync.session.sync(sessionID)
++    await wait(() => (sync.data.message[sessionID]?.length ?? 0) >= 3)
 +    expect(sync.data.message[sessionID]?.some((message) => message.id === compactionID)).toBe(true)
 +    expect(sync.data.part[compactionID]?.some((part) => part.type === "compaction")).toBe(true)
 +  } finally {
 +    app.renderer.destroy()
++  }
++})
+diff --git c/packages/tui/test/routes/session-compaction-line-0032.test.tsx i/packages/tui/test/routes/session-compaction-line-0032.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..c83bb8488f9b6b3dcf6dde43332a3cbc2feaf8f0
+--- /dev/null
++++ i/packages/tui/test/routes/session-compaction-line-0032.test.tsx
+@@ -0,0 +1,341 @@
++/** @jsxImportSource @opentui/solid */
++/**
++ * Plan 32, phase 3.
++ *
++ * The compaction is one operation with one outcome, and the transcript shows
++ * it as a line of its own: the intent the operator sent, the run the provider
++ * made, the conclusion or the refusal that ended it. The line is never a
++ * turn of the conversation, and a refusal never leaves a line of the
++ * transcript behind.
++ */
++import { expect, test } from "bun:test"
++import { testRender } from "@opentui/solid"
++import { onMount } from "solid-js"
++import { KVProvider } from "../../src/context/kv"
++import { ThemeProvider, useTheme } from "../../src/context/theme"
++import { TuiConfigProvider } from "../../src/config"
++import { TestTuiContexts } from "../fixture/tui-environment"
++import { createTuiResolvedConfig } from "../fixture/tui-runtime"
++import { tmpdir } from "../fixture/fixture"
++import { json, mount, wait } from "../cli/cmd/tui/sync-fixture"
++import { CompactionLine } from "../../src/routes/session/compaction-line"
++import {
++  compactionCauseMessage,
++  compactionCauseOf,
++  mergeCompaction,
++  type CompactionRow,
++  type TranscriptRow,
++} from "../../src/util/compaction"
++
++/** The line of a compaction among the rows of a session. */
++const compactionOf = (messages: TranscriptRow[] | undefined) =>
++  messages?.find((message): message is CompactionRow => message.role === "compaction")
++
++const sessionID = "ses_compaction_line_0032"
++const messageID = "msg_compaction_line_0032"
++const operationID = "op_compaction_line_0032"
++
++const operation = {
++  id: operationID,
++  params: { reason: "manual" as const },
++  authority: { directory: "/tmp", selection: "global" as const },
++  owner: "process_0032",
++}
++
++const session = {
++  id: sessionID,
++  title: "compaction line",
++  time: { created: 0, updated: 0 },
++  version: "1.18.31",
++  directory: "/tmp",
++}
++
++const line = (overrides: Partial<CompactionRow> = {}): CompactionRow => ({
++  id: operationID,
++  sessionID,
++  role: "compaction",
++  reason: "manual",
++  state: "running",
++  operationID,
++  messageID,
++  time: { created: 1, updated: 1 },
++  ...overrides,
++})
++
++async function render(row: CompactionRow, state: string) {
++  const ready = Promise.withResolvers<void>()
++  function View() {
++    useTheme()
++    onMount(() => ready.resolve())
++    return <CompactionLine row={row} />
++  }
++  const app = await testRender(
++    () => (
++      <TestTuiContexts paths={{ state }}>
++        <TuiConfigProvider config={createTuiResolvedConfig()}>
++          <KVProvider>
++            <ThemeProvider mode="dark">
++              <View />
++            </ThemeProvider>
++          </KVProvider>
++        </TuiConfigProvider>
++      </TestTuiContexts>
++    ),
++    { width: 80, height: 24 },
++  )
++  await ready.promise
++  await app.renderOnce()
++  return app
++}
++
++test("every refusal names what the operator can do next", () => {
++  const causes = [
++    "busy",
++    "delegated",
++    "empty",
++    "unavailable",
++    "ambiguous",
++    "failed",
++    "canceled",
++    "lost",
++    "invalid",
++    "conflict",
++  ] as const
++
++  for (const cause of causes) {
++    const message = compactionCauseMessage(cause)
++    expect(message.length).toBeGreaterThan(20)
++    expect(message).toMatch(/\.$/)
++  }
++})
++
++test("the authority refusal carries the typed cause of the line", () => {
++  expect(compactionCauseOf({ status: 400, kind: "empty" })).toBe("empty")
++  expect(compactionCauseOf({ status: 400, kind: "invalid" })).toBe("invalid")
++  expect(compactionCauseOf({ status: 409, kind: "busy" })).toBe("busy")
++  expect(compactionCauseOf({ status: 409, kind: "delegated" })).toBe("delegated")
++  expect(compactionCauseOf({ status: 409, kind: "conflict" })).toBe("conflict")
++  expect(compactionCauseOf({ status: 503 })).toBe("unavailable")
++  expect(compactionCauseOf({ status: 500 })).toBe("failed")
++  // An operation in progress is not a refusal: the line keeps running.
++  expect(compactionCauseOf({ status: 409, kind: "running" })).toBeUndefined()
++})
++
++test("a terminal line keeps the identity of the operation and drops the draft", () => {
++  const merged = mergeCompaction(
++    line({ state: "running", draft: "partial text" }),
++    line({ state: "completed", summary: "the accepted summary", time: { created: 1, updated: 2, completed: 2 } }),
++  )
++
++  expect(merged.id).toBe(operationID)
++  expect(merged.state).toBe("completed")
++  expect(merged.summary).toBe("the accepted summary")
++  expect(merged.draft).toBeUndefined()
++})
++
++test("the live source turns the events of one compaction into one line", async () => {
++  await using tmp = await tmpdir()
++  await Bun.write(tmp.path + "/kv.json", "{}")
++  const { app, emit, sync } = await mount((url) => {
++    if (url.pathname === "/session/" + sessionID) return json(session)
++    return undefined
++  }, tmp.path)
++  try {
++    emit({
++      directory: "/tmp",
++      project: "proj_test",
++      payload: {
++        id: "evt_compaction_started",
++        type: "session.next.compaction.started",
++        properties: { timestamp: 10, sessionID, messageID, reason: "manual", operation },
++      },
++    })
++    await wait(() => (sync.data.message[sessionID]?.length ?? 0) === 1)
++
++    emit({
++      directory: "/tmp",
++      project: "proj_test",
++      payload: {
++        id: "evt_compaction_delta",
++        type: "session.next.compaction.delta",
++        properties: { timestamp: 11, sessionID, messageID, text: "## Objective\n" },
++      },
++    })
++    await wait(() => compactionOf(sync.data.message[sessionID])?.draft !== undefined)
++
++    const running = compactionOf(sync.data.message[sessionID])
++    expect(running?.state).toBe("running")
++    expect(running?.draft).toBe("## Objective\n")
++
++    emit({
++      directory: "/tmp",
++      project: "proj_test",
++      payload: {
++        id: "evt_compaction_ended",
++        type: "session.next.compaction.ended",
++        properties: {
++          timestamp: 12,
++          sessionID,
++          messageID,
++          reason: "manual",
++          text: "## Objective\nThe work.",
++          recent: "the tail",
++          operation,
++        },
++      },
++    })
++    await wait(() => compactionOf(sync.data.message[sessionID])?.state === "completed")
++
++    const rows = sync.data.message[sessionID] ?? []
++    expect(rows).toHaveLength(1)
++    const completed = compactionOf(rows)
++    expect(completed?.summary).toBe("## Objective\nThe work.")
++    expect(completed?.draft).toBeUndefined()
++    expect(completed?.time.completed).toBe(12)
++  } finally {
++    app.renderer.destroy()
++  }
++})
++
++test("a refusal of the authority marks the line with its cause", async () => {
++  await using tmp = await tmpdir()
++  await Bun.write(tmp.path + "/kv.json", "{}")
++  const { app, emit, sync } = await mount((url) => {
++    if (url.pathname === "/session/" + sessionID) return json(session)
++    return undefined
++  }, tmp.path)
++  try {
++    emit({
++      directory: "/tmp",
++      project: "proj_test",
++      payload: {
++        id: "evt_compaction_failed",
++        type: "session.next.compaction.failed",
++        properties: { timestamp: 20, sessionID, operation, cause: "empty" },
++      },
++    })
++    await wait(() => compactionOf(sync.data.message[sessionID])?.state === "failed")
++
++    const refused = compactionOf(sync.data.message[sessionID])
++    expect(refused?.cause).toBe("empty")
++    expect(refused?.summary).toBeUndefined()
++  } finally {
++    app.renderer.destroy()
++  }
++})
++
++test("the intent of the operator appears before the authority admits it", async () => {
++  await using tmp = await tmpdir()
++  await Bun.write(tmp.path + "/kv.json", "{}")
++  const { app, sync } = await mount((url) => {
++    if (url.pathname === "/session/" + sessionID) return json(session)
++    return undefined
++  }, tmp.path)
++  try {
++    sync.session.compaction.intent({ sessionID, operationID })
++
++    const rows = sync.data.message[sessionID] ?? []
++    expect(rows).toHaveLength(1)
++    expect(compactionOf(rows)?.state).toBe("intent")
++    expect(compactionOf(rows)?.id).toBe(operationID)
++
++    sync.session.compaction.outcome({ sessionID, operationID, state: "failed", cause: "busy" })
++    const refused = compactionOf(sync.data.message[sessionID])
++    expect(refused?.state).toBe("failed")
++    expect(refused?.cause).toBe("busy")
++  } finally {
++    app.renderer.destroy()
++  }
++})
++
++test("a compaction outside the first page stays in the paginated history", async () => {
++  await using tmp = await tmpdir()
++  await Bun.write(tmp.path + "/kv.json", "{}")
++  const compaction = {
++    id: "msg_compaction_paged_0032",
++    type: "compaction",
++    reason: "manual",
++    summary: "## Objective\nThe accepted work.",
++    recent: "the tail",
++    time: { created: 21 },
++  }
++  const older = Array.from({ length: 20 }, (_, index) => ({
++    id: `msg_old_${index}`,
++    type: "user",
++    text: `old turn ${index}`,
++    time: { created: index + 1 },
++  }))
++  const newer = Array.from({ length: 19 }, (_, index) => ({
++    id: `msg_new_${index}`,
++    type: "user",
++    text: `new turn ${index}`,
++    time: { created: 100 + index },
++  }))
++  const all = [...older, compaction, ...newer]
++  const { app, sync } = await mount((url) => {
++    if (url.pathname === "/session/" + sessionID) return json(session)
++    if (url.pathname === "/session/" + sessionID + "/message") return json([])
++    if (url.pathname === "/api/session/" + sessionID + "/message") {
++      const cursor = url.searchParams.get("cursor")
++      if (!cursor) return json({ data: all.slice(-15), cursor: { next: "older" } })
++      if (cursor === "older") return json({ data: all.slice(5, 25), cursor: {} })
++      return json({ data: all.slice(0, 5), cursor: {} })
++    }
++    return undefined
++  }, tmp.path)
++  try {
++    await sync.session.sync(sessionID)
++    await wait(() => (sync.data.message[sessionID]?.length ?? 0) > 0)
++
++    await sync.session.previous(sessionID)
++    await wait(() => (sync.session.history(sessionID)?.length ?? 0) > 0)
++
++    const rows = sync.session.history(sessionID) ?? []
++    const line = rows.find((row) => row.info.role === "compaction")
++    expect(line?.info.id).toBe(compaction.id)
++    expect(line?.parts.some((part) => part.type === "compaction")).toBe(true)
++  } finally {
++    app.renderer.destroy()
++  }
++})
++
++test("the line of a run shows the partial summary and names it as partial", async () => {
++  await using tmp = await tmpdir()
++  await Bun.write(tmp.path + "/kv.json", "{}")
++  const app = await render(line({ state: "running", draft: "## Objective" }), tmp.path)
++  try {
++    const frame = app.captureCharFrame()
++    expect(frame).toContain("Compacting")
++    expect(frame).toContain("partial")
++    expect(frame).toContain("## Objective")
++  } finally {
++    await app.dispose()
++  }
++})
++
++test("the line of a conclusion shows the summary", async () => {
++  await using tmp = await tmpdir()
++  await Bun.write(tmp.path + "/kv.json", "{}")
++  const app = await render(line({ state: "completed", summary: "## Objective\nThe accepted work." }), tmp.path)
++  try {
++    const frame = app.captureCharFrame()
++    expect(frame).toContain("Compaction")
++    expect(frame).toContain("The accepted work.")
++    expect(frame).not.toContain("partial")
++  } finally {
++    await app.dispose()
++  }
++})
++
++test("the line of a refusal shows the cause", async () => {
++  await using tmp = await tmpdir()
++  await Bun.write(tmp.path + "/kv.json", "{}")
++  const app = await render(line({ state: "failed", cause: "empty" }), tmp.path)
++  try {
++    const frame = app.captureCharFrame()
++    expect(frame).toContain("Compaction refused")
++    expect(frame).toContain(compactionCauseMessage("empty"))
++  } finally {
++    await app.dispose()
 +  }
 +})
 diff --git c/packages/tui/test/routes/session-operation-0032.test.ts i/packages/tui/test/routes/session-operation-0032.test.ts

@@ -6,11 +6,12 @@
  * stays blank until a hydration reload.
  */
 import { expect, test } from "bun:test"
-import type { AssistantMessage, GlobalEvent, Message, TextPart } from "@opencode-ai/sdk/v2"
+import type { AssistantMessage, GlobalEvent, TextPart } from "@opencode-ai/sdk/v2"
+import type { TranscriptRow } from "../../../../src/util/compaction"
 import { tmpdir } from "../../../fixture/fixture"
 import { json, mount, wait } from "./sync-fixture"
 
-const assistantOf = (messages: Message[] | undefined) =>
+const assistantOf = (messages: TranscriptRow[] | undefined) =>
   messages?.find((message): message is AssistantMessage => message.role === "assistant")
 
 const sessionID = "ses_v2_live"

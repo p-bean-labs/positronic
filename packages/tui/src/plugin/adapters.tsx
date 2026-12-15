@@ -148,7 +148,9 @@ function stateApi(sync: ReturnType<typeof useSync>): TuiPluginApi["state"] {
         return sync.data.todo[sessionID] ?? []
       },
       messages(sessionID) {
-        return sync.data.message[sessionID] ?? []
+        // The plugin interface speaks the legacy shape. A compaction line is
+        // not a turn of the conversation, so it stays out of it.
+        return (sync.data.message[sessionID] ?? []).filter((message) => message.role !== "compaction")
       },
       status(sessionID) {
         return sync.data.session_status[sessionID]

@@ -320,12 +320,127 @@ rota nova.
 
 ## Fase 3 — Mostrar a operação na tela em uso
 
-- [ ] Integrar a linha de compactação à rota real de sessão e às fontes ativa e paginada do `sync`. Renderizar estado e resumo de forma explícita, com chave estável. Fazer o histórico exibir compactações V2 já concluídas sem converter a linha em mensagem fictícia do usuário ou do assistente. Verificar agrupamento, navegação, ações de mensagem e renderização do divisor V1.
-- [ ] Mostrar a intenção imediatamente ao enviar e o spinner após admissão, com alternativa estática para animações desativadas. Atualizar o rascunho durante o stream e identificá-lo como parcial. Apresentar a conclusão na linha e marcar a fronteira somente após o commit. Mostrar falha ou cancelamento com causa visível e remover texto parcial da linha terminal.
-- [ ] Dar mensagens acionáveis para falta de material novo, sessão ocupada, delegação, modelo indisponível, janela ou orçamento incompatível, resposta inválida e falha do provedor. Tratar perda de transporte como resultado pendente de reconciliação.
-- [ ] Vincular atualizações, avisos e efeitos sobre diálogos à sessão e à intenção que os originaram. Preservar viewport, foco, seleção, rascunho do compositor e leitura paginada durante eventos, navegação entre sessões e crescimento do resumo.
+- [x] Integrar a linha de compactação à rota real de sessão e às fontes ativa e paginada do `sync`. Renderizar estado e resumo de forma explícita, com chave estável. Fazer o histórico exibir compactações V2 já concluídas sem converter a linha em mensagem fictícia do usuário ou do assistente. Verificar agrupamento, navegação, ações de mensagem e renderização do divisor V1.
+- [x] Mostrar a intenção imediatamente ao enviar e o spinner após admissão, com alternativa estática para animações desativadas. Atualizar o rascunho durante o stream e identificá-lo como parcial. Apresentar a conclusão na linha e marcar a fronteira somente após o commit. Mostrar falha ou cancelamento com causa visível e remover texto parcial da linha terminal.
+- [x] Dar mensagens acionáveis para falta de material novo, sessão ocupada, delegação, modelo indisponível, janela ou orçamento incompatível, resposta inválida e falha do provedor. Tratar perda de transporte como resultado pendente de reconciliação.
+- [x] Vincular atualizações, avisos e efeitos sobre diálogos à sessão e à intenção que os originaram. Preservar viewport, foco, seleção, rascunho do compositor e leitura paginada durante eventos, navegação entre sessões e crescimento do resumo.
 
 **Entrega.** Na TUI, é possível distinguir envio, execução, conclusão, recusa, falha e cancelamento, inclusive ao reabrir uma sessão.
+
+A linha da compactação é uma linha do transcript, e não um turno da
+conversa. Ela carrega o estado da operação e o corpo correspondente: o
+resumo aceito, o rascunho parcial ou a causa tipada da recusa.
+
+### A linha da compactação
+
+| Elemento | Decisão |
+| --- | --- |
+| Identidade | a identidade da intenção do operador (`op_…`) quando a operação tem uma; a identidade da mensagem de fronteira quando a compactação é automática |
+| Estado | `intent`, `running`, `completed`, `failed`, `cancelled`, `pending` |
+| Corpo | o resumo aceito, o rascunho do stream marcado como parcial, ou a causa tipada com a ação que o operador pode tomar |
+| Chave | a identidade da linha, estável do envio ao desfecho |
+
+Os seis estados não são verbos da interface: `intent` é a linha que
+aparece quando o pedido sai, antes de a autoridade admitir a operação;
+`running` é a execução, com o rascunho do provedor; `completed` é a
+fronteira publicada; `failed` e `cancelled` são os desfechos terminais
+com causa visível; `pending` é o desfecho desconhecido, quando o
+transporte perde a resposta. A linha terminal não conserva texto parcial:
+o desfecho substitui o rascunho.
+
+### As fontes da linha
+
+A linha chega por duas fontes, e as duas produzem a mesma linha.
+
+| Fonte | Caminho |
+| --- | --- |
+| Ativa | `session.next.compaction.started`, `.delta`, `.ended`, `.failed` e `.cancelled`, tratados no `sync` |
+| Paginada | a mensagem de compactação da lista V2, adaptada pelo `sync` sem virar turno de usuário nem de assistente |
+
+A adaptação da fonte paginada devolve uma linha com a parte de compactação
+que a rota V1 já produz, e a rota de sessão a renderiza com
+`CompactionLine`. A linha não entra no agrupamento, porque não é parte de
+uma mensagem de assistente, e a divisor da rota V1 continua como estava: ele
+pertence a uma mensagem de usuário, e a linha V2 é uma linha própria.
+
+### Causas e mensagens
+
+A autoridade devolve a causa tipada da recusa, e a linha a transforma em uma
+ação.
+
+| Causa | Mensagem |
+| --- | --- |
+| `empty` | não há material novo para resumir |
+| `busy` | a sessão está ocupada; a espera pelo turno atual |
+| `delegated` | a sessão tem trabalho delegado; a compactação é do dono do trabalho |
+| `unavailable` | nenhum modelo pode resumir a sessão |
+| `ambiguous` | a janela da sessão não está disponível |
+| `invalid` | o resumo não seguiu o template e nenhuma fronteira foi publicada |
+| `failed` | o provedor falhou ao escrever o resumo |
+| `canceled` | a compactação foi cancelada antes da publicação |
+| `lost` | a sessão mudou de dono antes da publicação |
+| `conflict` | a identidade do pedido pertence a outra tentativa |
+
+O conflito de posse e o de delegação devolviam a mesma resposta na Fase 2.
+O servidor agora nomeia a causa no campo `kind` do conflito, o que torna a
+mensagem acionável sem mudar o contrato do protocolo.
+
+### Perda de transporte
+
+A inferência que comparava a página de mensagens antes e depois do pedido
+saiu: ela perdia uma fronteira fora da primeira página, atribuía a
+publicação de outra origem a este pedido e aceitava qualquer fronteira
+quando a primeira leitura falhava. A perda de transporte deixa a linha
+`pending`, e a linha é resolvida pelo evento `Compaction.Ended`, que
+chega pelo fluxo de eventos mesmo quando a resposta HTTP se perde. A
+reconciliação conclusiva, que consulta o recibo da operação pelo ID
+guardado, é o escopo da Fase 4.
+
+### Regressões automatizadas
+
+| Regressão | Arquivo | O que fixa |
+| --- | --- | --- |
+| Ciclo da linha | [Linha da compactação](../../../packages/tui/test/routes/session-compaction-line-0032.test.tsx) | a fonte ativa vira uma linha só, o rascunho cresce e some no desfecho, a recusa carrega a causa e a intenção aparece antes da admissão |
+| Fontes da linha | [Linha da compactação](../../../packages/tui/test/routes/session-compaction-line-0032.test.tsx) | a página paginada conserva a fronteira fora da primeira página |
+| Tela da linha | [Linha da compactação](../../../packages/tui/test/routes/session-compaction-line-0032.test.tsx) | a execução mostra o rascunho como parcial, a conclusão mostra o resumo e a recusa mostra a causa |
+| Mensagens acionáveis | [Linha da compactação](../../../packages/tui/test/routes/session-compaction-line-0032.test.tsx) | cada causa tem uma mensagem, e a recusa da autoridade carrega o seu tipo |
+| Linha no histórico | [Tela da compactação](../../../packages/tui/test/routes/session-compaction-0032.test.tsx) | a compactação V2 concluída vira linha do transcript e aparece na página paginada, sem virar turno de usuário nem de assistente |
+
+Os dois marcadores `failing` que a Fase 0 deixou na regressão da tela
+foram removidos: a linha chega ao transcript.
+
+### Fixture
+
+O harness da Fase 0 ganhou dois controles no lugar dos defeitos que a fase
+corrige: `control-indicator`, que observa a execução com o rascunho
+parcial, e `control-summary`, que observa a fronteira na sessão viva e na
+sessão reaberta. Os quatro cenários de reconciliação deixaram de inferir o
+desfecho pela diferença de páginas e passaram a observar a linha.
+
+| Cenário | Resultado observado |
+| --- | --- |
+| `control-indicator` | a execução aparece com o rótulo do estado e o rascunho parcial, e a fronteira é publicada ao fim |
+| `control-summary` | a fronteira e o resumo aparecem na sessão viva e na sessão reaberta |
+| `control-reconciliation-lost-response` | a resposta perdida não esconde a fronteira, e o cliente não declara uma publicação que não provou |
+| `control-reconciliation-outside-page` | a fronteira fora da primeira página ainda chega ao transcript |
+| `control-reconciliation-foreign` | a fronteira de outra origem não é atribuída a este pedido, e a linha fica pendente |
+| `control-reconciliation-first-query` | a leitura que falha não vira uma declaração sobre este pedido |
+
+### Limites
+
+- A prova é do checkout, sem release nativa candidata. A versão reportada
+  pela autoridade é `local`.
+- A linha de uma recusa e a linha pendente vivem no store vivo da sessão.
+  Elas não têm registro durável, porque a recusa não publica fronteira, e
+  por isso não sobrevivem à reabertura da sessão.
+- A linha pendente só é resolvida por um evento. A reconciliação que consulta
+  o recibo da operação é o escopo da Fase 4.
+- A recuperação pós-crash marca o recibo como cancelado, e o cancelamento
+  recuperado não é publicado como evento. Um cliente que sobreviveu ao
+  fechamento do transporte mantém a linha pendente até a reconciliação.
+- A causa da recusa chega ao servidor como o campo `kind` do erro. Um
+  servidor anterior à Fase 3 nomeia a sessão ocupada e a delegação da mesma
+  forma, e a TUI mostra a mensagem genérica do erro.
 
 ## Fase 4 — Reconciliar resposta, eventos e snapshots
 
@@ -357,4 +472,5 @@ rota nova.
 - **Revisão documental no checkout `58b8f7396e`.** Confirmados no código o descarte de mensagens de compactação V2 pelo adaptador da tela, a seleção de fronteira só pelo tipo da linha e a limitação da heurística de reconciliação à primeira página. Fixadas as decisões de manter o POST síncrono e separar o registro da operação da fronteira. As fases acima seguem pendentes de execução.
 - **Fase 0 executada no checkout `cf832051af21e192ee8419898a49c123967adfd5`.** Harness novo `positronic/tests/plan32_phase0.py`, acionado pela flag `--plan32` do harness do Plano 30, com servidor, TUI, banco e provedor de fixture sob Bun 1.4.2 e marcadores sintéticos `plan32-previous-summary`, `plan32-head`, `plan32-tail`, `plan32-system` e `plan32-v1`. Os doze cenários passaram e a evidência ficou em `/tmp/positronic-plan29-7ukk4j9e`. Defeitos reproduzidos: o resumidor aceitou uma saída de 38 caracteres fora do template e a fronteira `manual` a publicou; a tela não mostrou indicador durante a chamada lenta; a fronteira concluída não apareceu na sessão viva, na reaberta nem na página antiga; a reconciliação perdeu a fronteira fora da primeira página de 50, atribuiu a fronteira de outra origem e transformou a falha 500 da primeira consulta em conjunto vazio. Controles fixados: seleção de janela V2 em sessão mista, correlação de resposta, eventos, projeção e próximo turno, resumo anterior com cauda, reconciliação de resposta perdida dentro da primeira página, cancelamento antes da publicação, 409 por posse concorrente e recusa sem chamada ao modelo quando falta material elegível. Regressões automatizadas com marcador `failing`: `packages/core/test/session-compaction-validation-0032.test.ts` (7 testes) e `packages/tui/test/routes/session-compaction-0032.test.tsx` (4 testes). Verificado com Bun 1.4.2: `packages/core` com 1281 testes e 10 falhas pré-existentes, idênticas às 10 da árvore sem a regressão nova (1274 testes); `packages/tui` com 993 testes, 992 passando, 1 ignorado e nenhuma falha; `bun typecheck` limpo em `core` e `tui`. Nenhum código de produção mudou, então o SDK e o catálogo do fork não foram regenerados. Limites: a prova é do checkout, sem release nativa candidata; a corrida entre as duas leituras da reconciliação é reproduzida por respostas de fixture, porque a corrida real não é determinística; a omissão da tela é lida por reconstrução do viewport a partir das escritas de cursor, porque o fluxo bruto de bytes perde caracteres sobrescritos; o defeito do indicador é observado com o provedor aberto e a espera de 30 segundos da fixture. As Fases 1 a 5 seguem pendentes de execução.
 - **Fase 1 executada no checkout `95836c6e5bdf85f79f70ebe4c61e777affc9fd10`.** Validador novo em `packages/core/src/session/summary.ts`, com o `SUMMARY_TEMPLATE` movido para lá e as seções exigidas e os placeholders recusados lidos do próprio template; o texto entregue ao provedor continua byte a byte igual. O caminho `manual` valida a resposta antes de `Ended`: forma, hierarquia, objetivo, placeholders, histórico vazio e término. Termo aceito: `stop` e `unknown`; recusados: `length`, `content-filter`, `tool-calls`, `error` e a ausência do evento terminal, que é a conexão perdida. Motivo novo e tipado `invalid`, com 400 e `kind` `invalid` na rota HTTP, distinto de `failed`, `canceled`, `empty` e `unavailable`. O marcador `failing` da regressão da Fase 0 foi removido. Regressões: `packages/core/test/session-summary-validation.test.ts` (19 testes) e `packages/core/test/session-compaction-validation-0032.test.ts` (13 testes); a fixture da regressão de 0049 em `packages/core/test/session-compaction-budget-0052.test.ts` passou a servir um resumo no template, porque o texto solto que ela usava deixou de ser uma resposta aceitável. Fixture: o harness serve um resumo no template e tem os cenários `control-invalid-summary` e `control-invalid-termination`; os treze cenários passaram e a evidência ficou em `/tmp/positronic-plan29-yrp9jpjv`. Verificado com Bun 1.4.2: `packages/core` com 1306 testes, 1296 passando e as mesmas 10 falhas pré-existentes; `packages/tui` com 993 testes, 992 passando, 1 ignorado e nenhuma falha; `bun typecheck` limpo em `core`, `server` e `tui`; `check:arch` e `docs:capabilities:check` verdes. O catálogo do fork foi regenerado, porque a regressão de 0049 é fonte incorporada, e a ADR 0033 registra a mudança. Limites: a recusa do histórico vazio alcança a conversa triviais; o motivo chega à TUI como `invalid`, sem a distinção fina entre forma e término; o caminho automático e a recuperação por estouro seguem sem validação, por decisão de escopo. As Fases 2 a 5 seguem pendentes de execução.
+- **Fase 3 executada no checkout `e9853532089066148960923f531e1dfa39bf89c6`.** A compactação manual ganhou uma linha própria no transcript da TUI, e a linha não é um turno de usuário nem de assistente. O modelo da linha está em `packages/tui/src/util/compaction.ts` (identidade, estado, causa, mensagem acionável, casamento e fusão das linhas), o renderizador em `packages/tui/src/routes/session/compaction-line.tsx`, e a integração nas fontes ativa e paginada do `sync` está em `packages/tui/src/context/sync.tsx`. Os estados da linha são `intent`, `running`, `completed`, `failed`, `cancelled` e `pending`. A fonte ativa trata `session.next.compaction.started`, `.delta`, `.ended`, `.failed` e `.cancelled`; a fonte paginada adapta a mensagem de compactação da lista V2, com a parte de compactação que a rota V1 já produz, e a fronteira concluída aparece na página paginada, fora da primeira página. A intenção aparece quando o pedido sai, antes da admissão da autoridade; o rascunho do provedor é mostrado e nomeado como parcial; a linha terminal não conserva texto parcial; a recusa mostra a causa tipada com a ação que o operador pode tomar. O servidor passou a nomear a causa no campo `kind` do conflito, o que separa a sessão ocupada da delegação sem mudar o contrato do protocolo. A inferência que comparava a página de mensagens antes e depois do pedido saiu: a perda de transporte deixa a linha pendente, e o evento `Compaction.Ended` a resolve quando chega. A regressões: `packages/tui/test/routes/session-compaction-line-0032.test.tsx` (10 testes) e os dois marcadores `failing` de `packages/tui/test/routes/session-compaction-0032.test.tsx` foram removidos. Fixture: o harness da Fase 0 trocou os defeitos `defect-no-indicator` e `defect-omitted-summary` pelos controles `control-indicator` e `control-summary`, e os quatro cenários de reconciliação passaram a observar a linha em vez da inferência; os catorze cenários passaram e a evidência ficou em `/tmp/positronic-plan29-pz9ypkl_`. Verificado com Bun 1.4.2: `bun typecheck` limpo em `tui` e `server`; `packages/tui` com 1006 testes, 1005 passando, 1 ignorado e nenhuma falha. Limites: a prova é do checkout, sem release nativa candidata; a linha de uma recusa e a linha pendente vivem no store vivo da sessão e não sobrevivem à reabertura; a linha pendente só é resolvida por um evento, e a reconciliação que consulta o recibo da operação é o escopo da Fase 4; o cancelamento recuperado pela recuperação pós-crash não é publicado como evento. As Fases 4 e 5 seguem pendentes de execução.
 - **Fase 2 executada no checkout `20dbec847667f1c963ef07790c6a2826b30ba02e`.** A compactação manual ganhou identidade durável de intenção e recibo consultável. O contrato novo está em `packages/schema/src/session-operation.ts` (identidade, estado, causa e parâmetros), a reserva e as transições em `packages/core/src/session/operation.ts`, e o armazenamento na tabela nova `session_operation`, com migração `20261215202845_session_operation` e chave estrangeira com cascata. O POST de compactação aceita o parâmetro opcional `operationID`; a leitura do resultado é a rota nova `GET /api/session/:sessionID/operation/:operationID`. O servidor cria a identidade quando o cliente antigo não envia. A repetição com a mesma identidade e os mesmos parâmetros devolve o resultado original sem nova chamada ao provedor; outra sessão ou outros parâmetros devolvem 409 com `kind` `conflict`; uma operação em andamento devolve 409 com `kind` `running`. O `ConflictError` do protocolo ganhou o campo opcional `kind`, e o erro novo `OperationNotFoundError` distingue a operação ausente da sessão ausente. A transição para `completed` e a publicação da única mensagem de fronteira são a mesma transação, porque o projetor de `Compaction.Ended` escreve o recibo e a mensagem; a posse é lida no ponto de commit e a publicação é ininterruptível. Eventos `Compaction.Failed` e `Compaction.Cancelled` projetam as recusas e o cancelamento sem linha de compactação. O `Started` e o `Ended` históricos sem identidade continuam produzindo a fronteira e não criam recibo. A recuperação marca como interrompidos os registros `running` que não são a operação admitida, sem nova chamada ao provedor. O cliente da TUI cria a identidade, guarda com a sessão e a autoridade, e a envia no pedido; a rota nova do SDK legado e o cliente tipado foram regenerados. Regressões: `packages/core/test/session-operation-0032.test.ts` (15 testes), `packages/tui/test/routes/session-operation-0032.test.ts` (3 testes) e dois cenários novos na cobertura de rotas do pacote `opencode`. Fixture: o cenário `control-operation` do harness dirigiu a TUI do checkout e provou a identidade no pedido, o recibo concluído, a repetição sem nova chamada, o conflito de sessão e o conflito de operação em andamento. Verificado com Bun 1.4.2: `bun typecheck` limpo em `core`, `server`, `protocol` e `tui`; `check:arch` e `docs:capabilities:check` verdes; o catálogo do fork foi regenerado e verificado, e a ADR 0033 registra a decisão de armazenamento. Limites: a recuperação pressupõe a posse exclusiva do banco; o fechamento do transporte deixa a tentativa abandonada como `running` até a próxima admissão da sessão; a mudança de modelo entre duas tentativas com a mesma identidade é um conflito; a tela ainda não mostra a operação, que é o escopo da Fase 3. As Fases 3 a 5 seguem pendentes de execução.

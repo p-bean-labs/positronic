@@ -104,6 +104,9 @@ export function usePromptMove(input: { projectID: () => string | undefined; sess
   function sessionContext(sessionID: string) {
     const session = sync.session.get(sessionID)
     const messages = (sync.data.message[sessionID] ?? [])
+      // A compaction line is not a turn of the conversation, so it is not
+      // part of the context of the moved session.
+      .filter((message) => message.role !== "compaction")
       .slice(-6)
       .map((message) =>
         [
