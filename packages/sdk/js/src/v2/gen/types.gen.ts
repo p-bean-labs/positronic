@@ -61,6 +61,7 @@ export type Event =
   | EventReferenceUpdated
   | EventPermissionV2Asked
   | EventPermissionV2Replied
+  | EventPermissionV2Canceled
   | EventPluginAdded
   | EventProjectDirectoriesUpdated
   | EventFileWatcherUpdated
@@ -1351,6 +1352,14 @@ export type GlobalEvent = {
           sessionID: string
           requestID: string
           reply: PermissionV2Reply
+        }
+      }
+    | {
+        id: string
+        type: "permission.v2.canceled"
+        properties: {
+          sessionID: string
+          requestID: string
         }
       }
     | {
@@ -4105,6 +4114,14 @@ export type NotFoundError = {
   }
 }
 
+export type SessionSummarizeRefusedError = {
+  _tag: "SessionSummarizeRefusedError"
+  message: string
+  reason: "v2-window" | "empty-window" | "empty-material" | "indeterminate"
+  runner: "v2" | "legacy" | "unknown"
+  window?: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
+}
+
 export type TextPartInput = {
   id?: string
   type: "text"
@@ -4472,6 +4489,7 @@ export type V2Event =
   | ReferenceUpdated
   | PermissionV2Asked
   | PermissionV2Replied
+  | PermissionV2Canceled
   | PluginAdded
   | ProjectDirectoriesUpdated
   | FileWatcherUpdated
@@ -7428,6 +7446,24 @@ export type PermissionV2Replied = {
   }
 }
 
+export type PermissionV2Canceled = {
+  id: string
+  metadata?: {
+    [key: string]: unknown
+  }
+  type: "permission.v2.canceled"
+  durable?: {
+    aggregateID: string
+    seq: number
+    version: number
+  }
+  location?: LocationRef
+  data: {
+    sessionID: string
+    requestID: string
+  }
+}
+
 export type PluginAdded = {
   id: string
   metadata?: {
@@ -8857,6 +8893,15 @@ export type EventPermissionV2Replied = {
     sessionID: string
     requestID: string
     reply: PermissionV2Reply
+  }
+}
+
+export type EventPermissionV2Canceled = {
+  id: string
+  type: "permission.v2.canceled"
+  properties: {
+    sessionID: string
+    requestID: string
   }
 }
 
@@ -19412,6 +19457,10 @@ export type SessionSummarizeErrors = {
    * NotFoundError
    */
   404: NotFoundError
+  /**
+   * SessionSummarizeRefusedError
+   */
+  409: SessionSummarizeRefusedError
 }
 
 export type SessionSummarizeError = SessionSummarizeErrors[keyof SessionSummarizeErrors]

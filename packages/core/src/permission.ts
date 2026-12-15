@@ -104,6 +104,8 @@ interface Pending {
   readonly request: Request
   readonly agent?: AgentV2.ID
   readonly deferred: Deferred.Deferred<void, DeclinedError | CorrectedError>
+  /** A request that never reached a client has nothing to reconcile. */
+  announced: boolean
 }
 
 const layer = Layer.effect(
@@ -116,10 +118,59 @@ const layer = Layer.effect(
     const saved = yield* PermissionSaved.Service
     const pending = new Map<ID, Pending>()
 
+    // Reply and cancellation race for the same request. Claiming removes the
+    // entry synchronously, so only the first outcome can publish a terminal
+    // event, resolve the waiter or persist a rule.
+    function claim(id: ID) {
+      const item = pending.get(id)
+      if (!item) return undefined
+      pending.delete(id)
+      return item
+    }
+
+    // A claimed request already left the authoritative list, so a failed
+    // publication must not block the outcome or resurrect it. The client
+    // reconciles from the list instead.
+    const terminal = <D extends EventV2.Definition>(definition: D, data: EventV2.Data<D>, requestID: ID) =>
+      events.publish(definition, data).pipe(
+        EffectRuntime.catchCause((cause) =>
+          EffectRuntime.logWarning("permission terminal event was not published", {
+            type: definition.type,
+            requestID,
+            cause,
+          }),
+        ),
+      )
+
+    const cancel = EffectRuntime.fn("PermissionV2.cancel")(function* (id: ID) {
+      const item = claim(id)
+      if (!item) return false
+      if (item.announced)
+        yield* terminal(
+          Event.Canceled,
+          { sessionID: item.request.sessionID, requestID: item.request.id },
+          item.request.id,
+        )
+      return true
+    })
+
     yield* EffectRuntime.addFinalizer(() =>
-      EffectRuntime.forEach(pending.values(), (item) => Deferred.fail(item.deferred, new DeclinedError()), {
-        discard: true,
-      }).pipe(
+      EffectRuntime.forEach(
+        [...pending.keys()],
+        (id) =>
+          EffectRuntime.gen(function* () {
+            const item = claim(id)
+            if (!item) return
+            if (item.announced)
+              yield* terminal(
+                Event.Canceled,
+                { sessionID: item.request.sessionID, requestID: item.request.id },
+                item.request.id,
+              )
+            yield* Deferred.fail(item.deferred, new DeclinedError())
+          }),
+        { discard: true },
+      ).pipe(
         EffectRuntime.ensuring(
           EffectRuntime.sync(() => {
             pending.clear()
@@ -177,12 +228,19 @@ const layer = Layer.effect(
       EffectRuntime.uninterruptible(
         EffectRuntime.gen(function* () {
           const deferred = yield* Deferred.make<void, DeclinedError | CorrectedError>()
-          const item = { request, agent, deferred }
+          const item: Pending = { request, agent, deferred, announced: false }
           if (pending.has(request.id)) return yield* EffectRuntime.die(`Duplicate pending permission ID: ${request.id}`)
           pending.set(request.id, item)
           yield* events
             .publish(Event.Asked, request)
-            .pipe(EffectRuntime.onError(() => EffectRuntime.sync(() => pending.delete(request.id))))
+            .pipe(
+              EffectRuntime.onError(() =>
+                EffectRuntime.sync(() => {
+                  if (pending.get(request.id) === item) pending.delete(request.id)
+                }),
+              ),
+            )
+          item.announced = true
           return item
         }),
       )
@@ -205,13 +263,11 @@ const layer = Layer.effect(
           }
           if (result.effect === "allow") return
           const item = yield* create(request(input), input.agent)
+          // The waiter leaving without a reply is the cancellation of the
+          // request. A reply already claimed it, so this is a no-op then.
           return yield* restore(Deferred.await(item.deferred)).pipe(
             EffectRuntime.catchTag("PermissionV2.DeclinedError", (error) => EffectRuntime.die(error)),
-            EffectRuntime.ensuring(
-              EffectRuntime.sync(() => {
-                pending.delete(item.request.id)
-              }),
-            ),
+            EffectRuntime.ensuring(cancel(item.request.id)),
           )
         }),
       ),
@@ -220,29 +276,31 @@ const layer = Layer.effect(
     const reply = EffectRuntime.fn("PermissionV2.reply")((input: ReplyInput) =>
       EffectRuntime.uninterruptible(
         EffectRuntime.gen(function* () {
-          const existing = pending.get(input.requestID)
+          const existing = claim(input.requestID)
           if (!existing) return yield* new NotFoundError({ requestID: input.requestID })
-          yield* events.publish(Event.Replied, {
-            sessionID: existing.request.sessionID,
-            requestID: existing.request.id,
-            reply: input.reply,
-          })
+          yield* terminal(
+            Event.Replied,
+            { sessionID: existing.request.sessionID, requestID: existing.request.id, reply: input.reply },
+            existing.request.id,
+          )
 
           if (input.reply === "reject") {
             yield* Deferred.fail(
               existing.deferred,
               input.message ? new CorrectedError({ feedback: input.message }) : new DeclinedError(),
             )
-            pending.delete(input.requestID)
-            for (const [id, item] of pending) {
-              if (item.request.sessionID !== existing.request.sessionID) continue
-              yield* events.publish(Event.Replied, {
-                sessionID: item.request.sessionID,
-                requestID: item.request.id,
-                reply: "reject",
-              })
+            const cascade = [...pending.values()]
+              .filter((item) => item.request.sessionID === existing.request.sessionID)
+              .map((item) => item.request.id)
+            for (const id of cascade) {
+              const item = claim(id)
+              if (!item) continue
+              yield* terminal(
+                Event.Replied,
+                { sessionID: item.request.sessionID, requestID: item.request.id, reply: "reject" },
+                item.request.id,
+              )
               yield* Deferred.fail(item.deferred, new DeclinedError())
-              pending.delete(id)
             }
             return
           }
@@ -255,31 +313,32 @@ const layer = Layer.effect(
             })
           }
           yield* Deferred.succeed(existing.deferred, undefined)
-          pending.delete(input.requestID)
           if (input.reply !== "always" || !existing.request.save?.length) return
 
           const rememberedRules = yield* savedRules()
-          for (const [id, item] of pending) {
-            const input = { ...item.request }
-            const rules = yield* configured(item.request.sessionID, item.agent).pipe(
+          for (const candidate of [...pending.values()]) {
+            const rules = yield* configured(candidate.request.sessionID, candidate.agent).pipe(
               EffectRuntime.catchTag("Session.NotFoundError", () => EffectRuntime.succeed(undefined)),
             )
             if (!rules) continue
-            if (denied(input, rules)) continue
+            if (denied(candidate.request, rules)) continue
             const effective = [...rules, ...rememberedRules]
             if (
-              !item.request.resources.every(
-                (resource) => evaluate(item.request.action, resource, effective).effect === "allow",
+              !candidate.request.resources.every(
+                (resource) => evaluate(candidate.request.action, resource, effective).effect === "allow",
               )
             )
               continue
-            yield* events.publish(Event.Replied, {
-              sessionID: item.request.sessionID,
-              requestID: item.request.id,
-              reply: "always",
-            })
+            // Eligibility is evaluated before the claim so a request that stays
+            // pending is not consumed by this cascade.
+            const item = claim(candidate.request.id)
+            if (!item) continue
+            yield* terminal(
+              Event.Replied,
+              { sessionID: item.request.sessionID, requestID: item.request.id, reply: "always" },
+              item.request.id,
+            )
             yield* Deferred.succeed(item.deferred, undefined)
-            pending.delete(id)
           }
         }),
       ),

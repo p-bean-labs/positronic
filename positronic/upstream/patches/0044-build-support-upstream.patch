@@ -4898,6 +4898,29 @@ index 45226df28ee3f809b2bd5aa2daa289ca2d565eb6..88d5146f53e49dd2cbc5a953d10dcbf7
 +  }),
  }).annotate({ identifier: "SnapshotFileDiff" })
  export interface Info extends Schema.Schema.Type<typeof Info> {}
+diff --git c/packages/schema/src/permission.ts i/packages/schema/src/permission.ts
+index 25d776284fd6bf2ce311699708239943f65416e8..313262fef981325c13f25cfe47069f2ca3c3a422 100644
+--- c/packages/schema/src/permission.ts
++++ i/packages/schema/src/permission.ts
+@@ -49,7 +49,17 @@ const Replied = define({
+     reply: Reply,
+   },
+ })
+-export const Event = { Asked, Replied, Definitions: inventory(Asked, Replied) }
++// Terminal outcome of a request whose waiter went away. It carries no reply
++// because no decision was made: the request left the authoritative list and a
++// late confirmation must not persist a rule.
++const Canceled = define({
++  type: "permission.v2.canceled",
++  schema: {
++    sessionID: SessionID,
++    requestID: ID,
++  },
++})
++export const Event = { Asked, Replied, Canceled, Definitions: inventory(Asked, Replied, Canceled) }
+ 
+ export const Effect = Schema.Literals(["allow", "deny", "ask"]).annotate({ identifier: "PermissionV2.Effect" })
+ export type Effect = typeof Effect.Type
 diff --git c/packages/schema/src/session-event.ts i/packages/schema/src/session-event.ts
 index 3a559c3e38a401218ac36e3f79051172df4dbe3d..98b9f606af43256ed6ea4738bc4c482d99dbae8b 100644
 --- c/packages/schema/src/session-event.ts
@@ -5246,7 +5269,7 @@ index f6a3022bcb1d87dfe5c5d07be65588e225f6fe5b..1c749800753fedd083c9cd8f934a7402
  ]).annotate({ identifier: "SessionStatus" })
  export type Info = Schema.Schema.Type<typeof Info>
 diff --git c/packages/schema/test/event-manifest.test.ts i/packages/schema/test/event-manifest.test.ts
-index 5694afdd30df3f9be4f0a8175c27af1b5dc17888..9f7cf72e7f56f7fa93da9b37df8d847629330cdb 100644
+index 5694afdd30df3f9be4f0a8175c27af1b5dc17888..047be916942acb6cb3e80f7c5e95025a4a7f2428 100644
 --- c/packages/schema/test/event-manifest.test.ts
 +++ i/packages/schema/test/event-manifest.test.ts
 @@ -9,8 +9,8 @@ import { WorkspaceEvent } from "../src/workspace-event"
@@ -5255,8 +5278,8 @@ index 5694afdd30df3f9be4f0a8175c27af1b5dc17888..9f7cf72e7f56f7fa93da9b37df8d8476
    test("owns the complete public event surface", () => {
 -    expect(EventManifest.ServerDefinitions.length).toBe(55)
 -    expect(EventManifest.Definitions.length).toBe(85)
-+    expect(EventManifest.ServerDefinitions.length).toBe(60)
-+    expect(EventManifest.Definitions.length).toBe(90)
++    expect(EventManifest.ServerDefinitions.length).toBe(63)
++    expect(EventManifest.Definitions.length).toBe(93)
      expect(SessionV1.Event.Definitions).toEqual([
        SessionV1.Event.Created,
        SessionV1.Event.Updated,
@@ -5266,17 +5289,26 @@ index 5694afdd30df3f9be4f0a8175c27af1b5dc17888..9f7cf72e7f56f7fa93da9b37df8d8476
      ])
 -    expect(EventManifest.Latest.size).toBe(85)
 -    expect(EventManifest.Durable.size).toBe(32)
-+    expect(EventManifest.Latest.size).toBe(90)
-+    expect(EventManifest.Durable.size).toBe(37)
++    expect(EventManifest.Latest.size).toBe(93)
++    expect(EventManifest.Durable.size).toBe(39)
    })
  
    test("uses canonical definitions for current public events", () => {
-@@ -42,7 +42,7 @@ describe("public event manifest", () => {
+@@ -38,11 +38,15 @@ describe("public event manifest", () => {
+     expect(Project.Event.Definitions).toEqual([Project.Event.Updated])
+     expect(FileSystem.Event.Definitions).toEqual([FileSystem.Event.Edited])
+     expect(Integration.Event.Definitions).toEqual([Integration.Event.Updated, Integration.Event.ConnectionUpdated])
+-    expect(Permission.Event.Definitions).toEqual([Permission.Event.Asked, Permission.Event.Replied])
++    expect(Permission.Event.Definitions).toEqual([
++      Permission.Event.Asked,
++      Permission.Event.Replied,
++      Permission.Event.Canceled,
++    ])
      expect(Reference.Event.Definitions).toEqual([Reference.Event.Updated])
      expect(EventManifest.Latest.has("ide.installed")).toBe(false)
      expect(IdeEvent.Definitions).toEqual([IdeEvent.Installed])
 -    expect(EventManifest.Definitions.slice(40, 43)).toEqual([
-+    expect(EventManifest.Definitions.slice(45, 48)).toEqual([
++    expect(EventManifest.Definitions.slice(47, 50)).toEqual([
        SessionV1.Event.PartDelta,
        SessionV1.Event.Diff,
        SessionV1.Event.Error,

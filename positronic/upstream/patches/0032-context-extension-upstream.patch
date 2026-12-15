@@ -2354,6 +2354,214 @@ index 52fff98733b11acdd292115bd4dabe320ebc592f..1e6d8a96c32f019692f48ebb71942102
  export function parse(input: string): { providerID: ProviderV2.ID; modelID: ID } {
    const [providerID, ...modelID] = input.split("/")
    return {
+diff --git c/packages/core/src/permission.ts i/packages/core/src/permission.ts
+index 3f28632a034d05b4ab833f22fdeb85d23d1b2888..b4db786c00c9cdb15cecba740a37506f14e6609d 100644
+--- c/packages/core/src/permission.ts
++++ i/packages/core/src/permission.ts
+@@ -104,6 +104,8 @@ interface Pending {
+   readonly request: Request
+   readonly agent?: AgentV2.ID
+   readonly deferred: Deferred.Deferred<void, DeclinedError | CorrectedError>
++  /** A request that never reached a client has nothing to reconcile. */
++  announced: boolean
+ }
+ 
+ const layer = Layer.effect(
+@@ -116,10 +118,59 @@ const layer = Layer.effect(
+     const saved = yield* PermissionSaved.Service
+     const pending = new Map<ID, Pending>()
+ 
++    // Reply and cancellation race for the same request. Claiming removes the
++    // entry synchronously, so only the first outcome can publish a terminal
++    // event, resolve the waiter or persist a rule.
++    function claim(id: ID) {
++      const item = pending.get(id)
++      if (!item) return undefined
++      pending.delete(id)
++      return item
++    }
++
++    // A claimed request already left the authoritative list, so a failed
++    // publication must not block the outcome or resurrect it. The client
++    // reconciles from the list instead.
++    const terminal = <D extends EventV2.Definition>(definition: D, data: EventV2.Data<D>, requestID: ID) =>
++      events.publish(definition, data).pipe(
++        EffectRuntime.catchCause((cause) =>
++          EffectRuntime.logWarning("permission terminal event was not published", {
++            type: definition.type,
++            requestID,
++            cause,
++          }),
++        ),
++      )
++
++    const cancel = EffectRuntime.fn("PermissionV2.cancel")(function* (id: ID) {
++      const item = claim(id)
++      if (!item) return false
++      if (item.announced)
++        yield* terminal(
++          Event.Canceled,
++          { sessionID: item.request.sessionID, requestID: item.request.id },
++          item.request.id,
++        )
++      return true
++    })
++
+     yield* EffectRuntime.addFinalizer(() =>
+-      EffectRuntime.forEach(pending.values(), (item) => Deferred.fail(item.deferred, new DeclinedError()), {
+-        discard: true,
+-      }).pipe(
++      EffectRuntime.forEach(
++        [...pending.keys()],
++        (id) =>
++          EffectRuntime.gen(function* () {
++            const item = claim(id)
++            if (!item) return
++            if (item.announced)
++              yield* terminal(
++                Event.Canceled,
++                { sessionID: item.request.sessionID, requestID: item.request.id },
++                item.request.id,
++              )
++            yield* Deferred.fail(item.deferred, new DeclinedError())
++          }),
++        { discard: true },
++      ).pipe(
+         EffectRuntime.ensuring(
+           EffectRuntime.sync(() => {
+             pending.clear()
+@@ -177,12 +228,19 @@ const layer = Layer.effect(
+       EffectRuntime.uninterruptible(
+         EffectRuntime.gen(function* () {
+           const deferred = yield* Deferred.make<void, DeclinedError | CorrectedError>()
+-          const item = { request, agent, deferred }
++          const item: Pending = { request, agent, deferred, announced: false }
+           if (pending.has(request.id)) return yield* EffectRuntime.die(`Duplicate pending permission ID: ${request.id}`)
+           pending.set(request.id, item)
+           yield* events
+             .publish(Event.Asked, request)
+-            .pipe(EffectRuntime.onError(() => EffectRuntime.sync(() => pending.delete(request.id))))
++            .pipe(
++              EffectRuntime.onError(() =>
++                EffectRuntime.sync(() => {
++                  if (pending.get(request.id) === item) pending.delete(request.id)
++                }),
++              ),
++            )
++          item.announced = true
+           return item
+         }),
+       )
+@@ -205,13 +263,11 @@ const layer = Layer.effect(
+           }
+           if (result.effect === "allow") return
+           const item = yield* create(request(input), input.agent)
++          // The waiter leaving without a reply is the cancellation of the
++          // request. A reply already claimed it, so this is a no-op then.
+           return yield* restore(Deferred.await(item.deferred)).pipe(
+             EffectRuntime.catchTag("PermissionV2.DeclinedError", (error) => EffectRuntime.die(error)),
+-            EffectRuntime.ensuring(
+-              EffectRuntime.sync(() => {
+-                pending.delete(item.request.id)
+-              }),
+-            ),
++            EffectRuntime.ensuring(cancel(item.request.id)),
+           )
+         }),
+       ),
+@@ -220,29 +276,31 @@ const layer = Layer.effect(
+     const reply = EffectRuntime.fn("PermissionV2.reply")((input: ReplyInput) =>
+       EffectRuntime.uninterruptible(
+         EffectRuntime.gen(function* () {
+-          const existing = pending.get(input.requestID)
++          const existing = claim(input.requestID)
+           if (!existing) return yield* new NotFoundError({ requestID: input.requestID })
+-          yield* events.publish(Event.Replied, {
+-            sessionID: existing.request.sessionID,
+-            requestID: existing.request.id,
+-            reply: input.reply,
+-          })
++          yield* terminal(
++            Event.Replied,
++            { sessionID: existing.request.sessionID, requestID: existing.request.id, reply: input.reply },
++            existing.request.id,
++          )
+ 
+           if (input.reply === "reject") {
+             yield* Deferred.fail(
+               existing.deferred,
+               input.message ? new CorrectedError({ feedback: input.message }) : new DeclinedError(),
+             )
+-            pending.delete(input.requestID)
+-            for (const [id, item] of pending) {
+-              if (item.request.sessionID !== existing.request.sessionID) continue
+-              yield* events.publish(Event.Replied, {
+-                sessionID: item.request.sessionID,
+-                requestID: item.request.id,
+-                reply: "reject",
+-              })
++            const cascade = [...pending.values()]
++              .filter((item) => item.request.sessionID === existing.request.sessionID)
++              .map((item) => item.request.id)
++            for (const id of cascade) {
++              const item = claim(id)
++              if (!item) continue
++              yield* terminal(
++                Event.Replied,
++                { sessionID: item.request.sessionID, requestID: item.request.id, reply: "reject" },
++                item.request.id,
++              )
+               yield* Deferred.fail(item.deferred, new DeclinedError())
+-              pending.delete(id)
+             }
+             return
+           }
+@@ -255,31 +313,32 @@ const layer = Layer.effect(
+             })
+           }
+           yield* Deferred.succeed(existing.deferred, undefined)
+-          pending.delete(input.requestID)
+           if (input.reply !== "always" || !existing.request.save?.length) return
+ 
+           const rememberedRules = yield* savedRules()
+-          for (const [id, item] of pending) {
+-            const input = { ...item.request }
+-            const rules = yield* configured(item.request.sessionID, item.agent).pipe(
++          for (const candidate of [...pending.values()]) {
++            const rules = yield* configured(candidate.request.sessionID, candidate.agent).pipe(
+               EffectRuntime.catchTag("Session.NotFoundError", () => EffectRuntime.succeed(undefined)),
+             )
+             if (!rules) continue
+-            if (denied(input, rules)) continue
++            if (denied(candidate.request, rules)) continue
+             const effective = [...rules, ...rememberedRules]
+             if (
+-              !item.request.resources.every(
+-                (resource) => evaluate(item.request.action, resource, effective).effect === "allow",
++              !candidate.request.resources.every(
++                (resource) => evaluate(candidate.request.action, resource, effective).effect === "allow",
+               )
+             )
+               continue
+-            yield* events.publish(Event.Replied, {
+-              sessionID: item.request.sessionID,
+-              requestID: item.request.id,
+-              reply: "always",
+-            })
++            // Eligibility is evaluated before the claim so a request that stays
++            // pending is not consumed by this cascade.
++            const item = claim(candidate.request.id)
++            if (!item) continue
++            yield* terminal(
++              Event.Replied,
++              { sessionID: item.request.sessionID, requestID: item.request.id, reply: "always" },
++              item.request.id,
++            )
+             yield* Deferred.succeed(item.deferred, undefined)
+-            pending.delete(id)
+           }
+         }),
+       ),
 diff --git c/packages/core/src/plugin/internal.ts i/packages/core/src/plugin/internal.ts
 index d4ab71cb6b04d3c696b58bc865245b746cec5741..924cecf08090bda29ee3949ee879f2606ee6553c 100644
 --- c/packages/core/src/plugin/internal.ts
@@ -4627,6 +4835,233 @@ index 131ec5cc6bc216e8c86054148561afc654767a7d..dd28df9e8765b521b590165b75512d82
    return { effect, live }
  }
  
+diff --git c/packages/core/test/permission.test.ts i/packages/core/test/permission.test.ts
+index df87c1d0efd6304218e18e02778e53c61d1fd539..11fd0e487a7d245f53fc0429494b1fe82699abaa 100644
+--- c/packages/core/test/permission.test.ts
++++ i/packages/core/test/permission.test.ts
+@@ -1,5 +1,5 @@
+ import { describe, expect } from "bun:test"
+-import { Cause, Deferred, Effect, Fiber, Layer } from "effect"
++import { Cause, Deferred, Effect, Fiber, Layer, Stream } from "effect"
+ import { AgentV2 } from "@opencode-ai/core/agent"
+ import { Database } from "@opencode-ai/core/database/database"
+ import { AppNodeBuilder } from "@opencode-ai/core/effect/app-node-builder"
+@@ -85,7 +85,7 @@ function assertion(input: Partial<PermissionV2.AssertInput> = {}) {
+   } satisfies PermissionV2.AssertInput
+ }
+ 
+-function waitForRequest() {
++function waitForRequest(input: Partial<PermissionV2.AssertInput> = {}) {
+   return Effect.gen(function* () {
+     const service = yield* PermissionV2.Service
+     const events = yield* EventV2.Service
+@@ -96,12 +96,72 @@ function waitForRequest() {
+         : Effect.void,
+     )
+     yield* Effect.addFinalizer(() => unsubscribe)
+-    const fiber = yield* service.assert(assertion()).pipe(Effect.forkScoped)
++    const fiber = yield* service.assert(assertion(input)).pipe(Effect.forkScoped)
+     const request = yield* Deferred.await(asked)
+     return { service, fiber, request }
+   })
+ }
+ 
++function recordTerminal(published: string[]) {
++  return Effect.gen(function* () {
++    const events = yield* EventV2.Service
++    const unsubscribe = yield* events.listen((event) =>
++      Effect.sync(() => {
++        if (event.type !== PermissionV2.Event.Asked.type) published.push(event.type)
++      }),
++    )
++    yield* Effect.addFinalizer(() => unsubscribe)
++  })
++}
++
++// A bus that cannot publish a chosen event, to cover the requests that never
++// reach a client and the terminal events that cannot be delivered.
++const published: string[] = []
++
++function failingEvents(fail: (type: string) => boolean) {
++  return Layer.succeed(
++    EventV2.Service,
++    EventV2.Service.of({
++      publish: (definition, data) =>
++        Effect.suspend(() => {
++          if (fail(definition.type)) return Effect.die(`cannot publish ${definition.type}`)
++          published.push(definition.type)
++          return Effect.succeed({ id: EventV2.ID.create(), type: definition.type, data })
++        }),
++      subscribe: () => Stream.empty,
++      all: () => Stream.empty,
++      durable: () => Stream.empty,
++      listen: () => Effect.succeed(Effect.void),
++      project: () => Effect.void,
++      replay: () => Effect.void,
++      replayAll: () => Effect.succeed(undefined),
++      remove: () => Effect.void,
++      claim: () => Effect.void,
++    }),
++  )
++}
++
++const failingIt = (fail: (type: string) => boolean) =>
++  testEffect(
++    AppNodeBuilder.build(
++      LayerNode.group([
++        Database.node,
++        EventV2.node,
++        SessionStore.node,
++        PermissionSaved.node,
++        AgentV2.node,
++        PermissionV2.node,
++      ]),
++      [
++        [Location.node, current],
++        [EventV2.node, failingEvents(fail)],
++      ],
++    ),
++  )
++
++const itUnannounced = failingIt((type) => type === PermissionV2.Event.Asked.type)
++const itUndelivered = failingIt((type) => type === PermissionV2.Event.Replied.type)
++
+ describe("PermissionV2", () => {
+   it.effect("returns the evaluated effect and only queues prompts", () =>
+     Effect.gen(function* () {
+@@ -312,4 +372,132 @@ describe("PermissionV2", () => {
+       expect(yield* saved.list()).toEqual([])
+     }),
+   )
++
++  it.effect("cancels an interrupted request and refuses a late approval", () =>
++    Effect.gen(function* () {
++      yield* setup()
++      const terminal: string[] = []
++      yield* recordTerminal(terminal)
++      const { service, fiber, request } = yield* waitForRequest({ save: ["src/*"] })
++      expect(yield* service.list()).toEqual([request])
++
++      yield* Fiber.interrupt(fiber)
++
++      expect(yield* service.list()).toEqual([])
++      expect(yield* service.get(request.id)).toBeUndefined()
++      expect(terminal).toEqual([PermissionV2.Event.Canceled.type])
++
++      // The cancellation won the race: the late approval finds nothing and
++      // persists no rule.
++      const late = yield* service.reply({ requestID: request.id, reply: "always" }).pipe(Effect.flip)
++      expect(late).toBeInstanceOf(PermissionV2.NotFoundError)
++      expect(yield* (yield* PermissionSaved.Service).list({ projectID: Project.ID.global })).toEqual([])
++      expect(terminal).toEqual([PermissionV2.Event.Canceled.type])
++    }),
++  )
++
++  it.effect("applies a reply that wins the race once and cancels nothing", () =>
++    Effect.gen(function* () {
++      yield* setup()
++      const terminal: string[] = []
++      yield* recordTerminal(terminal)
++      const { service, fiber, request } = yield* waitForRequest({ save: ["src/*"] })
++
++      yield* service.reply({ requestID: request.id, reply: "always" })
++      yield* Fiber.join(fiber)
++
++      expect(terminal).toEqual([PermissionV2.Event.Replied.type])
++      expect(yield* (yield* PermissionSaved.Service).list({ projectID: Project.ID.global })).toMatchObject([
++        { action: "read", resource: "src/*" },
++      ])
++
++      // The waiter leaving after the reply must not publish a cancellation, and
++      // a second reply must not apply its effects again.
++      yield* Fiber.interrupt(fiber)
++      const second = yield* service.reply({ requestID: request.id, reply: "once" }).pipe(Effect.flip)
++      expect(second).toBeInstanceOf(PermissionV2.NotFoundError)
++      expect(terminal).toEqual([PermissionV2.Event.Replied.type])
++      expect(yield* (yield* PermissionSaved.Service).list({ projectID: Project.ID.global })).toHaveLength(1)
++    }),
++  )
++
++  it.effect("claims a rejected cascade and leaves another session pending", () =>
++    Effect.gen(function* () {
++      yield* setup()
++      const { db } = yield* Database.Service
++      yield* db
++        .insert(SessionTable)
++        .values({
++          id: SessionV2.ID.make("ses_other"),
++          project_id: Project.ID.global,
++          slug: "other",
++          directory: "/project",
++          title: "other",
++          version: "test",
++          agent: "test",
++        })
++        .onConflictDoNothing()
++        .run()
++        .pipe(Effect.orDie)
++      const terminal: string[] = []
++      yield* recordTerminal(terminal)
++
++      const first = yield* waitForRequest({ id: PermissionV2.ID.create("per_first") })
++      const second = yield* waitForRequest({ id: PermissionV2.ID.create("per_second") })
++      const other = yield* waitForRequest({
++        id: PermissionV2.ID.create("per_other"),
++        sessionID: SessionV2.ID.make("ses_other"),
++      })
++      expect(yield* first.service.list()).toHaveLength(3)
++
++      yield* first.service.reply({ requestID: first.request.id, reply: "reject" })
++      yield* Fiber.await(first.fiber)
++      yield* Fiber.await(second.fiber)
++
++      expect(yield* first.service.list()).toEqual([other.request])
++      expect(terminal).toEqual([PermissionV2.Event.Replied.type, PermissionV2.Event.Replied.type])
++    }),
++  )
++
++  itUnannounced.effect("leaves nothing pending when a request is never announced", () =>
++    Effect.gen(function* () {
++      yield* setup()
++      published.length = 0
++      const service = yield* PermissionV2.Service
++
++      const exit = yield* service.assert(assertion()).pipe(Effect.exit)
++
++      expect(exit._tag).toBe("Failure")
++      expect(yield* service.list()).toEqual([])
++      expect(yield* service.get(PermissionV2.ID.create("per_test"))).toBeUndefined()
++      // Nothing was announced, so there is nothing to cancel.
++      expect(published).toEqual([])
++    }),
++  )
++
++  itUndelivered.effect("resolves a reply whose terminal event cannot be published", () =>
++    Effect.gen(function* () {
++      yield* setup()
++      published.length = 0
++      const service = yield* PermissionV2.Service
++      const fiber = yield* service.assert(assertion({ save: ["src/*"] })).pipe(Effect.forkScoped)
++      // This bus has no listeners, so the announcement is observed on the
++      // publications it accepted.
++      while (!published.includes(PermissionV2.Event.Asked.type)) yield* Effect.yieldNow
++      const request = (yield* service.list())[0]!
++
++      yield* service.reply({ requestID: request.id, reply: "always" })
++      yield* Fiber.join(fiber)
++
++      // The request left the authoritative list, so a client that missed the
++      // event reconciles from the list instead of the publication.
++      expect(yield* service.list()).toEqual([])
++      expect(published).toEqual([PermissionV2.Event.Asked.type])
++      expect(yield* (yield* PermissionSaved.Service).list({ projectID: Project.ID.global })).toMatchObject([
++        { action: "read", resource: "src/*" },
++      ])
++      const late = yield* service.reply({ requestID: request.id, reply: "once" }).pipe(Effect.flip)
++      expect(late).toBeInstanceOf(PermissionV2.NotFoundError)
++    }),
++  )
+ })
 diff --git c/packages/core/test/process/process.test.ts i/packages/core/test/process/process.test.ts
 index 82b6dc4717a3d2c1117a19d82a4d07376562a83e..aa0ad478b23c0efa524bafa15d2ab42a2e25362c 100644
 --- c/packages/core/test/process/process.test.ts

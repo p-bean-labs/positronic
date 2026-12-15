@@ -16,6 +16,8 @@ import { getScrollAcceleration } from "../../util/scroll"
 import { useTuiConfig } from "../../config"
 import { OPENCODE_BASE_MODE, useBindings, useCommandShortcut } from "../../keymap"
 import { usePathFormatter } from "../../context/path-format"
+import { useToast } from "../../ui/toast"
+import { errorMessage } from "../../util/error"
 
 type PermissionStage = "permission" | "always" | "reject"
 
@@ -116,6 +118,28 @@ export function PermissionPrompt(props: { request: PermissionRequest; directory?
     stage: "permission" as PermissionStage,
   })
   const pathFormatter = usePathFormatter()
+  const toast = useToast()
+
+  const respond = async (reply: "once" | "always" | "reject", message?: string) => {
+    try {
+      const result = await replyPermission(sdk.client, {
+        request: props.request,
+        reply,
+        message,
+        directory: props.directory,
+        workspace: props.workspace ?? project.workspace.current(),
+      })
+      const status = (result as { readonly response?: { readonly status?: number } } | undefined)?.response?.status
+      // The request can be gone by the time the confirmation arrives, because
+      // the execution waiting for it was canceled. The authoritative list is
+      // read again instead of repeating the reply.
+      if (status === 404) await sync.permission.reconcile([props.request.sessionID])
+    } catch (error) {
+      // A transport failure keeps its own feedback and never repeats the
+      // authorization on its own.
+      toast.show({ message: `Unable to send the permission reply: ${errorMessage(error)}`, variant: "error" })
+    }
+  }
 
   const session = createMemo(() => sync.data.session.find((s) => s.id === props.request.sessionID))
 
@@ -165,25 +189,14 @@ export function PermissionPrompt(props: { request: PermissionRequest; directory?
           onSelect={(option) => {
             setStore("stage", "permission")
             if (option === "cancel") return
-            void replyPermission(sdk.client, {
-              request: props.request,
-              reply: "always",
-              directory: props.directory,
-              workspace: props.workspace ?? project.workspace.current(),
-            })
+            void respond("always")
           }}
         />
       </Match>
       <Match when={store.stage === "reject"}>
         <RejectPrompt
           onConfirm={(message) => {
-            void replyPermission(sdk.client, {
-              request: props.request,
-              reply: "reject",
-              message: message || undefined,
-              directory: props.directory,
-              workspace: props.workspace ?? project.workspace.current(),
-            })
+            void respond("reject", message || undefined)
           }}
           onCancel={() => {
             setStore("stage", "permission")
@@ -415,20 +428,10 @@ export function PermissionPrompt(props: { request: PermissionRequest; directory?
                     setStore("stage", "reject")
                     return
                   }
-                  void replyPermission(sdk.client, {
-                    request: props.request,
-                    reply: "reject",
-                    directory: props.directory,
-                    workspace: props.workspace ?? project.workspace.current(),
-                  })
+                  void respond("reject")
                   return
                 }
-                void replyPermission(sdk.client, {
-                  request: props.request,
-                  reply: "once",
-                  directory: props.directory,
-                  workspace: props.workspace ?? project.workspace.current(),
-                })
+                void respond("once")
               }}
             />
           )

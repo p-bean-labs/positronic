@@ -49,7 +49,17 @@ const Replied = define({
     reply: Reply,
   },
 })
-export const Event = { Asked, Replied, Definitions: inventory(Asked, Replied) }
+// Terminal outcome of a request whose waiter went away. It carries no reply
+// because no decision was made: the request left the authoritative list and a
+// late confirmation must not persist a rule.
+const Canceled = define({
+  type: "permission.v2.canceled",
+  schema: {
+    sessionID: SessionID,
+    requestID: ID,
+  },
+})
+export const Event = { Asked, Replied, Canceled, Definitions: inventory(Asked, Replied, Canceled) }
 
 export const Effect = Schema.Literals(["allow", "deny", "ask"]).annotate({ identifier: "PermissionV2.Effect" })
 export type Effect = typeof Effect.Type

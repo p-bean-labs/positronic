@@ -13,6 +13,7 @@ import { LayerNodePlatform } from "@opencode-ai/core/effect/app-node-platform"
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
 import { EventV2 } from "@opencode-ai/core/event"
 import { PermissionV2 } from "@opencode-ai/core/permission"
+import { PermissionSaved } from "@opencode-ai/core/permission/saved"
 import { Project } from "@opencode-ai/core/project"
 import { ProjectTable } from "@opencode-ai/core/project/sql"
 import { QuestionV2 } from "@opencode-ai/core/question"
@@ -156,6 +157,7 @@ const it = testEffect(
       // The real permission service. The runner suite mocks it, so the defect
       // is only reachable here.
       PermissionV2.node,
+      PermissionSaved.node,
     ]),
     [
       [LayerNodePlatform.llmClient, client],
@@ -176,10 +178,16 @@ const externalPath = "/outside/project/runbook.py"
 
 // Ordered record of the events that matter for the incident.
 let order: string[] = []
+let canceled: { sessionID: string; requestID: string }[] = []
 
 const statusType = (data: unknown) => (data as { readonly status?: { readonly type?: string } }).status?.type
 
 const record = (event: EventV2.Payload) => {
+  if (event.type === PermissionV2.Event.Canceled.type) {
+    order.push(event.type)
+    canceled.push(event.data as { sessionID: string; requestID: string })
+    return
+  }
   if (event.type.startsWith("permission.")) order.push(event.type)
   else if (event.type === SessionEvent.Tool.Failed.type) order.push("tool.failed")
   else if (event.type === SessionEvent.Tool.Success.type) order.push("tool.success")
@@ -192,6 +200,7 @@ const setup = Effect.gen(function* () {
   responses = undefined
   requests.length = 0
   order = []
+  canceled = []
   yield* db
     .insert(ProjectTable)
     .values({ id: Project.ID.global, worktree: AbsolutePath.make("/project"), sandboxes: [] })
@@ -238,6 +247,7 @@ const registerExternalRead = (permission: PermissionV2.Interface) =>
             yield* permission.assert({
               action: "external_directory",
               resources: [input.path],
+              save: [input.path],
               sessionID: context.sessionID,
               agent: context.agent,
               source: { type: "tool", messageID: context.assistantMessageID, callID: context.toolCallID },
@@ -269,12 +279,11 @@ const textResponse = [
 ]
 
 describe("PermissionV2 request removal on tool timeout (issue 0050)", () => {
-  // The defect: the settlement ceiling interrupts the tool blocked inside
-  // PermissionV2.assert, the finalizer deletes the pending request, and no
-  // terminal event reaches the server. The TUI keeps the stale prompt.
-  // The assertions below expect the terminal event, so this test fails today
-  // and passes once the fix lands.
-  it.effect.failing(
+  // The settlement ceiling interrupts the tool blocked inside
+  // PermissionV2.assert. The request must leave the authoritative list with a
+  // terminal cancellation that names the session and the request, so the TUI
+  // can drop the stale prompt without waiting for a reply that never comes.
+  it.effect(
     "publishes a terminal permission event when the tool times out inside PermissionV2.assert",
     () =>
       Effect.gen(function* () {
@@ -282,6 +291,7 @@ describe("PermissionV2 request removal on tool timeout (issue 0050)", () => {
         const session = yield* SessionV2.Service
         const events = yield* EventV2.Service
         const permission = yield* PermissionV2.Service
+        const saved = yield* PermissionSaved.Service
         const asked = yield* Deferred.make<PermissionV2.Request>()
         const unsubscribe = yield* events.listen((event) =>
           Effect.suspend(() => {
@@ -309,14 +319,20 @@ describe("PermissionV2 request removal on tool timeout (issue 0050)", () => {
         expect(order).toContain("tool.failed")
         expect(order.indexOf("tool.failed")).toBeLessThan(order.indexOf("status.idle"))
 
-        // The request leaves the list without a terminal event, so a late
-        // confirmation finds nothing and the TUI keeps the stale prompt.
+        // The request leaves the list, and the cancellation is the only
+        // terminal outcome published for it.
         expect(yield* permission.list()).toEqual([])
         expect(yield* permission.get(request.id)).toBeUndefined()
-        const reply = yield* permission.reply({ requestID: request.id, reply: "once" }).pipe(Effect.flip)
-        expect(reply).toBeInstanceOf(PermissionV2.NotFoundError)
         const terminal = order.filter((type) => type.startsWith("permission.") && type !== PermissionV2.Event.Asked.type)
-        expect(terminal).not.toHaveLength(0)
+        expect(terminal).toEqual([PermissionV2.Event.Canceled.type])
+        expect(canceled).toEqual([{ sessionID, requestID: request.id }])
+        expect(order.indexOf(PermissionV2.Event.Canceled.type)).toBeLessThan(order.indexOf("status.idle"))
+
+        // A late confirmation finds nothing and cannot persist a rule.
+        const reply = yield* permission.reply({ requestID: request.id, reply: "always" }).pipe(Effect.flip)
+        expect(reply).toBeInstanceOf(PermissionV2.NotFoundError)
+        expect(yield* saved.list({ projectID: Project.ID.global })).toEqual([])
+        expect(order.filter((type) => type === PermissionV2.Event.Canceled.type)).toHaveLength(1)
       }),
   )
 
@@ -363,9 +379,9 @@ describe("PermissionV2 request removal on tool timeout (issue 0050)", () => {
     }),
   )
 
-  // The same removal happens at the Core level when the awaiting fiber is
-  // interrupted on its own, without the runner.
-  it.effect.failing("publishes a terminal permission event when the awaiting fiber is interrupted", () =>
+  // The same cancellation happens at the Core level when the awaiting fiber
+  // is interrupted on its own, without the runner.
+  it.effect("publishes a terminal permission event when the awaiting fiber is interrupted", () =>
     Effect.gen(function* () {
       yield* setup
       const events = yield* EventV2.Service
@@ -391,16 +407,16 @@ describe("PermissionV2 request removal on tool timeout (issue 0050)", () => {
       const request = yield* Deferred.await(asked)
       expect(yield* permission.list()).toEqual([request])
 
-      // The interruption of the awaiting fiber alone removes the request.
+      // The interruption of the awaiting fiber cancels the request.
       yield* Fiber.interrupt(fiber)
       expect(yield* permission.list()).toEqual([])
       expect(yield* permission.get(request.id)).toBeUndefined()
       const reply = yield* permission.reply({ requestID: request.id, reply: "once" }).pipe(Effect.flip)
       expect(reply).toBeInstanceOf(PermissionV2.NotFoundError)
 
-      // Today the removal publishes no terminal event at all.
       const terminal = order.filter((type) => type.startsWith("permission.") && type !== PermissionV2.Event.Asked.type)
-      expect(terminal).not.toHaveLength(0)
+      expect(terminal).toEqual([PermissionV2.Event.Canceled.type])
+      expect(canceled).toEqual([{ sessionID, requestID: request.id }])
     }),
   )
 })

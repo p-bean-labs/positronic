@@ -869,7 +869,7 @@ export const {
       )
     }
 
-    function refreshPermissions(sessionIDs: string[]) {
+    function refreshPermissions(sessionIDs: string[], force = false) {
       const targets = [...new Set(sessionIDs)]
       if (targets.length === 0) return Promise.resolve()
       const first = result.session.get(targets[0])
@@ -878,7 +878,9 @@ export const {
       const guards = targets.map(readGuard)
       const key = JSON.stringify([connectionRevision, sdk.generation(), workspace, directory, targets])
       const pending = permissionRefreshes.get(key)
-      if (pending) return pending
+      // A forced read must not join a read that started before the state it
+      // has to observe.
+      if (pending && !force) return pending
       const signal = sdk.readSignal()
       const revisions = new Map(targets.map((sessionID) => [sessionID, permissionRevisions.get(sessionID) ?? 0]))
       const task = Promise.all([
@@ -1044,6 +1046,26 @@ export const {
           const match = search(requests, event.properties.requestID, (r) => r.id)
           if (!match.found) break
           permissionScopes.delete(`${event.properties.sessionID}:${event.properties.requestID}`)
+          setStore(
+            "permission",
+            event.properties.sessionID,
+            produce((draft) => {
+              draft.splice(match.index, 1)
+            }),
+          )
+          break
+        }
+
+        case "permission.v2.canceled": {
+          // The request left the authoritative list without a decision. Drop
+          // only this pair, and invalidate the reads that started before it so
+          // a snapshot cannot recreate the prompt.
+          markPermissionChanged(event.properties.sessionID)
+          permissionScopes.delete(`${event.properties.sessionID}:${event.properties.requestID}`)
+          const requests = store.permission[event.properties.sessionID]
+          if (!requests) break
+          const match = search(requests, event.properties.requestID, (r) => r.id)
+          if (!match.found) break
           setStore(
             "permission",
             event.properties.sessionID,
@@ -2011,6 +2033,12 @@ export const {
       permission: {
         refresh(sessionIDs: string[]) {
           return refreshPermissions(sessionIDs)
+        },
+        // Reconciles against the server after a confirmation found the request
+        // gone. The revision bump drops every read that started earlier.
+        reconcile(sessionIDs: string[]) {
+          for (const sessionID of sessionIDs) markPermissionChanged(sessionID)
+          return refreshPermissions(sessionIDs, true)
         },
         scope(request: PermissionRequest) {
           return permissionScopes.get(permissionKey(request))

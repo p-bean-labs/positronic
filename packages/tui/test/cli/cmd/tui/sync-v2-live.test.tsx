@@ -427,6 +427,107 @@ test("a stale refresh cannot restore a permission resolved by another TUI", asyn
   }
 })
 
+test("a canceled permission leaves the prompt list and keeps another request", async () => {
+  await using tmp = await tmpdir()
+  await Bun.write(`${tmp.path}/kv.json`, "{}")
+  const { app, emit, sync } = await mountDefault(tmp.path)
+  try {
+    emit(global({ id: "evt_permission_asked_a", type: "permission.v2.asked", properties: v2Permission("per_a") }))
+    emit(global({ id: "evt_permission_asked_b", type: "permission.v2.asked", properties: v2Permission("per_b") }))
+    await wait(() => (sync.data.permission[sessionID]?.length ?? 0) === 2)
+
+    emit(
+      global({
+        id: "evt_permission_canceled_a",
+        type: "permission.v2.canceled",
+        properties: { sessionID, requestID: "per_a" },
+      }),
+    )
+    await wait(() => (sync.data.permission[sessionID]?.length ?? 0) === 1)
+
+    expect(sync.data.permission[sessionID]?.map((request) => request.id)).toEqual(["per_b"])
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("a stale refresh cannot restore a canceled permission", async () => {
+  await using tmp = await tmpdir()
+  await Bun.write(`${tmp.path}/kv.json`, "{}")
+  const delayed = Promise.withResolvers<Response>()
+  const { app, emit, sync } = await mount((url) => {
+    if (url.pathname === `/session/${sessionID}`) return json(session)
+    if (url.pathname === `/session/${sessionID}/message`) return json([])
+    if (url.pathname === `/api/session/${sessionID}/message`) return json({ data: [] })
+    if (url.pathname === `/session/${sessionID}/todo` || url.pathname === `/session/${sessionID}/diff`) return json([])
+    if (url.pathname === `/api/session/${sessionID}/permission`) return delayed.promise
+    if (url.pathname === "/permission") return json([])
+    if (url.pathname === "/session") return json([session])
+    return undefined
+  }, tmp.path)
+  try {
+    const refresh = sync.permission.refresh([sessionID])
+    emit(
+      global({
+        id: "evt_permission_asked_canceled",
+        type: "permission.v2.asked",
+        properties: v2Permission("per_canceled"),
+      }),
+    )
+    await wait(() => (sync.data.permission[sessionID]?.length ?? 0) === 1)
+    emit(
+      global({
+        id: "evt_permission_canceled_race",
+        type: "permission.v2.canceled",
+        properties: { sessionID, requestID: "per_canceled" },
+      }),
+    )
+    await wait(() => (sync.data.permission[sessionID]?.length ?? 0) === 0)
+    delayed.resolve(json({ data: [v2Permission("per_canceled")] }))
+    await refresh
+
+    expect(sync.data.permission[sessionID]).toEqual([])
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("reconcile reads the authoritative list instead of an earlier snapshot", async () => {
+  await using tmp = await tmpdir()
+  await Bun.write(`${tmp.path}/kv.json`, "{}")
+  const stale = Promise.withResolvers<Response>()
+  let reads = 0
+  const { app, sync } = await mount((url) => {
+    if (url.pathname === `/session/${sessionID}`) return json(session)
+    if (url.pathname === `/session/${sessionID}/message`) return json([])
+    if (url.pathname === `/api/session/${sessionID}/message`) return json({ data: [] })
+    if (url.pathname === `/session/${sessionID}/todo` || url.pathname === `/session/${sessionID}/diff`) return json([])
+    if (url.pathname === `/api/session/${sessionID}/permission`) {
+      reads += 1
+      return reads === 1 ? stale.promise : json({ data: [] })
+    }
+    if (url.pathname === "/permission") return json([])
+    if (url.pathname === "/session") return json([session])
+    return undefined
+  }, tmp.path)
+  try {
+    const first = sync.permission.refresh([sessionID])
+    await wait(() => reads === 1)
+
+    await sync.permission.reconcile([sessionID])
+
+    expect(reads).toBe(2)
+    expect(sync.data.permission[sessionID]).toEqual([])
+
+    // The read that started before the confirmation cannot republish it.
+    stale.resolve(json({ data: [v2Permission("per_stale")] }))
+    await first
+    expect(sync.data.permission[sessionID]).toEqual([])
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
 test("two V2 tool calls retain their own lifecycle across duplicate and late events", async () => {
   await using tmp = await tmpdir()
   await Bun.write(`${tmp.path}/kv.json`, "{}")

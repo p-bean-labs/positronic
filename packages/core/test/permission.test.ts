@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test"
-import { Cause, Deferred, Effect, Fiber, Layer } from "effect"
+import { Cause, Deferred, Effect, Fiber, Layer, Stream } from "effect"
 import { AgentV2 } from "@opencode-ai/core/agent"
 import { Database } from "@opencode-ai/core/database/database"
 import { AppNodeBuilder } from "@opencode-ai/core/effect/app-node-builder"
@@ -85,7 +85,7 @@ function assertion(input: Partial<PermissionV2.AssertInput> = {}) {
   } satisfies PermissionV2.AssertInput
 }
 
-function waitForRequest() {
+function waitForRequest(input: Partial<PermissionV2.AssertInput> = {}) {
   return Effect.gen(function* () {
     const service = yield* PermissionV2.Service
     const events = yield* EventV2.Service
@@ -96,11 +96,71 @@ function waitForRequest() {
         : Effect.void,
     )
     yield* Effect.addFinalizer(() => unsubscribe)
-    const fiber = yield* service.assert(assertion()).pipe(Effect.forkScoped)
+    const fiber = yield* service.assert(assertion(input)).pipe(Effect.forkScoped)
     const request = yield* Deferred.await(asked)
     return { service, fiber, request }
   })
 }
+
+function recordTerminal(published: string[]) {
+  return Effect.gen(function* () {
+    const events = yield* EventV2.Service
+    const unsubscribe = yield* events.listen((event) =>
+      Effect.sync(() => {
+        if (event.type !== PermissionV2.Event.Asked.type) published.push(event.type)
+      }),
+    )
+    yield* Effect.addFinalizer(() => unsubscribe)
+  })
+}
+
+// A bus that cannot publish a chosen event, to cover the requests that never
+// reach a client and the terminal events that cannot be delivered.
+const published: string[] = []
+
+function failingEvents(fail: (type: string) => boolean) {
+  return Layer.succeed(
+    EventV2.Service,
+    EventV2.Service.of({
+      publish: (definition, data) =>
+        Effect.suspend(() => {
+          if (fail(definition.type)) return Effect.die(`cannot publish ${definition.type}`)
+          published.push(definition.type)
+          return Effect.succeed({ id: EventV2.ID.create(), type: definition.type, data })
+        }),
+      subscribe: () => Stream.empty,
+      all: () => Stream.empty,
+      durable: () => Stream.empty,
+      listen: () => Effect.succeed(Effect.void),
+      project: () => Effect.void,
+      replay: () => Effect.void,
+      replayAll: () => Effect.succeed(undefined),
+      remove: () => Effect.void,
+      claim: () => Effect.void,
+    }),
+  )
+}
+
+const failingIt = (fail: (type: string) => boolean) =>
+  testEffect(
+    AppNodeBuilder.build(
+      LayerNode.group([
+        Database.node,
+        EventV2.node,
+        SessionStore.node,
+        PermissionSaved.node,
+        AgentV2.node,
+        PermissionV2.node,
+      ]),
+      [
+        [Location.node, current],
+        [EventV2.node, failingEvents(fail)],
+      ],
+    ),
+  )
+
+const itUnannounced = failingIt((type) => type === PermissionV2.Event.Asked.type)
+const itUndelivered = failingIt((type) => type === PermissionV2.Event.Replied.type)
 
 describe("PermissionV2", () => {
   it.effect("returns the evaluated effect and only queues prompts", () =>
@@ -310,6 +370,134 @@ describe("PermissionV2", () => {
       yield* service.assert(assertion({ id: PermissionV2.ID.create("per_next"), resources: ["src/next.ts"] }))
       yield* saved.remove(id)
       expect(yield* saved.list()).toEqual([])
+    }),
+  )
+
+  it.effect("cancels an interrupted request and refuses a late approval", () =>
+    Effect.gen(function* () {
+      yield* setup()
+      const terminal: string[] = []
+      yield* recordTerminal(terminal)
+      const { service, fiber, request } = yield* waitForRequest({ save: ["src/*"] })
+      expect(yield* service.list()).toEqual([request])
+
+      yield* Fiber.interrupt(fiber)
+
+      expect(yield* service.list()).toEqual([])
+      expect(yield* service.get(request.id)).toBeUndefined()
+      expect(terminal).toEqual([PermissionV2.Event.Canceled.type])
+
+      // The cancellation won the race: the late approval finds nothing and
+      // persists no rule.
+      const late = yield* service.reply({ requestID: request.id, reply: "always" }).pipe(Effect.flip)
+      expect(late).toBeInstanceOf(PermissionV2.NotFoundError)
+      expect(yield* (yield* PermissionSaved.Service).list({ projectID: Project.ID.global })).toEqual([])
+      expect(terminal).toEqual([PermissionV2.Event.Canceled.type])
+    }),
+  )
+
+  it.effect("applies a reply that wins the race once and cancels nothing", () =>
+    Effect.gen(function* () {
+      yield* setup()
+      const terminal: string[] = []
+      yield* recordTerminal(terminal)
+      const { service, fiber, request } = yield* waitForRequest({ save: ["src/*"] })
+
+      yield* service.reply({ requestID: request.id, reply: "always" })
+      yield* Fiber.join(fiber)
+
+      expect(terminal).toEqual([PermissionV2.Event.Replied.type])
+      expect(yield* (yield* PermissionSaved.Service).list({ projectID: Project.ID.global })).toMatchObject([
+        { action: "read", resource: "src/*" },
+      ])
+
+      // The waiter leaving after the reply must not publish a cancellation, and
+      // a second reply must not apply its effects again.
+      yield* Fiber.interrupt(fiber)
+      const second = yield* service.reply({ requestID: request.id, reply: "once" }).pipe(Effect.flip)
+      expect(second).toBeInstanceOf(PermissionV2.NotFoundError)
+      expect(terminal).toEqual([PermissionV2.Event.Replied.type])
+      expect(yield* (yield* PermissionSaved.Service).list({ projectID: Project.ID.global })).toHaveLength(1)
+    }),
+  )
+
+  it.effect("claims a rejected cascade and leaves another session pending", () =>
+    Effect.gen(function* () {
+      yield* setup()
+      const { db } = yield* Database.Service
+      yield* db
+        .insert(SessionTable)
+        .values({
+          id: SessionV2.ID.make("ses_other"),
+          project_id: Project.ID.global,
+          slug: "other",
+          directory: "/project",
+          title: "other",
+          version: "test",
+          agent: "test",
+        })
+        .onConflictDoNothing()
+        .run()
+        .pipe(Effect.orDie)
+      const terminal: string[] = []
+      yield* recordTerminal(terminal)
+
+      const first = yield* waitForRequest({ id: PermissionV2.ID.create("per_first") })
+      const second = yield* waitForRequest({ id: PermissionV2.ID.create("per_second") })
+      const other = yield* waitForRequest({
+        id: PermissionV2.ID.create("per_other"),
+        sessionID: SessionV2.ID.make("ses_other"),
+      })
+      expect(yield* first.service.list()).toHaveLength(3)
+
+      yield* first.service.reply({ requestID: first.request.id, reply: "reject" })
+      yield* Fiber.await(first.fiber)
+      yield* Fiber.await(second.fiber)
+
+      expect(yield* first.service.list()).toEqual([other.request])
+      expect(terminal).toEqual([PermissionV2.Event.Replied.type, PermissionV2.Event.Replied.type])
+    }),
+  )
+
+  itUnannounced.effect("leaves nothing pending when a request is never announced", () =>
+    Effect.gen(function* () {
+      yield* setup()
+      published.length = 0
+      const service = yield* PermissionV2.Service
+
+      const exit = yield* service.assert(assertion()).pipe(Effect.exit)
+
+      expect(exit._tag).toBe("Failure")
+      expect(yield* service.list()).toEqual([])
+      expect(yield* service.get(PermissionV2.ID.create("per_test"))).toBeUndefined()
+      // Nothing was announced, so there is nothing to cancel.
+      expect(published).toEqual([])
+    }),
+  )
+
+  itUndelivered.effect("resolves a reply whose terminal event cannot be published", () =>
+    Effect.gen(function* () {
+      yield* setup()
+      published.length = 0
+      const service = yield* PermissionV2.Service
+      const fiber = yield* service.assert(assertion({ save: ["src/*"] })).pipe(Effect.forkScoped)
+      // This bus has no listeners, so the announcement is observed on the
+      // publications it accepted.
+      while (!published.includes(PermissionV2.Event.Asked.type)) yield* Effect.yieldNow
+      const request = (yield* service.list())[0]!
+
+      yield* service.reply({ requestID: request.id, reply: "always" })
+      yield* Fiber.join(fiber)
+
+      // The request left the authoritative list, so a client that missed the
+      // event reconciles from the list instead of the publication.
+      expect(yield* service.list()).toEqual([])
+      expect(published).toEqual([PermissionV2.Event.Asked.type])
+      expect(yield* (yield* PermissionSaved.Service).list({ projectID: Project.ID.global })).toMatchObject([
+        { action: "read", resource: "src/*" },
+      ])
+      const late = yield* service.reply({ requestID: request.id, reply: "once" }).pipe(Effect.flip)
+      expect(late).toBeInstanceOf(PermissionV2.NotFoundError)
     }),
   )
 })
