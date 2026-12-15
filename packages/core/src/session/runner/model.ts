@@ -205,6 +205,34 @@ export const resolve = (session: SessionSchema.Info, model: ModelV2.Info, creden
 
 export const supported = (model: ModelV2.Info) => ModelV2.supportedChatApi(model.api)
 
+/** Runner default for one provider turn, at parity with the legacy `ProviderTransform.OUTPUT_TOKEN_MAX`. */
+export const DEFAULT_OUTPUT_TOKENS = 32_000
+
+const positiveTokens = (value: number | undefined) =>
+  value === undefined || !Number.isFinite(value) || value <= 0 ? undefined : Math.floor(value)
+
+/**
+ * Effective output tokens of one provider turn.
+ *
+ * An override that already reaches this path (`generation.maxTokens` on the model or on its route) wins;
+ * where no value exists the runner default applies. The result is capped by the valid model metadata and
+ * by the applicable window, so a catalog that declares the same limit for context and output cannot
+ * reserve the whole window for output and leave the input no room.
+ */
+export const outputTokens = (model: Model) => {
+  const requested =
+    positiveTokens(model.defaults?.generation?.maxTokens ?? model.route.defaults.generation?.maxTokens) ??
+    DEFAULT_OUTPUT_TOKENS
+  return [
+    positiveTokens(model.defaults?.limits?.output),
+    positiveTokens(model.route.defaults.limits?.output),
+    positiveTokens(model.defaults?.limits?.context),
+    positiveTokens(model.route.defaults.limits?.context),
+  ]
+    .filter((limit): limit is number => limit !== undefined)
+    .reduce((result, limit) => Math.min(result, limit), requested)
+}
+
 /** Resolves models from the catalog belonging to the current Location runtime. */
 export const locationLayer = Layer.effect(
   Service,

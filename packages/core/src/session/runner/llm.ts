@@ -227,6 +227,7 @@ const layer = Layer.effect(
       step: number,
       recoverOverflow?: typeof compaction.compactAfterOverflow,
       state?: { preparing: boolean; inputIDs: SessionMessage.ID[] },
+      preventive: boolean = true,
     ) {
       const session = yield* getSession(sessionID)
       if (session.location.directory !== location.directory || session.location.workspaceID !== location.workspaceID)
@@ -298,19 +299,23 @@ const layer = Layer.effect(
         .map(SystemPart.make)
       const messages = [...context.messages, ...(isLastStep ? [Message.assistant(MAX_STEPS_PROMPT)] : [])]
       const definitions = toolMaterialization?.definitions ?? []
-      const output = model.route.defaults.limits?.output ?? 0
+      // The catalog output limit alone is not a usable reserve: a model that declares the same limit
+      // for context and output would leave the input no room. The effective output also bounds the
+      // request body, so the reserve the trigger computes is the limit the provider actually receives.
+      const output = SessionRunnerModel.outputTokens(model)
       // The request is sized before it is built, so a request that would be
       // compacted is never assembled.
       const estimated = SessionCompaction.estimateRequest({ system: systemParts, messages, tools: definitions })
       if (
-        yield* compaction.compactIfNeeded({
+        preventive &&
+        (yield* compaction.compactIfNeeded({
           sessionID: session.id,
           model,
           reader,
           http,
           output,
           estimated,
-        })
+        }))
       )
         return yield* Effect.die(continueAfterCompaction(currentStep))
       const request = LLM.request({
@@ -321,6 +326,7 @@ const layer = Layer.effect(
         messages,
         tools: definitions,
         toolChoice: isLastStep ? "none" : undefined,
+        generation: { maxTokens: output },
       })
       const startSnapshot = yield* snapshots.capture()
       const publisher = createLLMEventPublisher(events, {
@@ -488,9 +494,10 @@ const layer = Layer.effect(
       promotion: SessionInput.Delivery | undefined,
       step: number,
       recoverOverflow?: typeof compaction.compactAfterOverflow,
+      preventive: boolean = true,
     ) => {
       const state: { preparing: boolean; inputIDs: SessionMessage.ID[] } = { preparing: true, inputIDs: [] }
-      return runTurnAttemptCore(sessionID, promotion, step, recoverOverflow, state).pipe(
+      return runTurnAttemptCore(sessionID, promotion, step, recoverOverflow, state, preventive).pipe(
         Effect.tapCause((cause) => {
           if (!state.preparing || !state.inputIDs.length || Cause.hasInterrupts(cause)) return Effect.void
           const failure = Cause.squash(cause)
@@ -539,6 +546,22 @@ const layer = Layer.effect(
       )
     })
 
+    // A turn that already rebuilt itself through an estimated compaction does not run the
+    // estimated trigger again in the same drain: repeating it could only cycle without progress.
+    // Provider-reported overflow recovery stays available.
+    const runTurnAfterCompaction: RunTurn = Effect.fnUntraced(function* (sessionID, promotion, step) {
+      return yield* runTurnAttempt(sessionID, promotion, step, compaction.compactAfterOverflow, false).pipe(
+        Effect.catchDefect(
+          Effect.fnUntraced(function* (defect) {
+            if (!(defect instanceof TurnTransitionError)) return yield* Effect.die(defect)
+            if (defect.transition._tag === "ContinueAfterOverflowCompaction")
+              return yield* Effect.die("Post-compaction provider attempt cannot recover another overflow")
+            return yield* Effect.die("Post-compaction provider attempt cannot start another estimated compaction")
+          }),
+        ),
+      )
+    })
+
     const runTurn: RunTurn = Effect.fnUntraced(function* (sessionID, promotion, step) {
       return yield* runTurnAttempt(sessionID, promotion, step, compaction.compactAfterOverflow).pipe(
         Effect.catchDefect(
@@ -547,7 +570,7 @@ const layer = Layer.effect(
             yield* Effect.yieldNow
             if (defect.transition._tag === "ContinueAfterOverflowCompaction")
               return yield* runAfterOverflowCompaction(sessionID, undefined, defect.transition.step)
-            return yield* runTurn(sessionID, undefined, defect.transition.step)
+            return yield* runTurnAfterCompaction(sessionID, undefined, defect.transition.step)
           }),
         ),
       )

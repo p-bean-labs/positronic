@@ -224,7 +224,7 @@ export const buildPrompt = (input: { readonly previousSummary?: string; readonly
 
 export const make = (dependencies: Dependencies) => {
   const config = settings(dependencies.config)
-  const compactAfterOverflow = Effect.fn("SessionCompaction.compactAfterOverflow")(function* (input: Input) {
+  const compact = Effect.fn("SessionCompaction.compact")(function* (input: Input) {
     const context = input.model.route.defaults.limits?.context
     if (context === undefined || context <= 0) return false
     const output = input.output
@@ -279,12 +279,28 @@ export const make = (dependencies: Dependencies) => {
     })
     return true
   })
+  const compactAfterOverflow = Effect.fn("SessionCompaction.compactAfterOverflow")(function* (input: Input) {
+    return yield* compact(input)
+  })
   const compactIfNeeded = Effect.fn("SessionCompaction.compactIfNeeded")(function* (input: Input) {
     if (!config.auto) return false
     const context = input.model.route.defaults.limits?.context
+    // An unknown window cannot size a reserve, so the estimated trigger stays closed for this
+    // combination and only provider-reported overflow recovery remains.
     if (context === undefined || context <= 0) return false
-    if (input.estimated <= context - Math.max(input.output, config.buffer)) return false
-    return yield* compactAfterOverflow(input)
+    const available = context - Math.max(input.output, config.buffer)
+    if (available <= 0) {
+      yield* Effect.logWarning("compaction trigger suspended: the output reserve does not fit the context window", {
+        sessionID: input.sessionID,
+        model: input.model.id,
+        context,
+        output: input.output,
+        buffer: config.buffer,
+      })
+      return false
+    }
+    if (input.estimated <= available) return false
+    return yield* compact(input)
   })
   return {
     compactIfNeeded,

@@ -489,7 +489,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..dae7e44e5747cc156762a81ba99b84e6
      LocationServiceMap.node,
      SessionProjector.node,
 diff --git c/packages/core/src/session/compaction.ts i/packages/core/src/session/compaction.ts
-index f714633295a5879f2a99cb7934fa9b3c66cee3ab..cf60ca9e1d0b5f5479dddaf3fafe155dd41082a5 100644
+index f714633295a5879f2a99cb7934fa9b3c66cee3ab..281234e59133482c5975d821c24a5365f8179e79 100644
 --- c/packages/core/src/session/compaction.ts
 +++ i/packages/core/src/session/compaction.ts
 @@ -3,12 +3,16 @@ export * as SessionCompaction from "./compaction"
@@ -617,8 +617,12 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..cf60ca9e1d0b5f5479dddaf3fafe155d
      if (next > tokens) break
      total = next
      split = index
-@@ -178,13 +227,14 @@ export const make = (dependencies: Dependencies) => {
-   const compactAfterOverflow = Effect.fn("SessionCompaction.compactAfterOverflow")(function* (input: Input) {
+@@ -175,16 +224,17 @@ export const buildPrompt = (input: { readonly previousSummary?: string; readonly
+ 
+ export const make = (dependencies: Dependencies) => {
+   const config = settings(dependencies.config)
+-  const compactAfterOverflow = Effect.fn("SessionCompaction.compactAfterOverflow")(function* (input: Input) {
++  const compact = Effect.fn("SessionCompaction.compact")(function* (input: Input) {
      const context = input.model.route.defaults.limits?.context
      if (context === undefined || context <= 0) return false
 -    const output = input.request.generation?.maxTokens ?? input.model.route.defaults.limits?.output ?? 0
@@ -647,20 +651,41 @@ index f714633295a5879f2a99cb7934fa9b3c66cee3ab..cf60ca9e1d0b5f5479dddaf3fafe155d
            messages: [Message.user(summaryPrompt)],
            tools: [],
            generation: { maxTokens: summaryOutput },
-@@ -233,12 +283,7 @@ export const make = (dependencies: Dependencies) => {
+@@ -229,17 +279,28 @@ export const make = (dependencies: Dependencies) => {
+     })
+     return true
+   })
++  const compactAfterOverflow = Effect.fn("SessionCompaction.compactAfterOverflow")(function* (input: Input) {
++    return yield* compact(input)
++  })
+   const compactIfNeeded = Effect.fn("SessionCompaction.compactIfNeeded")(function* (input: Input) {
      if (!config.auto) return false
      const context = input.model.route.defaults.limits?.context
++    // An unknown window cannot size a reserve, so the estimated trigger stays closed for this
++    // combination and only provider-reported overflow recovery remains.
      if (context === undefined || context <= 0) return false
 -    const output = input.request.generation?.maxTokens ?? input.model.route.defaults.limits?.output ?? 0
 -    if (
 -      estimate({ system: input.request.system, messages: input.request.messages, tools: input.request.tools }) <=
 -      context - Math.max(output, config.buffer)
 -    )
--      return false
-+    if (input.estimated <= context - Math.max(input.output, config.buffer)) return false
-     return yield* compactAfterOverflow(input)
++    const available = context - Math.max(input.output, config.buffer)
++    if (available <= 0) {
++      yield* Effect.logWarning("compaction trigger suspended: the output reserve does not fit the context window", {
++        sessionID: input.sessionID,
++        model: input.model.id,
++        context,
++        output: input.output,
++        buffer: config.buffer,
++      })
+       return false
+-    return yield* compactAfterOverflow(input)
++    }
++    if (input.estimated <= available) return false
++    return yield* compact(input)
    })
    return {
+     compactIfNeeded,
 diff --git c/packages/core/src/session/execution.ts i/packages/core/src/session/execution.ts
 index 5938c377263971ad6b24b5d17a83cc3ea56ee836..548b747a96004e1ed10c65601ef1006da61d51b3 100644
 --- c/packages/core/src/session/execution.ts
@@ -1667,7 +1692,7 @@ index 634075dd91b2d6d49ff947413cb9d6286abfc25f..21ee81d934b092a0c15cc4b586028895
    | SessionRunnerModel.Error
    | MessageDecodeError
 diff --git c/packages/core/src/session/runner/llm.ts i/packages/core/src/session/runner/llm.ts
-index 874086a06bdb2587db6e0754ab73522d6595e59e..5afafee78c4fe301478cad065068f63238e54f03 100644
+index 874086a06bdb2587db6e0754ab73522d6595e59e..34caee240a982ee30e629ae86c939ad3405bdc20 100644
 --- c/packages/core/src/session/runner/llm.ts
 +++ i/packages/core/src/session/runner/llm.ts
 @@ -1,3 +1,6 @@
@@ -1754,7 +1779,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..5afafee78c4fe301478cad065068f632
      const getSession = Effect.fn("SessionRunner.getSession")(function* (sessionID: SessionSchema.ID) {
        const session = yield* store.get(sessionID)
        if (!session) return yield* Effect.die(`Session not found: ${sessionID}`)
-@@ -170,61 +199,135 @@ const layer = Layer.effect(
+@@ -170,61 +199,141 @@ const layer = Layer.effect(
          concurrency: "unbounded",
        }).pipe(Effect.map(SystemContext.combine))
  
@@ -1787,6 +1812,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..5afafee78c4fe301478cad065068f632
        step: number,
        recoverOverflow?: typeof compaction.compactAfterOverflow,
 +      state?: { preparing: boolean; inputIDs: SessionMessage.ID[] },
++      preventive: boolean = true,
      ) {
        const session = yield* getSession(sessionID)
        if (session.location.directory !== location.directory || session.location.workspaceID !== location.workspaceID)
@@ -1870,19 +1896,23 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..5afafee78c4fe301478cad065068f632
 +        .map(SystemPart.make)
 +      const messages = [...context.messages, ...(isLastStep ? [Message.assistant(MAX_STEPS_PROMPT)] : [])]
 +      const definitions = toolMaterialization?.definitions ?? []
-+      const output = model.route.defaults.limits?.output ?? 0
++      // The catalog output limit alone is not a usable reserve: a model that declares the same limit
++      // for context and output would leave the input no room. The effective output also bounds the
++      // request body, so the reserve the trigger computes is the limit the provider actually receives.
++      const output = SessionRunnerModel.outputTokens(model)
 +      // The request is sized before it is built, so a request that would be
 +      // compacted is never assembled.
 +      const estimated = SessionCompaction.estimateRequest({ system: systemParts, messages, tools: definitions })
 +      if (
-+        yield* compaction.compactIfNeeded({
++        preventive &&
++        (yield* compaction.compactIfNeeded({
 +          sessionID: session.id,
 +          model,
 +          reader,
 +          http,
 +          output,
 +          estimated,
-+        })
++        }))
 +      )
 +        return yield* Effect.die(continueAfterCompaction(currentStep))
        const request = LLM.request({
@@ -1905,6 +1935,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..5afafee78c4fe301478cad065068f632
 +        messages,
 +        tools: definitions,
          toolChoice: isLastStep ? "none" : undefined,
++        generation: { maxTokens: output },
        })
 -      if (yield* compaction.compactIfNeeded({ sessionID: session.id, entries, model, request }))
 -        return yield* Effect.die(continueAfterCompaction(currentStep))
@@ -1917,7 +1948,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..5afafee78c4fe301478cad065068f632
          model: {
            id: ModelV2.ID.make(model.id),
            providerID: ProviderV2.ID.make(model.provider),
-@@ -235,6 +338,7 @@ const layer = Layer.effect(
+@@ -235,6 +344,7 @@ const layer = Layer.effect(
        const withPublication = Semaphore.makeUnsafe(1).withPermit
        const publish = (event: LLMEvent, outputPaths: ReadonlyArray<string> = []) =>
          withPublication(publisher.publish(event, outputPaths))
@@ -1925,7 +1956,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..5afafee78c4fe301478cad065068f632
        let overflowFailure: ProviderErrorEvent | undefined
        const providerStream = llm.stream(request).pipe(
          Stream.runForEach((event) =>
-@@ -261,7 +365,19 @@ const layer = Layer.effect(
+@@ -261,7 +371,19 @@ const layer = Layer.effect(
                    agent: agent.id,
                    assistantMessageID,
                    call: event,
@@ -1946,7 +1977,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..5afafee78c4fe301478cad065068f632
                ).pipe(
                  Effect.flatMap((settlement) =>
                    publish(
-@@ -290,17 +406,26 @@ const layer = Layer.effect(
+@@ -290,17 +412,26 @@ const layer = Layer.effect(
              recoverOverflow &&
              !publisher.hasAssistantStarted() &&
              isContextOverflowFailure(overflowFailure ?? failure) &&
@@ -1976,7 +2007,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..5afafee78c4fe301478cad065068f632
            if (settled._tag === "Failure" && isUserDeclined(settled.cause)) {
              yield* FiberSet.clear(toolFibers)
              yield* withPublication(publisher.failUnsettledTools("Tool execution interrupted"))
-@@ -313,7 +438,7 @@ const layer = Layer.effect(
+@@ -313,7 +444,7 @@ const layer = Layer.effect(
              yield* FiberSet.clear(toolFibers)
              yield* withPublication(publisher.failUnsettledTools("Tool execution interrupted"))
              if (publisher.hasActiveAssistant())
@@ -1985,7 +2016,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..5afafee78c4fe301478cad065068f632
            }
            if (settled._tag === "Failure" && !Cause.hasInterrupts(settled.cause)) {
              const failure = Cause.squash(settled.cause)
-@@ -349,15 +474,56 @@ const layer = Layer.effect(
+@@ -349,15 +480,57 @@ const layer = Layer.effect(
            if (stream._tag === "Failure") return yield* Effect.failCause(stream.cause)
            if (settled._tag === "Failure" && Cause.hasInterrupts(settled.cause))
              return yield* Effect.failCause(settled.cause)
@@ -2004,9 +2035,10 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..5afafee78c4fe301478cad065068f632
 +      promotion: SessionInput.Delivery | undefined,
 +      step: number,
 +      recoverOverflow?: typeof compaction.compactAfterOverflow,
++      preventive: boolean = true,
 +    ) => {
 +      const state: { preparing: boolean; inputIDs: SessionMessage.ID[] } = { preparing: true, inputIDs: [] }
-+      return runTurnAttemptCore(sessionID, promotion, step, recoverOverflow, state).pipe(
++      return runTurnAttemptCore(sessionID, promotion, step, recoverOverflow, state, preventive).pipe(
 +        Effect.tapCause((cause) => {
 +          if (!state.preparing || !state.inputIDs.length || Cause.hasInterrupts(cause)) return Effect.void
 +          const failure = Cause.squash(cause)
@@ -2044,7 +2076,39 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..5afafee78c4fe301478cad065068f632
  
      const runAfterOverflowCompaction: RunTurn = Effect.fnUntraced(function* (sessionID, promotion, step) {
        return yield* runTurnAttempt(sessionID, promotion, step).pipe(
-@@ -394,26 +560,71 @@ const layer = Layer.effect(
+@@ -373,6 +546,22 @@ const layer = Layer.effect(
+       )
+     })
+ 
++    // A turn that already rebuilt itself through an estimated compaction does not run the
++    // estimated trigger again in the same drain: repeating it could only cycle without progress.
++    // Provider-reported overflow recovery stays available.
++    const runTurnAfterCompaction: RunTurn = Effect.fnUntraced(function* (sessionID, promotion, step) {
++      return yield* runTurnAttempt(sessionID, promotion, step, compaction.compactAfterOverflow, false).pipe(
++        Effect.catchDefect(
++          Effect.fnUntraced(function* (defect) {
++            if (!(defect instanceof TurnTransitionError)) return yield* Effect.die(defect)
++            if (defect.transition._tag === "ContinueAfterOverflowCompaction")
++              return yield* Effect.die("Post-compaction provider attempt cannot recover another overflow")
++            return yield* Effect.die("Post-compaction provider attempt cannot start another estimated compaction")
++          }),
++        ),
++      )
++    })
++
+     const runTurn: RunTurn = Effect.fnUntraced(function* (sessionID, promotion, step) {
+       return yield* runTurnAttempt(sessionID, promotion, step, compaction.compactAfterOverflow).pipe(
+         Effect.catchDefect(
+@@ -381,7 +570,7 @@ const layer = Layer.effect(
+             yield* Effect.yieldNow
+             if (defect.transition._tag === "ContinueAfterOverflowCompaction")
+               return yield* runAfterOverflowCompaction(sessionID, undefined, defect.transition.step)
+-            return yield* runTurn(sessionID, undefined, defect.transition.step)
++            return yield* runTurnAfterCompaction(sessionID, undefined, defect.transition.step)
+           }),
+         ),
+       )
+@@ -394,26 +583,71 @@ const layer = Layer.effect(
        const hasSteer = yield* SessionInput.hasPending(db, input.sessionID, "steer")
        const hasQueue = hasSteer ? false : yield* SessionInput.hasPending(db, input.sessionID, "queue")
        if (!input.force && !hasSteer && !hasQueue) return
@@ -2133,7 +2197,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..5afafee78c4fe301478cad065068f632
      })
    }),
  )
-@@ -435,5 +646,6 @@ export const node = makeLocationNode({
+@@ -435,5 +669,6 @@ export const node = makeLocationNode({
      Config.node,
      Snapshot.node,
      Database.node,
@@ -2141,7 +2205,7 @@ index 874086a06bdb2587db6e0754ab73522d6595e59e..5afafee78c4fe301478cad065068f632
    ],
  })
 diff --git c/packages/core/src/session/runner/model.ts i/packages/core/src/session/runner/model.ts
-index 74e78120c20e41716b72e2d09f9f71033119fa1e..d2792182f2793370899dba1132a82353c336b234 100644
+index 74e78120c20e41716b72e2d09f9f71033119fa1e..568db68da1805cba795f67891d4c34b2ea36616d 100644
 --- c/packages/core/src/session/runner/model.ts
 +++ i/packages/core/src/session/runner/model.ts
 @@ -12,8 +12,10 @@ import { Catalog } from "../../catalog"
@@ -2198,7 +2262,7 @@ index 74e78120c20e41716b72e2d09f9f71033119fa1e..d2792182f2793370899dba1132a82353
    if (resolved.api.type === "aisdk" && resolved.api.package === "@ai-sdk/openai-compatible" && resolved.api.url) {
      return Effect.succeed(
        withDefaults(resolved, OpenAICompatibleChat.route)
-@@ -172,11 +203,7 @@ export const fromCatalogModel = (
+@@ -172,11 +203,35 @@ export const fromCatalogModel = (
  export const resolve = (session: SessionSchema.Info, model: ModelV2.Info, credential?: Credential.Value) =>
    withVariant(model, session.model?.variant).pipe(Effect.flatMap((model) => fromCatalogModel(model, credential)))
  
@@ -2208,10 +2272,38 @@ index 74e78120c20e41716b72e2d09f9f71033119fa1e..d2792182f2793370899dba1132a82353
 -    model.api.package === "@ai-sdk/anthropic" ||
 -    (model.api.package === "@ai-sdk/openai-compatible" && model.api.url !== undefined))
 +export const supported = (model: ModelV2.Info) => ModelV2.supportedChatApi(model.api)
++
++/** Runner default for one provider turn, at parity with the legacy `ProviderTransform.OUTPUT_TOKEN_MAX`. */
++export const DEFAULT_OUTPUT_TOKENS = 32_000
++
++const positiveTokens = (value: number | undefined) =>
++  value === undefined || !Number.isFinite(value) || value <= 0 ? undefined : Math.floor(value)
++
++/**
++ * Effective output tokens of one provider turn.
++ *
++ * An override that already reaches this path (`generation.maxTokens` on the model or on its route) wins;
++ * where no value exists the runner default applies. The result is capped by the valid model metadata and
++ * by the applicable window, so a catalog that declares the same limit for context and output cannot
++ * reserve the whole window for output and leave the input no room.
++ */
++export const outputTokens = (model: Model) => {
++  const requested =
++    positiveTokens(model.defaults?.generation?.maxTokens ?? model.route.defaults.generation?.maxTokens) ??
++    DEFAULT_OUTPUT_TOKENS
++  return [
++    positiveTokens(model.defaults?.limits?.output),
++    positiveTokens(model.route.defaults.limits?.output),
++    positiveTokens(model.defaults?.limits?.context),
++    positiveTokens(model.route.defaults.limits?.context),
++  ]
++    .filter((limit): limit is number => limit !== undefined)
++    .reduce((result, limit) => Math.min(result, limit), requested)
++}
  
  /** Resolves models from the catalog belonging to the current Location runtime. */
  export const locationLayer = Layer.effect(
-@@ -184,8 +211,11 @@ export const locationLayer = Layer.effect(
+@@ -184,8 +239,11 @@ export const locationLayer = Layer.effect(
    Effect.gen(function* () {
      const catalog = yield* Catalog.Service
      const integrations = yield* Integration.Service
@@ -2223,7 +2315,7 @@ index 74e78120c20e41716b72e2d09f9f71033119fa1e..d2792182f2793370899dba1132a82353
          // Location plugins populate and filter the catalog asynchronously during layer startup.
          const defaultModel = session.model ? undefined : yield* catalog.model.default()
          const selected = session.model
-@@ -215,4 +245,4 @@ export const locationLayer = Layer.effect(
+@@ -215,4 +273,4 @@ export const locationLayer = Layer.effect(
    }),
  )
  

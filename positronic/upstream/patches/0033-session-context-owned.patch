@@ -1699,16 +1699,19 @@ index 0000000000000000000000000000000000000000..42cbed2ad3f4dc4bf2fa034ac45765c4
 +}
 diff --git c/packages/core/test/session-compaction-budget-0052.test.ts i/packages/core/test/session-compaction-budget-0052.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..1cd72fb647a2aefd63d1edac97c36d403c1fc9a0
+index 0000000000000000000000000000000000000000..bcf787cc45cec7f53d3ad1a0860d371036d8e585
 --- /dev/null
 +++ i/packages/core/test/session-compaction-budget-0052.test.ts
-@@ -0,0 +1,319 @@
-+import { describe, expect } from "bun:test"
-+import { LLMClient, LLMEvent, Model, type LLMClientShape, type LLMRequest } from "@opencode-ai/llm"
+@@ -0,0 +1,564 @@
++import { describe, expect, test } from "bun:test"
++import { LLM, LLMClient, LLMEvent, Message, Model, type LLMClientShape, type LLMRequest } from "@opencode-ai/llm"
++import * as AnthropicMessages from "@opencode-ai/llm/protocols/anthropic-messages"
 +import * as OpenAIChat from "@opencode-ai/llm/protocols/openai-chat"
++import * as OpenAIResponses from "@opencode-ai/llm/protocols/openai-responses"
 +import { AgentV2 } from "@opencode-ai/core/agent"
 +import { Config } from "@opencode-ai/core/config"
 +import { ConfigCompaction } from "@opencode-ai/core/config/compaction"
++import { Credential } from "@opencode-ai/core/credential"
 +import { Database } from "@opencode-ai/core/database/database"
 +import { AppNodeBuilder } from "@opencode-ai/core/effect/app-node-builder"
 +import { LayerNodePlatform } from "@opencode-ai/core/effect/app-node-platform"
@@ -1730,29 +1733,28 @@ index 0000000000000000000000000000000000000000..1cd72fb647a2aefd63d1edac97c36d40
 +import { SessionRunner } from "@opencode-ai/core/session/runner"
 +import * as SessionRunnerLLM from "@opencode-ai/core/session/runner/llm"
 +import { SessionRunnerModel } from "@opencode-ai/core/session/runner/model"
++import { route as chatgptRoute } from "@opencode-ai/core/session/runner/openai-chatgpt"
 +import { SessionStore } from "@opencode-ai/core/session/store"
 +import { SessionTable } from "@opencode-ai/core/session/sql"
 +import { SkillGuidance } from "@opencode-ai/core/skill/guidance"
 +import { Snapshot } from "@opencode-ai/core/snapshot"
 +import { SystemContext } from "@opencode-ai/core/system-context"
 +import { ToolRegistry } from "@opencode-ai/core/tool/registry"
++import { Token } from "@opencode-ai/core/util/token"
 +import { Effect, Layer, Stream } from "effect"
 +import { eq } from "drizzle-orm"
 +import { testEffect } from "./lib/effect"
 +
 +/**
-+ * Issue 0052: the V2 runner reserves the catalog OUTPUT limit for compaction,
++ * Issue 0052: the V2 runner reserved the catalog OUTPUT limit for compaction,
 + * so a model that declares the same limit for context and output (500k/500k,
-+ * as the xAI catalog does for Grok) gets an input budget of zero and any
-+ * non-empty request triggers a compaction.
++ * as the xAI catalog does for Grok) got an input budget of zero and any
++ * non-empty request triggered a compaction.
 + *
-+ * The trigger computes `context - max(output, buffer)`. With both limits at
-+ * 500k that is zero, so the budget no longer protects the context window.
-+ *
-+ * The tests below assert the intended behavior: the first provider call is the
-+ * normal turn and no compaction runs below the effective budget. They are
-+ * marked `failing` because the defect is still present, so the body throws
-+ * today and the marker has to be removed once the fix lands.
++ * The trigger now reserves the effective output of the turn — the existing
++ * override when one reaches this path, the runner default of 32k otherwise,
++ * capped by the valid model metadata and by the applicable window — and the
++ * same value is serialized on the request body.
 + */
 +
 +const requests: LLMRequest[] = []
@@ -1784,99 +1786,107 @@ index 0000000000000000000000000000000000000000..1cd72fb647a2aefd63d1edac97c36d40
 +  route: OpenAIChat.route.with({ limits: { context: 20_000, output: 1_000 } }),
 +})
 +
++/** A catalog entry without an output limit: the runner default applies, capped by the window. */
++const windowOnlyModel = Model.make({
++  id: "window-only",
++  provider: "fake",
++  route: OpenAIChat.route.with({ limits: { context: 20_000 } }),
++})
++
 +let currentModel = saneModel
 +const models = SessionRunnerModel.layerWith(() => Effect.succeed(currentModel))
 +
 +/**
-+ * The compaction settings each test runs with.
++ * Compaction settings of one test.
 + *
-+ * The buffer is 3k because the default 20k buffer would also zero the
-+ * budget of the 20k control model, and the control then would no longer
-+ * prove that the trigger threshold works.
++ * The runner reads the configuration entries once, when its layer is built, so
++ * every case builds its own layer instead of mutating a shared value.
 + *
-+ * The keep window decides which history is summarized, not whether a
-+ * compaction runs. The short-prompt cases keep zero tokens so that every
-+ * projected message is eligible for the summary window and the trigger
-+ * threshold is the only thing that can prevent a compaction. The large
-+ * history case keeps the production window of 8k tokens.
++ * The buffer is 3k because the default 20k buffer would also zero the budget of
++ * the 20k control model, and the control then would no longer prove that the
++ * trigger threshold works. The keep window decides which history is summarized,
++ * not whether a compaction runs.
 + */
-+let compactionSettings = { buffer: 3_000, keep: 0 }
-+const config = Layer.succeed(
-+  Config.Service,
-+  Config.Service.of({
-+    entries: () =>
-+      Effect.succeed([
-+        new Config.Document({
-+          type: "document",
-+          info: new Config.Info({
-+            compaction: new ConfigCompaction.Info({
-+              buffer: compactionSettings.buffer,
-+              keep: new ConfigCompaction.Keep({ tokens: compactionSettings.keep }),
++type CompactionSettings = { readonly auto: boolean; readonly buffer: number; readonly keep: number }
++
++const configLayer = (settings: CompactionSettings) =>
++  Layer.succeed(
++    Config.Service,
++    Config.Service.of({
++      entries: () =>
++        Effect.succeed([
++          new Config.Document({
++            type: "document",
++            info: new Config.Info({
++              compaction: new ConfigCompaction.Info({
++                auto: settings.auto,
++                buffer: settings.buffer,
++                keep: new ConfigCompaction.Keep({ tokens: settings.keep }),
++              }),
 +            }),
 +          }),
-+        }),
-+      ]),
-+  }),
-+)
++        ]),
++    }),
++  )
 +
 +const skillGuidance = Layer.mock(SkillGuidance.Service, { load: () => Effect.succeed(SystemContext.empty) })
 +const referenceGuidance = Layer.mock(ReferenceGuidance.Service, { load: () => Effect.succeed(SystemContext.empty) })
 +
-+const runnerLayer = AppNodeBuilder.build(SessionRunnerLLM.node, [
-+  [Snapshot.node, Snapshot.noopLayer],
-+  [LayerNodePlatform.llmClient, client],
-+  [SessionRunnerModel.node, models],
-+  [Location.node, Location.boundNode({ directory: AbsolutePath.make("/project") })],
-+  [SkillGuidance.node, skillGuidance],
-+  [ReferenceGuidance.node, referenceGuidance],
-+  [Config.node, config],
-+])
-+
-+const execution = Layer.effect(
-+  SessionExecution.Service,
-+  Effect.gen(function* () {
-+    const sessionRunner = yield* SessionRunner.Service
-+    const coordinator = yield* SessionRunCoordinator.make<SessionV2.ID, SessionRunner.RunError>({
-+      drain: (sessionID, force) => sessionRunner.run({ sessionID, force }),
-+    })
-+    return SessionExecution.Service.of({
-+      active: coordinator.active,
-+      resume: coordinator.run,
-+      wake: coordinator.wake,
-+      interrupt: coordinator.interrupt,
-+    })
-+  }),
-+).pipe(Layer.provide(runnerLayer))
-+
-+const it = testEffect(
-+  AppNodeBuilder.build(
-+    LayerNode.group([
-+      Database.node,
-+      EventV2.node,
-+      SessionProjector.node,
-+      SessionStore.node,
-+      AgentV2.node,
-+      ToolRegistry.node,
-+      ToolRegistry.toolsNode,
-+      SessionRunnerModel.node,
-+      Config.node,
-+      Snapshot.node,
-+      SessionRunnerLLM.node,
-+      SessionExecution.node,
-+      SessionV2.node,
-+    ]),
-+    [
-+      [LayerNodePlatform.llmClient, client],
-+      [SessionRunnerModel.node, models],
-+      [Location.node, Location.boundNode({ directory: AbsolutePath.make("/project") })],
-+      [SkillGuidance.node, skillGuidance],
-+      [ReferenceGuidance.node, referenceGuidance],
-+      [Snapshot.node, Snapshot.noopLayer],
-+      [SessionExecution.node, execution],
-+      [Config.node, config],
-+    ],
-+  ),
-+)
++const withCompaction = (settings: CompactionSettings) => {
++  const runnerLayer = AppNodeBuilder.build(SessionRunnerLLM.node, [
++    [Snapshot.node, Snapshot.noopLayer],
++    [LayerNodePlatform.llmClient, client],
++    [SessionRunnerModel.node, models],
++    [Location.node, Location.boundNode({ directory: AbsolutePath.make("/project") })],
++    [SkillGuidance.node, skillGuidance],
++    [ReferenceGuidance.node, referenceGuidance],
++    [Config.node, configLayer(settings)],
++  ])
++  const execution = Layer.effect(
++    SessionExecution.Service,
++    Effect.gen(function* () {
++      const sessionRunner = yield* SessionRunner.Service
++      const coordinator = yield* SessionRunCoordinator.make<SessionV2.ID, SessionRunner.RunError>({
++        drain: (sessionID, force) => sessionRunner.run({ sessionID, force }),
++      })
++      return SessionExecution.Service.of({
++        active: coordinator.active,
++        resume: coordinator.run,
++        wake: coordinator.wake,
++        interrupt: coordinator.interrupt,
++      })
++    }),
++  ).pipe(Layer.provide(runnerLayer))
++  return testEffect(
++    AppNodeBuilder.build(
++      LayerNode.group([
++        Database.node,
++        EventV2.node,
++        SessionProjector.node,
++        SessionStore.node,
++        AgentV2.node,
++        ToolRegistry.node,
++        ToolRegistry.toolsNode,
++        SessionRunnerModel.node,
++        Config.node,
++        Snapshot.node,
++        SessionRunnerLLM.node,
++        SessionExecution.node,
++        SessionV2.node,
++      ]),
++      [
++        [LayerNodePlatform.llmClient, client],
++        [SessionRunnerModel.node, models],
++        [Location.node, Location.boundNode({ directory: AbsolutePath.make("/project") })],
++        [SkillGuidance.node, skillGuidance],
++        [ReferenceGuidance.node, referenceGuidance],
++        [Snapshot.node, Snapshot.noopLayer],
++        [SessionExecution.node, execution],
++        [Config.node, configLayer(settings)],
++      ],
++    ),
++  )
++}
 +
 +const sessionID = SessionV2.ID.make("ses_compaction_budget_0052")
 +
@@ -1887,6 +1897,11 @@ index 0000000000000000000000000000000000000000..1cd72fb647a2aefd63d1edac97c36d40
 +  LLMEvent.textEnd({ id }),
 +  LLMEvent.stepFinish({ index: 0, reason: "stop" }),
 +  LLMEvent.finish({ reason: "stop" }),
++]
++
++const overflowTurn = (): LLMEvent[] => [
++  LLMEvent.stepStart({ index: 0 }),
++  LLMEvent.providerError({ message: "prompt too long", classification: "context-overflow" }),
 +]
 +
 +const userTexts = (request: LLMRequest) =>
@@ -1923,7 +1938,6 @@ index 0000000000000000000000000000000000000000..1cd72fb647a2aefd63d1edac97c36d40
 +  requests.length = 0
 +  responses = []
 +  currentModel = saneModel
-+  compactionSettings = { buffer: 3_000, keep: 0 }
 +  yield* db
 +    .insert(ProjectTable)
 +    .values({ id: Project.ID.global, worktree: AbsolutePath.make("/project"), sandboxes: [] })
@@ -1945,8 +1959,19 @@ index 0000000000000000000000000000000000000000..1cd72fb647a2aefd63d1edac97c36d40
 +    .pipe(Effect.orDie)
 +})
 +
++/** Estimated threshold of the 500k/500k pair with the 3k buffer: 500k - max(32k, 3k). */
++const THRESHOLD = 500_000 - SessionRunnerModel.DEFAULT_OUTPUT_TOKENS
++
++/**
++ * A window that crosses the threshold while keeping a real tail: the tail is
++ * absorbed by the keep budget, the head stays outside it and is summarized.
++ */
++const headText = "HEAD_MARKER " + "h".repeat(60_000)
++const tailText = "TAIL_MARKER " + "t".repeat(1_900_000)
++const tailKeep = Token.estimate(tailText) + 1_000
++
 +describe("SessionRunnerLLM compaction budget (issue 0052)", () => {
-+  it.effect.failing(
++  withCompaction({ auto: true, buffer: 3_000, keep: 0 }).effect(
 +    "keeps the first provider call as the normal turn when the catalog output limit equals the context limit",
 +    () =>
 +      Effect.gen(function* () {
@@ -1957,7 +1982,6 @@ index 0000000000000000000000000000000000000000..1cd72fb647a2aefd63d1edac97c36d40
 +          textTurn("text-summary", "## Objective\n- Preserve the task"),
 +          textTurn("text-turn", "Answer"),
 +        ]
-+        requests.length = 0
 +
 +        yield* session.prompt({ sessionID, prompt: Prompt.make({ text: "Short question" }), resume: false })
 +        yield* session.resume(sessionID)
@@ -1971,19 +1995,17 @@ index 0000000000000000000000000000000000000000..1cd72fb647a2aefd63d1edac97c36d40
 +      }),
 +  )
 +
-+  it.effect.failing(
++  withCompaction({ auto: true, buffer: 3_000, keep: 8_000 }).effect(
 +    "does not compact a history estimated above 50k tokens under a 500k context limit",
 +    () =>
 +      Effect.gen(function* () {
 +        yield* setup
 +        const session = yield* SessionV2.Service
 +        currentModel = zeroBudgetModel
-+        compactionSettings = { buffer: 3_000, keep: 8_000 }
 +        responses = [
 +          textTurn("text-summary", "## Objective\n- Preserve the task"),
 +          textTurn("text-turn", "Answer"),
 +        ]
-+        requests.length = 0
 +
 +        // ~220k characters is ~55k estimated tokens: above the 50k sample the
 +        // plan asks for, and still a tenth of the declared context limit.
@@ -1999,7 +2021,7 @@ index 0000000000000000000000000000000000000000..1cd72fb647a2aefd63d1edac97c36d40
 +      }),
 +  )
 +
-+  it.effect(
++  withCompaction({ auto: true, buffer: 3_000, keep: 0 }).effect(
 +    "keeps the first provider call as the normal turn when the model declares a meaningful output budget",
 +    () =>
 +      Effect.gen(function* () {
@@ -2007,13 +2029,12 @@ index 0000000000000000000000000000000000000000..1cd72fb647a2aefd63d1edac97c36d40
 +        const session = yield* SessionV2.Service
 +        currentModel = saneModel
 +        responses = [textTurn("text-turn", "Answer")]
-+        requests.length = 0
 +
 +        yield* session.prompt({ sessionID, prompt: Prompt.make({ text: "Short question" }), resume: false })
 +        yield* session.resume(sessionID)
 +
-+        // The same request as the failing case above, with a model whose output
-+        // limit leaves a real budget: the trigger stays closed.
++        // The same request as the case above, with a model whose output limit
++        // leaves a real budget: the trigger stays closed.
 +        expect(requests).toHaveLength(1)
 +        expect(userTexts(requests[0]!)).toEqual(["Short question"])
 +        expect(estimate(requests[0]!)).toBeLessThan(1_000)
@@ -2021,6 +2042,230 @@ index 0000000000000000000000000000000000000000..1cd72fb647a2aefd63d1edac97c36d40
 +        expect((yield* session.context(sessionID)).some((message) => message.type === "compaction")).toBe(false)
 +      }),
 +  )
++
++  withCompaction({ auto: true, buffer: 3_000, keep: 0 }).effect("sends the effective output on the turn request", () =>
++    Effect.gen(function* () {
++      yield* setup
++      const session = yield* SessionV2.Service
++      currentModel = zeroBudgetModel
++      responses = [textTurn("text-turn", "Answer")]
++
++      yield* session.prompt({ sessionID, prompt: Prompt.make({ text: "Short question" }), resume: false })
++      yield* session.resume(sessionID)
++
++      // The 500k catalog output limit is neither reserved nor sent: the runner
++      // default applies because no override reaches this path.
++      expect(requests[0]!.generation?.maxTokens).toBe(SessionRunnerModel.DEFAULT_OUTPUT_TOKENS)
++    }),
++  )
++
++  withCompaction({ auto: true, buffer: 3_000, keep: tailKeep }).effect(
++    "compacts above the estimated threshold and rebuilds the turn with the summary and the tail",
++    () =>
++      Effect.gen(function* () {
++        yield* setup
++        const session = yield* SessionV2.Service
++        currentModel = zeroBudgetModel
++        responses = [
++          textTurn("text-summary", "## Objective\n- Preserve the task"),
++          textTurn("text-turn", "Answer"),
++        ]
++
++        yield* session.prompt({ sessionID, prompt: Prompt.make({ text: headText }), resume: false })
++        yield* session.prompt({ sessionID, prompt: Prompt.make({ text: tailText }), resume: false })
++        yield* session.resume(sessionID)
++
++        expect(yield* compactionStartedCount()).toBe(1)
++        expect(requests).toHaveLength(2)
++        // The first call is the summarizer, and it keeps its own output limit.
++        expect(userTexts(requests[0]!)[0]).toContain("<conversation>")
++        expect(requests[0]!.generation?.maxTokens).toBe(4_096)
++        // The rebuilt turn carries the summary and the retained tail, not the summarized head.
++        const rebuilt = userTexts(requests[1]!).join("\n")
++        expect(rebuilt).toContain("<summary>")
++        expect(rebuilt).toContain("TAIL_MARKER")
++        expect(rebuilt).not.toContain("HEAD_MARKER")
++        // The rebuilt window is still above the threshold, and the drain does not
++        // start another estimated compaction: a cycle without progress.
++        expect(estimate(requests[1]!)).toBeGreaterThan(THRESHOLD)
++      }),
++  )
++
++  withCompaction({ auto: true, buffer: 3_000, keep: 0 }).effect(
++    "suspends the estimated trigger when the reserve does not fit the window",
++    () =>
++      Effect.gen(function* () {
++        yield* setup
++        const session = yield* SessionV2.Service
++        currentModel = windowOnlyModel
++        responses = [
++          textTurn("text-summary", "## Objective\n- Preserve the task"),
++          textTurn("text-turn", "Answer"),
++        ]
++
++        yield* session.prompt({ sessionID, prompt: Prompt.make({ text: "Short question" }), resume: false })
++        yield* session.resume(sessionID)
++
++        // No output limit is declared, so the runner default applies and is capped
++        // by the 20k window: the reserve consumes the whole window and the
++        // estimated trigger stays suspended for this combination.
++        expect(requests).toHaveLength(1)
++        expect(requests[0]!.generation?.maxTokens).toBe(20_000)
++        expect(yield* compactionStartedCount()).toBe(0)
++      }),
++  )
++
++  withCompaction({ auto: false, buffer: 3_000, keep: 8_000 }).effect(
++    "keeps the estimated trigger closed when compaction.auto is false",
++    () =>
++      Effect.gen(function* () {
++        yield* setup
++        const session = yield* SessionV2.Service
++        currentModel = zeroBudgetModel
++        responses = [textTurn("text-turn", "Answer")]
++
++        yield* session.prompt({ sessionID, prompt: Prompt.make({ text: tailText }), resume: false })
++        yield* session.resume(sessionID)
++
++        expect(requests).toHaveLength(1)
++        expect(estimate(requests[0]!)).toBeGreaterThan(THRESHOLD)
++        expect(yield* compactionStartedCount()).toBe(0)
++      }),
++  )
++
++  withCompaction({ auto: false, buffer: 3_000, keep: 0 }).effect(
++    "preserves overflow recovery when compaction.auto is false",
++    () =>
++      Effect.gen(function* () {
++        yield* setup
++        const session = yield* SessionV2.Service
++        currentModel = zeroBudgetModel
++        responses = [
++          overflowTurn(),
++          textTurn("text-summary", "## Objective\n- Recover overflow"),
++          textTurn("text-turn", "Answer"),
++        ]
++
++        yield* session.prompt({ sessionID, prompt: Prompt.make({ text: "Short question" }), resume: false })
++        yield* session.resume(sessionID)
++
++        expect(requests).toHaveLength(3)
++        expect(yield* compactionStartedCount()).toBe(1)
++        expect(userTexts(requests[2]!)[0]).toContain("<summary>\n## Objective\n- Recover overflow\n</summary>")
++      }),
++  )
++})
++
++describe("SessionRunnerModel.outputTokens", () => {
++  test("applies the runner default when no override reaches the turn", () => {
++    expect(SessionRunnerModel.outputTokens(zeroBudgetModel)).toBe(32_000)
++  })
++
++  test("caps the default by the declared output limit and by the window", () => {
++    expect(SessionRunnerModel.outputTokens(saneModel)).toBe(1_000)
++    expect(SessionRunnerModel.outputTokens(windowOnlyModel)).toBe(20_000)
++  })
++
++  test("honors an existing generation override and keeps the model caps", () => {
++    const override = Model.make({
++      id: "override",
++      provider: "fake",
++      route: OpenAIChat.route.with({
++        limits: { context: 500_000, output: 500_000 },
++        generation: { maxTokens: 8_000 },
++      }),
++    })
++    const capped = Model.make({
++      id: "capped",
++      provider: "fake",
++      route: OpenAIChat.route.with({
++        limits: { context: 500_000, output: 2_000 },
++        generation: { maxTokens: 8_000 },
++      }),
++    })
++
++    expect(SessionRunnerModel.outputTokens(override)).toBe(8_000)
++    expect(SessionRunnerModel.outputTokens(capped)).toBe(2_000)
++  })
++
++  test("ignores an invalid output limit", () => {
++    const invalid = Model.make({
++      id: "invalid",
++      provider: "fake",
++      route: OpenAIChat.route.with({ limits: { context: 100_000, output: 0 } }),
++    })
++
++    expect(SessionRunnerModel.outputTokens(invalid)).toBe(32_000)
++  })
++})
++
++describe("effective output serialization", () => {
++  const xaiModel = Model.make({
++    id: "grok-4.7",
++    provider: "xai",
++    route: OpenAIResponses.route.with({
++      endpoint: { baseURL: "https://api.x.ai/v1" },
++      limits: { context: 500_000, output: 500_000 },
++    }),
++  })
++  const anthropicModel = Model.make({
++    id: "claude-opus-4-7",
++    provider: "anthropic",
++    route: AnthropicMessages.route.with({ limits: { context: 200_000, output: 64_000 } }),
++  })
++
++  test("xAI Responses carries the effective output as max_output_tokens", async () => {
++    const prepared = await Effect.runPromise(
++      LLMClient.prepare<{ max_output_tokens?: number }>(
++        LLM.request({
++          model: xaiModel,
++          messages: [Message.user("Hello")],
++          generation: { maxTokens: SessionRunnerModel.outputTokens(xaiModel) },
++        }),
++      ),
++    )
++
++    expect(prepared.body.max_output_tokens).toBe(32_000)
++  })
++
++  test("Anthropic Messages carries the effective output as max_tokens", async () => {
++    const prepared = await Effect.runPromise(
++      LLMClient.prepare<{ max_tokens?: number }>(
++        LLM.request({
++          model: anthropicModel,
++          messages: [Message.user("Hello")],
++          generation: { maxTokens: SessionRunnerModel.outputTokens(anthropicModel) },
++        }),
++      ),
++    )
++
++    expect(prepared.body.max_tokens).toBe(32_000)
++  })
++
++  test("the ChatGPT OAuth adaptation drops max_output_tokens and keeps the accepted body", async () => {
++    const credential: Credential.OAuth = {
++      type: "oauth",
++      methodID: "chatgpt-browser" as Credential.OAuth["methodID"],
++      refresh: "refresh-token",
++      access: "access-token",
++      expires: 0,
++    }
++    const body = await Effect.runPromise(
++      chatgptRoute(credential).body.from(
++        LLM.request({
++          model: Model.make({ id: "gpt-5.2", provider: "openai", route: chatgptRoute(credential) }),
++          system: "You are a coding agent.",
++          messages: [Message.user("Hello")],
++          generation: { maxTokens: 32_000 },
++        }),
++      ),
++    )
++
++    // The transport rejects the field, so the local reserve stays a heuristic on this route.
++    expect(Object.hasOwn(body, "max_output_tokens")).toBe(false)
++    expect(body.instructions).toContain("You are a coding agent.")
++    expect(body.store).toBe(false)
++  })
 +})
 diff --git c/packages/core/test/session-delegation-tool.test.ts i/packages/core/test/session-delegation-tool.test.ts
 new file mode 100644

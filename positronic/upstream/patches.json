@@ -7950,7 +7950,7 @@
       "adr": "positronic/docs/decisions/0033-session-context.md",
       "kind": "owned",
       "path": "patches/0033-session-context-owned.patch",
-      "sha256": "bcee7583fcbea1b9121f2a1ea545fed5146a6f860c124ec00d50522819902948",
+      "sha256": "5ba31acf3a90387c0ea932889a99fa77777bffb3a7d80d3760c5aadc9b263a7f",
       "files": [
         {
           "path": "packages/core/src/database/migration/20261114000000_session_placement.ts",
@@ -8045,7 +8045,7 @@
         {
           "path": "packages/core/test/session-compaction-budget-0052.test.ts",
           "status": "A",
-          "sha256": "a840b8ac40855d86f082fe21b5f26f2c68e8bd1025b15f964f82e5f5ea62b1a6",
+          "sha256": "86542b48942051d0b60255acdf74b6f7a840ab6c0d6563d7ece3f876e19c07c6",
           "mode": "100644"
         },
         {
@@ -8139,7 +8139,7 @@
       "adr": "positronic/docs/decisions/0033-session-context.md",
       "kind": "upstream",
       "path": "patches/0033-session-context-upstream.patch",
-      "sha256": "1365eec96fa3fe46e9fdae6f24093576bd96cb28eadcde00e190aef404819808",
+      "sha256": "8aad8e97ccea4534693ef5f72b8d53b19051b77e8ff3dad3713d8fb3dc2acedb",
       "files": [
         {
           "path": "packages/core/src/session.ts",
@@ -8150,7 +8150,7 @@
         {
           "path": "packages/core/src/session/compaction.ts",
           "status": "M",
-          "sha256": "b15c9f436a33369f97cf353b904f466a175598c85953ca04d4659fe475026773",
+          "sha256": "8e3b87c23e9f90f36bdb9951df9768612bfa3877dfbf6d1f9a305daa1d411c3a",
           "mode": "100644"
         },
         {
@@ -8210,13 +8210,13 @@
         {
           "path": "packages/core/src/session/runner/llm.ts",
           "status": "M",
-          "sha256": "738c2992a98bcbd849ba2311d744e9c7cde30e95c4e83333e79e7f3ceb3907f5",
+          "sha256": "d22e895452b404ed9028f22794b626bd725ddd1fd84b3af6e410d18573d03339",
           "mode": "100644"
         },
         {
           "path": "packages/core/src/session/runner/model.ts",
           "status": "M",
-          "sha256": "a68839a04b6db30a198c1442265aaacee45711cd8f16814eb60461ff2233de10",
+          "sha256": "b5fe01b48668a904cf6e604c9cdf00dbd833fb9e945af59c10f1eb827b3d0611",
           "mode": "100644"
         },
         {
