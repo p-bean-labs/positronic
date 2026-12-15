@@ -639,12 +639,18 @@ const layer = Layer.effect(
                 ? execution.operations.pipe(Effect.map((operations) => operations.get(input.sessionID) === operationID))
                 : Effect.succeed(true)
               const runner = Context.getOption(ambient, SessionRunner.Service)
+              const located = SessionRunner.Service.use((service) =>
+                service.compact({ sessionID: input.sessionID, owns }),
+              ).pipe(Effect.provide(locations.get(session.location)))
+              // A runner already in the caller context can belong to another
+              // Location. Its mismatch is reported as an ambiguous window, and
+              // the session Location is the one the next turn would use.
               const compacting =
                 runner._tag === "Some"
-                  ? runner.value.compact({ sessionID: input.sessionID, owns })
-                  : SessionRunner.Service.use((service) => service.compact({ sessionID: input.sessionID, owns })).pipe(
-                      Effect.provide(locations.get(session.location)),
+                  ? runner.value.compact({ sessionID: input.sessionID, owns }).pipe(
+                      Effect.flatMap((outcome) => (outcome === "ambiguous" ? located : Effect.succeed(outcome))),
                     )
+                  : located
               yield* Effect.uninterruptibleMask((restore) =>
                 restore(compacting).pipe(
                   Effect.catchCause((cause) =>

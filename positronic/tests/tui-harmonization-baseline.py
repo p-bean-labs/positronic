@@ -128,8 +128,11 @@ class Attach:
         self.transcript = transcript
         try:
             fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 32, width, 0, 0))
-            args = ([str(project), "--hostname", "127.0.0.1", "--port", str(port)] if worker else
-                    ["attach", f"http://127.0.0.1:{port}", "--dir", str(project), "--session", session])
+            args = [str(project), "--hostname", "127.0.0.1", "--port", str(port)] if worker else [
+                "attach", f"http://127.0.0.1:{port}", "--dir", str(project),
+            ]
+            if not worker and session:
+                args += ["--session", session]
             self.child = subprocess.Popen(
                 [*command, *args],
                 cwd=app, env=environment, stdin=slave, stdout=slave, stderr=slave,
@@ -196,6 +199,7 @@ class Proxy:
         self.faults = {}
         self.read_faults = {}
         self.catalog_gate = None
+        self.drop_types = set()
         self.overrides = {}
         self.max_readers = 0
         self.readers = set()
@@ -258,6 +262,8 @@ class Proxy:
                             page["captured"].set()
                             page["release"].wait(25)
                     record["status"] = response.status
+                    if payload is not None and response.status >= 400:
+                        record["body"] = payload[:400].decode(errors="replace")
                     self.send_response(response.status)
                     for key, value in response.getheaders():
                         if key.lower() not in ("transfer-encoding", "content-length", "connection", "server", "date"):
@@ -280,22 +286,27 @@ class Proxy:
                     while line := response.readline():
                         if self.peer_closed(self.connection):
                             break
-                        if proxy.held.is_set() or proxy.held_stream is self.connection:
-                            if line.startswith(b"data:"):
-                                proxy.suppressed += 1
-                            continue
+                        dropped = False
                         if line.startswith(b"data:"):
                             event = json.loads(line[5:])
                             event_payload = event.get("payload", {})
-                            properties = event_payload.get("properties", {})
-                            identifiers = {**properties.get("part", {}), **properties}
-                            proxy.events.append({
-                                "type": event_payload.get("type"),
-                                "eventID": event_payload.get("id"),
-                                "location": event.get("directory"),
-                                **{k: identifiers[k] for k in
-                                   ("sessionID", "messageID", "assistantMessageID", "callID") if k in identifiers},
-                            })
+                            if event_payload.get("type") in proxy.drop_types:
+                                proxy.suppressed += 1
+                                dropped = True
+                            elif not (proxy.held.is_set() or proxy.held_stream is self.connection):
+                                properties = event_payload.get("properties", {})
+                                identifiers = {**properties.get("part", {}), **properties}
+                                proxy.events.append({
+                                    "type": event_payload.get("type"),
+                                    "eventID": event_payload.get("id"),
+                                    "location": event.get("directory"),
+                                    **{k: identifiers[k] for k in
+                                       ("sessionID", "messageID", "assistantMessageID", "callID") if k in identifiers},
+                                })
+                        if dropped or proxy.held.is_set() or proxy.held_stream is self.connection:
+                            if line.startswith(b"data:") and not dropped:
+                                proxy.suppressed += 1
+                            continue
                         self.wfile.write(line)
                         self.wfile.flush()
                         if proxy.hold_after_handshake and line == b"\n" and proxy.events and proxy.events[-1]["type"] == "server.connected":
@@ -352,7 +363,7 @@ def seed_history(database, session, sources):
             )
 
 
-def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase5_clients=None, phase5_focus=False, ime_capture=None, phase6=False, worker=False, binary=None, previous=None):
+def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase5_clients=None, phase5_focus=False, ime_capture=None, phase6=False, plan30=False, worker=False, binary=None, previous=None):
     project, other = root / "project", root / "other"
     database = root / "fixture.db"
     state = root / "state"
@@ -368,6 +379,7 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase
                OPENCODE_DB=str(database), OPENCODE_DISABLE_MODELS_FETCH="true", OPENCODE_DISABLE_AUTOUPDATE="true",
                OPENCODE_DISABLE_DEFAULT_PLUGINS="true", npm_config_offline="true",
                OPENCODE_SERVER_PASSWORD=os.urandom(24).hex(), FIXTURE_ALPHA_KEY="test-alpha-key",
+               **({"POSITRONIC_FIXTURE_TOOL_SETTLEMENT_TIMEOUT_MS": "5000"} if plan30 else {}),
                FIXTURE_BETA_KEY="test-beta-key", TERM="xterm-256color")
     command = [str(binary)] if binary else [bun, "run", "src/index.ts"]
     if binary:
@@ -390,7 +402,12 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase
                 "beta": chat.model_config("Beta", "beta-model", f"http://127.0.0.1:{llm}/beta/v1"),
             },
             "command": {"baseline": {"template": "baseline command"}},
+            **({"permission": {"read": "allow", "edit": "allow", "bash": "allow", "external_directory": "ask"}} if plan30 else {}),
         }
+        if plan30:
+            for provider in settings["provider"].values():
+                for model in provider["models"].values():
+                    model["limit"] = {"context": 500000, "output": 500000}
         if phase4:
             settings["provider"]["beta"]["models"]["beta-model"]["variants"] = {"careful": {"fixture_variant_tag": "careful"}}
             settings["provider"]["beta"]["models"]["obsolete"] = {
@@ -408,8 +425,12 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase
                          **({"session_quick_switch_1": "ctrl+o", "session_quick_switch_2": "ctrl+s",
                              "session_interrupt": "escape,ctrl+t", "variant_cycle": "none", "prompt_stash": "none"} if phase1 else {}),
                          **({"command_list": "ctrl+p", "messages_page_down": "ctrl+f",
-                             "messages_page_up": "ctrl+b"} if phase3 or phase4 or phase5_clients or phase6 else {})},
+                             "messages_page_up": "pageup,ctrl+b" if plan30 else "ctrl+b"} if phase3 or phase4 or phase5_clients or phase6 or plan30 else {})},
         }))
+        if plan30:
+            home_config = root / ".config" / "opencode"
+            home_config.mkdir(parents=True, exist_ok=True)
+            (home_config / "tui.json").write_text((config / "tui.json").read_text())
         port = chat.free_port()
         log = stack.enter_context((root / "authority.log").open("w"))
         worker_tui = None
@@ -442,8 +463,8 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase
             name: {"http": item.calls, "sse": item.events} for name, item in proxies.items()
         }, indent=2) + "\n"))
 
-        def request(path, payload=None, directory=project, expected=200, method=None):
-            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
+        def request(path, payload=None, directory=project, expected=200, method=None, timeout=15):
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
             started = time.monotonic()
             try:
                 connection.request(method or ("GET" if payload is None else "POST"), path,
@@ -467,7 +488,7 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase
 
         record("authority", wait_for(healthy, "authority failed startup", 45))
         sessions = {}
-        for label, sources in (() if phase1 or phase4 or phase6 else (("legacy", ("v1",)), ("v2", ("v2",)), ("mixed", ("v1", "v2")))):
+        for label, sources in (() if phase1 or phase4 or phase6 or plan30 else (("legacy", ("v1",)), ("v2", ("v2",)), ("mixed", ("v1", "v2")))):
             session = request("/api/session", {"location": {"directory": str(project)}, "model": MODEL})[0]["data"]["id"]
             sessions[label] = session
             seed_history(database, session, sources)
@@ -500,7 +521,7 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase
                 reads[source] = pages
             record(f"history-{label}", {"session": session, "http": 200, "pages": reads})
 
-        def attach(proxy_port, session, name, shared=False, directory=project, tabs=(), settings=None, app=APP, width=120):
+        def attach(proxy_port, session, name, shared=False, directory=project, tabs=(), settings=None, app=APP, width=120, ready="Alpha"):
             client_env = env.copy()
             if not shared:
                 client_env["XDG_STATE_HOME"] = str(root / ("state-" + name))
@@ -513,7 +534,8 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase
                 client_env["FIXTURE_MOUNTED_ROWS"] = str(root / (name + "-rows.json"))
             client = Attach(command, proxy_port, directory, client_env, session, root / (name + ".ansi"), app=app, width=width)
             stack.callback(client.close)
-            assert client.visible("Alpha", seconds=45), f"{name}: fixture model did not render (exit {client.child.poll()})"
+            if ready:
+                assert client.visible(ready, seconds=45), f"{name}: fixture model did not render (exit {client.child.poll()})"
             return client
 
         session = request("/api/session", {"location": {"directory": str(project)}, "model": MODEL})[0]["data"]["id"]
@@ -526,6 +548,12 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase
             return {"alpha", "beta"} <= {item["providerID"] for item in catalog["data"]}
 
         wait_for(has_fixture_models, "fixture model catalog did not populate", 45)
+        if plan30:
+            from plan30_phase6 import qualify
+            note = root / "plan30-external-note.txt"
+            qualify(root, project, note, request, lambda _port, session, name, **kwargs: attach(proxy_port, session, name, **kwargs), record, proxy, database, seed_history)
+            return
+
         if phase6:
             from tui_harmonization_phase6 import qualify
             seed_history(database, session, ("v1", "v2"))
@@ -958,6 +986,7 @@ def main():
     phase.add_argument("--phase5", action="store_true")
     phase.add_argument("--phase5-focus", action="store_true")
     phase.add_argument("--phase6", action="store_true")
+    phase.add_argument("--plan30", action="store_true")
     parser.add_argument("--worker", action="store_true", help="use the local worker as the Phase 6 authority")
     parser.add_argument("--release", type=Path, help="native candidate release directory for Phase 6")
     parser.add_argument("--previous-release", type=Path, help="native rollback release directory for Phase 6")
@@ -980,6 +1009,7 @@ def main():
     print(f"Fixture evidence: {root}", flush=True)
     run(str(Path(args.bun).resolve()), root, phase1=args.phase1, phase2=args.phase2, phase3=args.phase3, phase4=args.phase4,
         phase5_clients=clients, phase5_focus=args.phase5_focus, ime_capture=args.ime_capture, phase6=args.phase6,
+        plan30=args.plan30,
         worker=args.worker, binary=(args.release / "opencode").resolve(strict=True) if args.release else None,
         previous=args.previous_release.resolve(strict=True) if args.previous_release else None)
 

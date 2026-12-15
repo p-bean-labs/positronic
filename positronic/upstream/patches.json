@@ -8139,12 +8139,12 @@
       "adr": "positronic/docs/decisions/0033-session-context.md",
       "kind": "upstream",
       "path": "patches/0033-session-context-upstream.patch",
-      "sha256": "0d8b60ac2d7b68c148ca6e994c858bc356ac7df580ad54660d9a3e6c2b409964",
+      "sha256": "0220c3e9c7178263e46d4a5ec1d06040d0be1847e8b9309cc22b5f5b37f836cc",
       "files": [
         {
           "path": "packages/core/src/session.ts",
           "status": "M",
-          "sha256": "51be2142bf4091363af33adb838eb68c076525b3de5a5f949e901d21aa45af94",
+          "sha256": "4609eef0d230d5e3ffa565e44d34bd09147b0bcd2ee1a7d898b37a527adcde10",
           "mode": "100644"
         },
         {

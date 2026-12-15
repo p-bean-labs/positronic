@@ -1,5 +1,5 @@
 diff --git c/packages/core/src/session.ts i/packages/core/src/session.ts
-index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..940bab0d7389e36dc3a22e3f1e52bebe5152dfcb 100644
+index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..f45f716d6f39e91d791fb7400392bfeb25f01dc6 100644
 --- c/packages/core/src/session.ts
 +++ i/packages/core/src/session.ts
 @@ -1,9 +1,9 @@
@@ -431,7 +431,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..940bab0d7389e36dc3a22e3f1e52bebe
          if (
            session.model?.providerID === input.model.providerID &&
            session.model.id === input.model.id &&
-@@ -415,37 +620,107 @@ const layer = Layer.effect(
+@@ -415,37 +620,113 @@ const layer = Layer.effect(
          })
        }),
        compact: Effect.fn("V2Session.compact")(function* (input) {
@@ -456,12 +456,18 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..940bab0d7389e36dc3a22e3f1e52bebe
 +                ? execution.operations.pipe(Effect.map((operations) => operations.get(input.sessionID) === operationID))
 +                : Effect.succeed(true)
 +              const runner = Context.getOption(ambient, SessionRunner.Service)
++              const located = SessionRunner.Service.use((service) =>
++                service.compact({ sessionID: input.sessionID, owns }),
++              ).pipe(Effect.provide(locations.get(session.location)))
++              // A runner already in the caller context can belong to another
++              // Location. Its mismatch is reported as an ambiguous window, and
++              // the session Location is the one the next turn would use.
 +              const compacting =
 +                runner._tag === "Some"
-+                  ? runner.value.compact({ sessionID: input.sessionID, owns })
-+                  : SessionRunner.Service.use((service) => service.compact({ sessionID: input.sessionID, owns })).pipe(
-+                      Effect.provide(locations.get(session.location)),
++                  ? runner.value.compact({ sessionID: input.sessionID, owns }).pipe(
++                      Effect.flatMap((outcome) => (outcome === "ambiguous" ? located : Effect.succeed(outcome))),
 +                    )
++                  : located
 +              yield* Effect.uninterruptibleMask((restore) =>
 +                restore(compacting).pipe(
 +                  Effect.catchCause((cause) =>
@@ -558,7 +564,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..940bab0d7389e36dc3a22e3f1e52bebe
          commit: Effect.fn("V2Session.revert.commit")(function* (sessionID) {
            const session = yield* result.get(sessionID)
            yield* SessionRevert.commit(session).pipe(Effect.provideService(EventV2.Service, events))
-@@ -479,6 +754,8 @@ export const node = makeGlobalNode({
+@@ -479,6 +760,8 @@ export const node = makeGlobalNode({
      EventV2.node,
      ProjectV2.node,
      SessionExecution.node,
