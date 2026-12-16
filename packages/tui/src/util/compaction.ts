@@ -258,6 +258,19 @@ export function compactionCauseOf(input: { status: number; kind?: string }): Com
   return undefined
 }
 
+/**
+ * Whether the legacy route owns the summary after the V2 route refused.
+ *
+ * The V2 route does not know a session it never saw, and it refuses a
+ * session whose history lives in the legacy projection because it has no
+ * window for it. The legacy route owns the summary of a V1 session, and it
+ * refuses a session that runs on the V2 projection.
+ */
+export function compactionNeedsLegacy(input: { status: number; kind?: string }) {
+  if (input.status === 404) return true
+  return input.status === 400 && input.kind === "empty"
+}
+
 /** The causes a receipt of an operation can carry. */
 const receiptCauses = [
   "busy",

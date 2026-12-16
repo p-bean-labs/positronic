@@ -7925,7 +7925,7 @@ index b7d01842060b31f4a6127b82d65ee22c3e45a6f4..b993001f913c885f3b1e377a7f41c5c7
                      if (part.type === "text") {
                        if (!part.synthetic) agg.input += part.text
 diff --git c/packages/tui/src/routes/session/index.tsx i/packages/tui/src/routes/session/index.tsx
-index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a67d80c345 100644
+index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..2dc666faa75cb5931873ad338f31fa30646b5714 100644
 --- c/packages/tui/src/routes/session/index.tsx
 +++ i/packages/tui/src/routes/session/index.tsx
 @@ -50,6 +50,8 @@ import { DialogMessage } from "./dialog-message"
@@ -7933,7 +7933,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
  import { DialogConfirm } from "../../ui/dialog-confirm"
  import { DialogTimeline } from "./dialog-timeline"
 +import { CompactionLine } from "./compaction-line"
-+import { compactionCauseMessage, compactionCauseOf, type CompactionRow } from "../../util/compaction"
++import { compactionCauseMessage, compactionCauseOf, compactionNeedsLegacy, type CompactionRow } from "../../util/compaction"
  import { DialogForkFromTimeline } from "./dialog-fork-from-timeline"
  import { DialogSessionRename } from "../../component/dialog-session-rename"
  import { Sidebar } from "./sidebar"
@@ -8426,18 +8426,56 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
    const local = useLocal()
  
    function enterChild(sessionID: string) {
-@@ -566,21 +849,111 @@ export function Session() {
+@@ -462,6 +745,37 @@ export function Session() {
+     }
+   }
+ 
++  /**
++   * Summarizes a session with the legacy route.
++   *
++   * The legacy route owns the summary of a V1 session, whose history lives
++   * in the legacy projection, and it refuses a session that runs on the V2
++   * projection. A refusal keeps the refusal of the V2 route, because the V2
++   * route named its cause.
++   */
++  async function summarizeLegacy(
++    sessionID: string,
++    show: (message: string, variant?: "error" | "info" | "warning") => void,
++  ) {
++    const selectedModel = local.model.current()
++    const legacy = await sdk.client.session.get({ sessionID })
++    if (legacy.response.status === 404) {
++      show("This session is unknown to the authority", "error")
++      return false
++    }
++    if (!selectedModel) {
++      show("Connect a provider to summarize this session", "warning")
++      return false
++    }
++    const summarized = await sdk.client.session.summarize(
++      { sessionID, modelID: selectedModel.modelID, providerID: selectedModel.providerID },
++      { throwOnError: false },
++    )
++    if (summarized.response.status === 200) return true
++    show(compactionCauseMessage("empty"), "warning")
++    return false
++  }
++
+   const sessionCommandList = createMemo(() => [
+     {
+       title: session()?.share?.url ? "Copy share link" : "Share session",
+@@ -566,21 +880,111 @@ export function Session() {
          name: "compact",
          aliases: ["summarize"],
        },
 -      run: () => {
-+      run: async () => {
-         const selectedModel = local.model.current()
+-        const selectedModel = local.model.current()
 -        if (!selectedModel) {
 -          toast.show({
 -            variant: "warning",
 -            message: "Connect a provider to summarize this session",
 -            duration: 3000,
++      run: async () => {
 +        const sessionID = route.sessionID
 +        const show = (message: string, variant: "error" | "info" | "warning" = "error") =>
 +          toast.show({ variant, message, duration: variant === "error" ? 6000 : 3000 })
@@ -8458,31 +8496,32 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
 +        sync.session.compaction.intent({ sessionID, operationID: intent.operationID })
 +        try {
 +          const result = await sdk.client.v2.session.compact({ sessionID, operationID: intent.operationID })
-+          if (result.response.status === 404) {
-+            // The V2 route does not know this session. The legacy route owns
-+            // the summary of a V1 session, and only a session the legacy
-+            // route knows is one.
-+            sync.session.compaction.remove({ sessionID, operationID: intent.operationID })
++          const kind = result.error && "kind" in result.error ? result.error.kind : undefined
++          // The V2 route does not know this session, or it knows it and has
++          // no window for it. The legacy route owns the summary of a V1
++          // session, whose history lives in the legacy projection, and it
++          // refuses a session that runs on the V2 projection.
++          if (compactionNeedsLegacy({ status: result.response.status, kind })) {
++            const summarized = await summarizeLegacy(sessionID, show)
++            // The attempt reached an outcome, so the identity is spent.
 +            kv.set(SessionOperation.key(sessionID), undefined)
-+            const legacy = await sdk.client.session.get({ sessionID })
-+            if (legacy.response.status === 404) {
-+              show("This session is unknown to the authority", "error")
++            if (summarized || result.response.status === 404) {
++              // The legacy route owns the summary of this session, and the
++              // transcript of the V2 projection holds no line for it.
++              sync.session.compaction.remove({ sessionID, operationID: intent.operationID })
 +              return
 +            }
-+            if (!selectedModel) {
-+              show("Connect a provider to summarize this session", "warning")
-+              return
-+            }
-+            await sdk.client.session
-+              .summarize(
-+                { sessionID, modelID: selectedModel.modelID, providerID: selectedModel.providerID },
-+                { throwOnError: true },
-+              )
-+              .catch((error) => show(errorMessage(error)))
++            // The legacy route refused as well, so the refusal of the V2
++            // route stays on the line, with its cause.
++            sync.session.compaction.outcome({
++              sessionID,
++              operationID: intent.operationID,
++              state: "failed",
++              cause: "empty",
++            })
 +            return
 +          }
 +          if (result.error) {
-+            const kind = "kind" in result.error ? result.error.kind : undefined
 +            if (result.response.status === 409 && kind === "running") {
 +              // The operation is already in progress. The line follows the
 +              // attempt that owns the identity, and the intent stays pending
@@ -8550,7 +8589,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
          dialog.clear()
        },
      },
-@@ -607,6 +980,47 @@ export function Session() {
+@@ -607,6 +1011,47 @@ export function Session() {
          dialog.clear()
        },
      },
@@ -8598,7 +8637,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
      {
        title: "Undo previous message",
        value: "session.undo",
-@@ -614,34 +1028,7 @@ export function Session() {
+@@ -614,34 +1059,7 @@ export function Session() {
        slash: {
          name: "undo",
        },
@@ -8634,7 +8673,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
      },
      {
        title: "Redo",
-@@ -651,23 +1038,7 @@ export function Session() {
+@@ -651,23 +1069,7 @@ export function Session() {
        slash: {
          name: "redo",
        },
@@ -8659,7 +8698,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
      },
      {
        title: sidebarVisible() ? "Hide sidebar" : "Show sidebar",
-@@ -730,6 +1101,19 @@ export function Session() {
+@@ -730,6 +1132,19 @@ export function Session() {
          dialog.clear()
        },
      },
@@ -8679,7 +8718,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
      {
        title: "Toggle session scrollbar",
        value: "session.toggle.scrollbar",
-@@ -754,7 +1138,7 @@ export function Session() {
+@@ -754,7 +1169,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -8688,7 +8727,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
          dialog.clear()
        },
      },
-@@ -764,7 +1148,7 @@ export function Session() {
+@@ -764,7 +1179,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -8697,7 +8736,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
          dialog.clear()
        },
      },
-@@ -774,7 +1158,7 @@ export function Session() {
+@@ -774,7 +1189,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -8706,7 +8745,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
          dialog.clear()
        },
      },
-@@ -784,7 +1168,7 @@ export function Session() {
+@@ -784,7 +1199,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -8715,7 +8754,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
          dialog.clear()
        },
      },
-@@ -794,7 +1178,7 @@ export function Session() {
+@@ -794,7 +1209,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -8724,7 +8763,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
          dialog.clear()
        },
      },
-@@ -804,7 +1188,7 @@ export function Session() {
+@@ -804,7 +1219,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -8733,7 +8772,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
          dialog.clear()
        },
      },
-@@ -813,8 +1197,8 @@ export function Session() {
+@@ -813,8 +1228,8 @@ export function Session() {
        value: "session.first",
        category: "Session",
        hidden: true,
@@ -8744,7 +8783,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
          dialog.clear()
        },
      },
-@@ -823,9 +1207,9 @@ export function Session() {
+@@ -823,9 +1238,9 @@ export function Session() {
        value: "session.last",
        category: "Session",
        hidden: true,
@@ -8756,7 +8795,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
        },
      },
      {
-@@ -833,7 +1217,8 @@ export function Session() {
+@@ -833,7 +1248,8 @@ export function Session() {
        value: "session.messages_last_user",
        category: "Session",
        hidden: true,
@@ -8766,7 +8805,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
          const messages = sync.data.message[route.sessionID]
          if (!messages || !messages.length) return
  
-@@ -850,10 +1235,13 @@ export function Session() {
+@@ -850,10 +1266,13 @@ export function Session() {
            )
  
            if (hasValidTextPart) {
@@ -8783,7 +8822,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
              break
            }
          }
-@@ -924,10 +1312,9 @@ export function Session() {
+@@ -924,10 +1343,9 @@ export function Session() {
          try {
            const sessionData = session()
            if (!sessionData) return
@@ -8795,7 +8834,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
              {
                thinking: showThinking(),
                toolDetails: showDetails(),
-@@ -954,7 +1341,6 @@ export function Session() {
+@@ -954,7 +1372,6 @@ export function Session() {
          try {
            const sessionData = session()
            if (!sessionData) return
@@ -8803,7 +8842,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
  
            const defaultFilename = `session-${sessionData.id.slice(0, 8)}.md`
  
-@@ -967,11 +1353,11 @@ export function Session() {
+@@ -967,11 +1384,11 @@ export function Session() {
              false,
            )
  
@@ -8817,7 +8856,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
              {
                thinking: options.thinking,
                toolDetails: options.toolDetails,
-@@ -982,7 +1368,7 @@ export function Session() {
+@@ -982,7 +1399,7 @@ export function Session() {
  
            if (options.openWithoutSaving) {
              // Just open in editor without saving
@@ -8826,7 +8865,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
                renderer,
                value: transcript,
                cwd:
-@@ -990,6 +1376,7 @@ export function Session() {
+@@ -990,6 +1407,7 @@ export function Session() {
                  project.instance.directory() ||
                  paths.cwd,
              })
@@ -8834,7 +8873,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
            } else {
              const exportDir = paths.cwd
              const filename = options.filename.trim()
-@@ -1006,8 +1393,9 @@ export function Session() {
+@@ -1006,8 +1424,9 @@ export function Session() {
                  project.instance.directory() ||
                  paths.cwd,
              })
@@ -8846,7 +8885,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
              }
  
              toast.show({ message: `Session exported to ${filename}`, variant: "success" })
-@@ -1169,6 +1557,10 @@ export function Session() {
+@@ -1169,6 +1588,10 @@ export function Session() {
            showDetails,
            showGenericToolOutput,
            diffWrapMode,
@@ -8857,7 +8896,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
            providers,
            sync,
            tui: tuiConfig,
-@@ -1185,12 +1577,13 @@ export function Session() {
+@@ -1185,12 +1608,13 @@ export function Session() {
                  verticalScrollbarOptions={{
                    paddingLeft: 1,
                    visible: showScrollbar(),
@@ -8872,7 +8911,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
                  stickyStart="bottom"
                  flexGrow={1}
                  scrollAcceleration={scrollAcceleration()}
-@@ -1278,15 +1671,22 @@ export function Session() {
+@@ -1278,15 +1702,22 @@ export function Session() {
                              ))
                            }}
                            message={message as UserMessage}
@@ -8897,7 +8936,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
                          />
                        </Match>
                      </Switch>
-@@ -1294,42 +1694,58 @@ export function Session() {
+@@ -1294,42 +1725,58 @@ export function Session() {
                  </For>
                </scrollbox>
                <box flexShrink={0}>
@@ -8985,7 +9024,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
                  </Show>
                </box>
              </Show>
-@@ -1466,12 +1882,27 @@ function UserMessage(props: {
+@@ -1466,12 +1913,27 @@ function UserMessage(props: {
    )
  }
  
@@ -9015,7 +9054,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
    const model = createMemo(() => Model.name(ctx.providers(), props.message.providerID, props.message.modelID))
  
    const final = createMemo(() => {
-@@ -1483,28 +1914,117 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
+@@ -1483,28 +1945,117 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
      if (!props.message.time.completed) return 0
      const user = messages().find((x) => x.role === "user" && x.id === props.message.parentID)
      if (!user || !user.time) return 0
@@ -9148,7 +9187,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
        </For>
        <Show when={props.parts.some((x) => x.type === "tool" && x.tool === "task")}>
          <box paddingTop={1} paddingLeft={3}>
-@@ -1564,6 +2084,9 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
+@@ -1564,6 +2115,9 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
                <Show when={duration()}>
                  <span style={{ fg: theme.textMuted }}> · {Locale.duration(duration())}</span>
                </Show>
@@ -9158,7 +9197,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
                <Show when={props.message.error?.name === "MessageAbortedError"}>
                  <span style={{ fg: theme.textMuted }}> · interrupted</span>
                </Show>
-@@ -1586,6 +2109,7 @@ const INLINE_TOOL_ICON_WIDTH = 2
+@@ -1586,6 +2140,7 @@ const INLINE_TOOL_ICON_WIDTH = 2
  function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: AssistantMessage }) {
    const { theme } = useTheme()
    const ctx = use()
@@ -9166,7 +9205,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
    // Collapsed by default in hide mode: a single line throughout, so the
    // layout never shifts. Click to open the full markdown block, click to close.
    const [expanded, setExpanded] = createSignal(false)
-@@ -1604,7 +2128,7 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
+@@ -1604,7 +2159,7 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
      return end === undefined ? 0 : Math.max(0, end - props.part.time.start)
    })
    const summary = createMemo(() => reasoningSummary(content()))
@@ -9175,7 +9214,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
  
    const toggle = () => {
      if (!inMinimal() || opaque()) return
-@@ -1632,10 +2156,8 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
+@@ -1632,10 +2187,8 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
          </box>
          <Show when={!opaque() && (!inMinimal() || expanded()) && summary().body}>
            <box paddingLeft={inMinimal() ? 2 : 0} marginTop={1}>
@@ -9188,7 +9227,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
                syntaxStyle={syntax()}
                content={summary().body}
                conceal={ctx.conceal()}
-@@ -1683,22 +2205,24 @@ function ReasoningHeader(props: {
+@@ -1683,22 +2236,24 @@ function ReasoningHeader(props: {
    )
  }
  
@@ -9225,7 +9264,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
        </box>
      </Show>
    )
-@@ -1725,7 +2249,10 @@ function ToolPart(props: { last: boolean; part: ToolPart; message: AssistantMess
+@@ -1725,7 +2280,10 @@ function ToolPart(props: { last: boolean; part: ToolPart; message: AssistantMess
        return props.part.state.input ?? {}
      },
      get output() {
@@ -9237,7 +9276,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..184a905f0a367176fc4688300f1c16a6
      },
      get tool() {
        return props.part.tool
-@@ -2214,13 +2741,14 @@ function WebSearch(props: ToolProps) {
+@@ -2214,13 +2772,14 @@ function WebSearch(props: ToolProps) {
  
  function Task(props: ToolProps) {
    const { theme } = useTheme()

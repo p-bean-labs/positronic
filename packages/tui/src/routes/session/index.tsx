@@ -51,7 +51,7 @@ import type { PromptInfo } from "../../component/prompt/history"
 import { DialogConfirm } from "../../ui/dialog-confirm"
 import { DialogTimeline } from "./dialog-timeline"
 import { CompactionLine } from "./compaction-line"
-import { compactionCauseMessage, compactionCauseOf, type CompactionRow } from "../../util/compaction"
+import { compactionCauseMessage, compactionCauseOf, compactionNeedsLegacy, type CompactionRow } from "../../util/compaction"
 import { DialogForkFromTimeline } from "./dialog-fork-from-timeline"
 import { DialogSessionRename } from "../../component/dialog-session-rename"
 import { Sidebar } from "./sidebar"
@@ -745,6 +745,37 @@ export function Session() {
     }
   }
 
+  /**
+   * Summarizes a session with the legacy route.
+   *
+   * The legacy route owns the summary of a V1 session, whose history lives
+   * in the legacy projection, and it refuses a session that runs on the V2
+   * projection. A refusal keeps the refusal of the V2 route, because the V2
+   * route named its cause.
+   */
+  async function summarizeLegacy(
+    sessionID: string,
+    show: (message: string, variant?: "error" | "info" | "warning") => void,
+  ) {
+    const selectedModel = local.model.current()
+    const legacy = await sdk.client.session.get({ sessionID })
+    if (legacy.response.status === 404) {
+      show("This session is unknown to the authority", "error")
+      return false
+    }
+    if (!selectedModel) {
+      show("Connect a provider to summarize this session", "warning")
+      return false
+    }
+    const summarized = await sdk.client.session.summarize(
+      { sessionID, modelID: selectedModel.modelID, providerID: selectedModel.providerID },
+      { throwOnError: false },
+    )
+    if (summarized.response.status === 200) return true
+    show(compactionCauseMessage("empty"), "warning")
+    return false
+  }
+
   const sessionCommandList = createMemo(() => [
     {
       title: session()?.share?.url ? "Copy share link" : "Share session",
@@ -850,7 +881,6 @@ export function Session() {
         aliases: ["summarize"],
       },
       run: async () => {
-        const selectedModel = local.model.current()
         const sessionID = route.sessionID
         const show = (message: string, variant: "error" | "info" | "warning" = "error") =>
           toast.show({ variant, message, duration: variant === "error" ? 6000 : 3000 })
@@ -871,31 +901,32 @@ export function Session() {
         sync.session.compaction.intent({ sessionID, operationID: intent.operationID })
         try {
           const result = await sdk.client.v2.session.compact({ sessionID, operationID: intent.operationID })
-          if (result.response.status === 404) {
-            // The V2 route does not know this session. The legacy route owns
-            // the summary of a V1 session, and only a session the legacy
-            // route knows is one.
-            sync.session.compaction.remove({ sessionID, operationID: intent.operationID })
+          const kind = result.error && "kind" in result.error ? result.error.kind : undefined
+          // The V2 route does not know this session, or it knows it and has
+          // no window for it. The legacy route owns the summary of a V1
+          // session, whose history lives in the legacy projection, and it
+          // refuses a session that runs on the V2 projection.
+          if (compactionNeedsLegacy({ status: result.response.status, kind })) {
+            const summarized = await summarizeLegacy(sessionID, show)
+            // The attempt reached an outcome, so the identity is spent.
             kv.set(SessionOperation.key(sessionID), undefined)
-            const legacy = await sdk.client.session.get({ sessionID })
-            if (legacy.response.status === 404) {
-              show("This session is unknown to the authority", "error")
+            if (summarized || result.response.status === 404) {
+              // The legacy route owns the summary of this session, and the
+              // transcript of the V2 projection holds no line for it.
+              sync.session.compaction.remove({ sessionID, operationID: intent.operationID })
               return
             }
-            if (!selectedModel) {
-              show("Connect a provider to summarize this session", "warning")
-              return
-            }
-            await sdk.client.session
-              .summarize(
-                { sessionID, modelID: selectedModel.modelID, providerID: selectedModel.providerID },
-                { throwOnError: true },
-              )
-              .catch((error) => show(errorMessage(error)))
+            // The legacy route refused as well, so the refusal of the V2
+            // route stays on the line, with its cause.
+            sync.session.compaction.outcome({
+              sessionID,
+              operationID: intent.operationID,
+              state: "failed",
+              cause: "empty",
+            })
             return
           }
           if (result.error) {
-            const kind = "kind" in result.error ? result.error.kind : undefined
             if (result.response.status === 409 && kind === "running") {
               // The operation is already in progress. The line follows the
               // attempt that owns the identity, and the intent stays pending

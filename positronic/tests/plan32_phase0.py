@@ -23,6 +23,7 @@ import sqlite3
 import subprocess
 import threading
 import time
+import uuid
 from unicodedata import east_asian_width
 
 from __main__ import chat, wait_for
@@ -264,7 +265,7 @@ def baseline(root, record, bun):
     })
 
 
-def control_window(project, request, attach, record, proxy, database):
+def control_window(project, other, request, attach, record, proxy, database, restart):
     """The window the manual compaction reads and the one the next turn consumes."""
     session = new_session(request, project)
     seed_system(database, session)
@@ -326,7 +327,7 @@ def control_window(project, request, attach, record, proxy, database):
     })
 
 
-def control_previous_summary(project, request, attach, record, proxy, database):
+def control_previous_summary(project, other, request, attach, record, proxy, database, restart):
     """A second compaction reads the summary and the tail of the first one."""
     session = new_session(request, project)
     seed_system(database, session)
@@ -368,7 +369,7 @@ def control_previous_summary(project, request, attach, record, proxy, database):
     })
 
 
-def control_invalid_summary(project, request, attach, record, proxy, database):
+def control_invalid_summary(project, other, request, attach, record, proxy, database, restart):
     """A summary outside the template is refused and the boundary is preserved."""
     session = new_session(request, project)
     seed_system(database, session)
@@ -420,7 +421,7 @@ def control_invalid_summary(project, request, attach, record, proxy, database):
     })
 
 
-def control_invalid_termination(project, request, attach, record, proxy, database):
+def control_invalid_termination(project, other, request, attach, record, proxy, database, restart):
     """A summary the provider truncated is refused and no boundary is published."""
     session = new_session(request, project)
     seed_system(database, session)
@@ -458,7 +459,7 @@ def control_invalid_termination(project, request, attach, record, proxy, databas
     })
 
 
-def control_indicator(project, request, attach, record, proxy, database):
+def control_indicator(project, other, request, attach, record, proxy, database, restart):
     """A slow manual compaction shows the run and the partial summary."""
     session = new_session(request, project)
     seed_system(database, session)
@@ -501,7 +502,7 @@ def control_indicator(project, request, attach, record, proxy, database):
     })
 
 
-def control_summary(project, request, attach, record, proxy, database):
+def control_summary(project, other, request, attach, record, proxy, database, restart):
     """A published boundary reaches the transcript of the live and of the reopened session."""
     session = new_session(request, project)
     seed_system(database, session)
@@ -536,7 +537,7 @@ def control_summary(project, request, attach, record, proxy, database):
     })
 
 
-def control_reconciliation_outside_page(project, request, attach, record, proxy, database):
+def control_reconciliation_outside_page(project, other, request, attach, record, proxy, database, restart):
     """A published boundary outside the first page still reaches the transcript."""
     session = new_session(request, project)
     seed_system(database, session)
@@ -571,7 +572,7 @@ def control_reconciliation_outside_page(project, request, attach, record, proxy,
     })
 
 
-def control_reconciliation_lost_response(project, request, attach, record, proxy, database):
+def control_reconciliation_lost_response(project, other, request, attach, record, proxy, database, restart):
     """A lost response does not hide the published boundary, nor invents one."""
     session = new_session(request, project)
     seed_system(database, session)
@@ -593,8 +594,12 @@ def control_reconciliation_lost_response(project, request, attach, record, proxy
     # CONTROL: the client asks the authority for the receipt of its intent,
     # the boundary reaches the transcript through the event, and the client
     # never claims a publication it cannot prove.
+    wait_for(
+        lambda: any(call["route"].startswith(f"/api/session/{session}/operation/") for call in proxy.calls),
+        "the client did not ask the authority for the receipt of its intent",
+        30,
+    )
     reads = [call for call in proxy.calls if call["route"].startswith(f"/api/session/{session}/operation/")]
-    assert reads, "the client did not ask the authority for the receipt of its intent"
     assert wait_screen(client, "Compaction", seconds=25), screen(client.output)[-400:]
     # The line of the conclusion and the summary it carries reach the screen
     # together, but the client converges by reading the receipt and the
@@ -609,7 +614,7 @@ def control_reconciliation_lost_response(project, request, attach, record, proxy
     })
 
 
-def control_reconciliation_foreign(project, request, attach, record, proxy, database):
+def control_reconciliation_foreign(project, other, request, attach, record, proxy, database, restart):
     """A compaction from another origin is never attributed to this request."""
     session = new_session(request, project)
     seed_system(database, session)
@@ -647,7 +652,7 @@ def control_reconciliation_foreign(project, request, attach, record, proxy, data
     })
 
 
-def control_reconciliation_first_query(project, request, attach, record, proxy, database):
+def control_reconciliation_first_query(project, other, request, attach, record, proxy, database, restart):
     """A failed read never turns into a claim about this request."""
     session = new_session(request, project)
     seed_system(database, session)
@@ -684,7 +689,7 @@ def control_reconciliation_first_query(project, request, attach, record, proxy, 
     })
 
 
-def control_cancel(project, request, attach, record, proxy, database):
+def control_cancel(project, other, request, attach, record, proxy, database, restart):
     """A cancellation before the publication leaves the boundary alone."""
     session = new_session(request, project)
     seed_system(database, session)
@@ -717,7 +722,7 @@ def control_cancel(project, request, attach, record, proxy, database):
     })
 
 
-def control_busy(project, request, attach, record, proxy, database):
+def control_busy(project, other, request, attach, record, proxy, database, restart):
     """A second compaction while one owns the session is refused."""
     session = new_session(request, project)
     seed_system(database, session)
@@ -754,7 +759,7 @@ def control_busy(project, request, attach, record, proxy, database):
         worker.join(timeout=120)
 
 
-def control_empty(project, request, attach, record, proxy, database):
+def control_empty(project, other, request, attach, record, proxy, database, restart):
     """A session without eligible material is refused without a provider call."""
     session = new_session(request, project)
     started = len(chat.Llm.calls)
@@ -770,7 +775,7 @@ def control_empty(project, request, attach, record, proxy, database):
     })
 
 
-def control_operation(project, request, attach, record, proxy, database):
+def control_operation(project, other, request, attach, record, proxy, database, restart):
     """The operator intent has a durable identity, a receipt and a single outcome."""
     session = new_session(request, project)
     seed_system(database, session)
@@ -851,6 +856,909 @@ def control_operation(project, request, attach, record, proxy, database):
     })
 
 
+# --- Phase 5: the integrated flow ---
+
+
+def receipts(database, session):
+    """The receipts the authority recorded for one session."""
+    with sqlite3.connect(database, timeout=10) as connection:
+        rows = connection.execute(
+            "select id, state, cause, message_id, authority from session_operation where session_id=? order by time_created",
+            (session,),
+        ).fetchall()
+    return [
+        {
+            "operationID": row[0],
+            "state": row[1],
+            "cause": row[2],
+            "messageID": row[3],
+            "authority": json.loads(row[4]),
+        }
+        for row in rows
+    ]
+
+
+def manual_boundaries(database, session):
+    """The manual boundaries the session published."""
+    return [row for row in compactions(database, session) if row.get("reason") == "manual"]
+
+
+def transcript_lines(client, seconds=25):
+    """The compaction lines the client painted in its viewport."""
+    labels = ("Compaction", "Compacting", "Waiting for the compaction result")
+    deadline = time.monotonic() + seconds
+    while True:
+        lines = [
+            line.strip()
+            for line in screen(client.output).splitlines()
+            if any(label in line for label in labels)
+        ]
+        if lines or time.monotonic() >= deadline:
+            return lines
+        time.sleep(.1)
+
+
+def operation_of(call):
+    """The identity one compaction request carried."""
+    match = re.search(r"operationID=(op_[^&]+)", (call or {}).get("query", ""))
+    return match.group(1) if match else None
+
+
+def new_identity():
+    """A fresh identity of an operator intent."""
+    return "op_" + uuid.uuid4().hex
+
+
+def shortcut(client):
+    """The keyboard shortcut of the compaction: the leader key and its chord."""
+    client.send(b"\x18")
+    client.send(b"c")
+
+
+def in_thread(function):
+    """Run one function in a thread and collect the failure it reports."""
+    failures = []
+
+    def target():
+        try:
+            function()
+        except Exception as error:
+            failures.append(error)
+
+    thread = threading.Thread(target=target)
+    thread.start()
+    return thread, failures
+
+
+def control_command_surface(project, other, request, attach, record, proxy, database, restart):
+    """The command, its alias and the shortcut share the flow, the identity and the receipt."""
+    session = new_session(request, project)
+    seed_system(database, session)
+    client = attach(None, session, "plan32-surface")
+    assert client.visible("Alpha", seconds=30)
+
+    admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
+    surfaces = []
+    for index, (label, trigger) in enumerate((
+        ("compact", lambda: client.submit("/compact")),
+        ("summarize", lambda: client.submit("/summarize")),
+        ("shortcut", lambda: shortcut(client)),
+    )):
+        wait_idle(request, session)
+        admit(request, session, f"{TAIL} turn {index}", f"plan32-answer-turn-{index}")
+        wait_idle(request, session)
+        before = len(manual_boundaries(database, session))
+        started = len(chat.Llm.calls)
+        chat.Llm.next_scenario = stream(f"manual-{label}", summary(f"plan32-surface-{index}"))
+        trigger()
+        wait_for(
+            lambda: len(manual_boundaries(database, session)) > before,
+            f"the {label} boundary was not published",
+            40,
+        )
+        call = compact_call(proxy, session)
+        assert call and call.get("status") == 204, (label, call)
+        identity = operation_of(call)
+        assert identity, (label, call.get("query"))
+        bodies = provider_bodies(started)
+        assert len(bodies) == 1, (label, bodies)
+        surfaces.append({"surface": label, "operation": identity, "providerCalls": len(bodies)})
+
+    # Every surface used an identity of its own, and every attempt left one
+    # receipt and one boundary behind.
+    assert len({item["operation"] for item in surfaces}) == 3, surfaces
+    recorded = receipts(database, session)
+    assert len(recorded) == 3, recorded
+    assert all(item["state"] == "completed" for item in recorded), recorded
+    assert len(manual_boundaries(database, session)) == 3, manual_boundaries(database, session)
+    record("control-command-surface", {
+        "session": session,
+        "surfaces": surfaces,
+        "receipts": len(recorded),
+        "boundaries": len(manual_boundaries(database, session)),
+        "transcriptLines": len(transcript_lines(client)),
+    })
+
+
+def control_duplicate_identity(project, other, request, attach, record, proxy, database, restart):
+    """Two requests with one identity observe one result and one provider call."""
+    session = new_session(request, project)
+    seed_system(database, session)
+    client = attach(None, session, "plan32-duplicate")
+    assert client.visible("Alpha", seconds=30)
+    admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
+    admit(request, session, f"{TAIL} request", "plan32-answer-tail")
+    wait_idle(request, session)
+
+    identity = new_identity()
+    started = len(chat.Llm.calls)
+    chat.Llm.next_scenario = stream("manual-summary", summary(SUMMARY))
+    request(f"/api/session/{session}/compact?operationID={identity}", method="POST", expected=204, timeout=120)
+    wait_for(
+        lambda: any(row.get("reason") == "manual" for row in manual_boundaries(database, session)),
+        "the manual boundary was not published",
+        40,
+    )
+    first = provider_bodies(started)
+    assert len(first) == 1, first
+
+    # The same identity observes the original result, with no new provider call.
+    started = len(chat.Llm.calls)
+    request(f"/api/session/{session}/compact?operationID={identity}", method="POST", expected=204, timeout=120)
+    assert not provider_bodies(started), provider_bodies(started)
+
+    receipt = request(f"/api/session/{session}/operation/{identity}", timeout=30)[0]["data"]
+    assert receipt["state"] == "completed", receipt
+    assert receipt["operationID"] == identity, receipt
+    recorded = receipts(database, session)
+    assert len(recorded) == 1, recorded
+    assert len(manual_boundaries(database, session)) == 1, manual_boundaries(database, session)
+    record("control-duplicate-identity", {
+        "session": session,
+        "operation": identity,
+        "state": receipt["state"],
+        "providerCalls": len(first),
+        "receipts": len(recorded),
+        "boundaries": 1,
+        "transcriptLines": len(transcript_lines(client)),
+    })
+
+
+def control_concurrent_intents(project, other, request, attach, record, proxy, database, restart):
+    """Two intents at the same time: the second is refused and reaches no provider."""
+    session = new_session(request, project)
+    seed_system(database, session)
+    admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
+    admit(request, session, f"{TAIL} request", "plan32-answer-tail")
+    wait_idle(request, session)
+
+    scenario = held("manual-concurrent", summary(SUMMARY))
+    chat.Llm.next_scenario = scenario
+    started = len(chat.Llm.calls)
+    worker, failures = in_thread(
+        lambda: request(f"/api/session/{session}/compact", method="POST", expected=204, timeout=120)
+    )
+    try:
+        wait_for(
+            lambda: len(provider_bodies(started)) >= 1,
+            "the first intent never reached the provider",
+            20,
+        )
+        refused = request(f"/api/session/{session}/compact", method="POST", expected=409, timeout=30)
+        bodies = provider_bodies(started)
+        # The refused intent reached no provider and published nothing.
+        assert len(bodies) == 1, bodies
+        assert "busy" in json.dumps(refused), refused
+    finally:
+        scenario["gate"].set()
+        worker.join(timeout=120)
+    assert not failures, failures
+    wait_for(
+        lambda: any(row.get("reason") == "manual" for row in manual_boundaries(database, session)),
+        "the manual boundary was not published",
+        40,
+    )
+    recorded = receipts(database, session)
+    assert len(manual_boundaries(database, session)) == 1, manual_boundaries(database, session)
+    assert len(recorded) == 2, recorded
+    assert sorted(item["state"] for item in recorded) == ["completed", "failed"], recorded
+    record("control-concurrent-intents", {
+        "session": session,
+        "status": 409,
+        "kind": "busy",
+        "providerCalls": len(provider_bodies(started)),
+        "receipts": len(recorded),
+        "boundaries": 1,
+    })
+
+
+def control_parallel_session(project, other, request, attach, record, proxy, database, restart):
+    """Two sessions compact at the same time and keep their own result."""
+    first = new_session(request, project)
+    second = new_session(request, project)
+    for session in (first, second):
+        seed_system(database, session)
+        admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
+        admit(request, session, f"{TAIL} request", "plan32-answer-tail")
+    wait_idle(request, first)
+    wait_idle(request, second)
+
+    scenarios = [
+        held("manual-first", summary("plan32-summary-first")),
+        held("manual-second", summary("plan32-summary-second")),
+    ]
+    chat.Llm.queue = list(scenarios)
+    started = len(chat.Llm.calls)
+    identities = [new_identity(), new_identity()]
+
+    def compact(session, identity):
+        request(f"/api/session/{session}/compact?operationID={identity}", method="POST", expected=204, timeout=180)
+
+    workers = [
+        in_thread(lambda: compact(first, identities[0])),
+        in_thread(lambda: compact(second, identities[1])),
+    ]
+    try:
+        wait_for(
+            lambda: len(provider_bodies(started)) >= 2,
+            "the two compactions never ran at the same time",
+            30,
+        )
+        for scenario in scenarios:
+            scenario["gate"].set()
+        for worker, _ in workers:
+            worker.join(timeout=180)
+    finally:
+        for scenario in scenarios:
+            scenario["gate"].set()
+    failures = [error for _, errors in workers for error in errors]
+    assert not failures, failures
+    assert len(provider_bodies(started)) == 2, provider_bodies(started)
+    for session in (first, second):
+        recorded = receipts(database, session)
+        assert len(recorded) == 1, recorded
+        assert recorded[0]["state"] == "completed", recorded
+        assert len(manual_boundaries(database, session)) == 1, manual_boundaries(database, session)
+    record("control-parallel-session", {
+        "sessions": [first, second],
+        "providerCalls": len(provider_bodies(started)),
+        "receipts": [len(receipts(database, first)), len(receipts(database, second))],
+        "boundaries": [len(manual_boundaries(database, first)), len(manual_boundaries(database, second))],
+    })
+
+
+def control_prompt_during_compaction(project, other, request, attach, record, proxy, database, restart):
+    """A prompt admitted during the compaction waits for it and runs after it."""
+    session = new_session(request, project)
+    seed_system(database, session)
+    client = attach(None, session, "plan32-prompt-during")
+    assert client.visible("Alpha", seconds=30)
+    admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
+    admit(request, session, f"{TAIL} request", "plan32-answer-tail")
+    wait_idle(request, session)
+
+    scenario = held("manual-during", summary(SUMMARY))
+    chat.Llm.next_scenario = scenario
+    started = len(chat.Llm.calls)
+    client.submit("/compact")
+    wait_for(
+        lambda: len(provider_bodies(started)) >= 1,
+        "the compaction never reached the provider",
+        20,
+    )
+
+    # The prompt is admitted while the compaction owns the session.
+    chat.Llm.next_scenario = stream("prompt-during", "plan32-answer-during")
+    request(f"/api/session/{session}/prompt", {"prompt": {"text": "plan32-during-prompt"}}, timeout=60)
+    assert len(provider_bodies(started)) == 1, provider_bodies(started)
+    scenario["gate"].set()
+
+    # The compaction finishes first and the admitted prompt runs after it.
+    wait_for(
+        lambda: any("plan32-during-prompt" in body for body in provider_bodies(started)),
+        "the admitted prompt never reached the provider",
+        120,
+    )
+    bodies = provider_bodies(started)
+    assert len(bodies) == 2, bodies
+    assert "plan32-during-prompt" not in bodies[0], bodies
+    wait_idle(request, session)
+    assert len(manual_boundaries(database, session)) == 1, manual_boundaries(database, session)
+    recorded = receipts(database, session)
+    assert len(recorded) == 1, recorded
+    assert recorded[0]["state"] == "completed", recorded
+    record("control-prompt-during-compaction", {
+        "session": session,
+        "providerCalls": len(bodies),
+        "order": ["summary", "prompt"],
+        "boundaries": 1,
+        "receipts": len(recorded),
+    })
+
+
+def control_location_swap(project, other, request, attach, record, proxy, database, restart):
+    """A request that carries another Location still summarizes the own window."""
+    session = new_session(request, project)
+    seed_system(database, session)
+    admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
+    admit(request, session, f"{TAIL} request", "plan32-answer-tail")
+    wait_idle(request, session)
+
+    started = len(chat.Llm.calls)
+    chat.Llm.next_scenario = stream("manual-location", summary(SUMMARY))
+    # The request carries the Location of another project.
+    request(
+        f"/api/session/{session}/compact",
+        method="POST",
+        expected=204,
+        timeout=120,
+        directory=other,
+    )
+    wait_for(
+        lambda: any(row.get("reason") == "manual" for row in manual_boundaries(database, session)),
+        "the manual boundary was not published",
+        40,
+    )
+    bodies = provider_bodies(started)
+    assert len(bodies) == 1, bodies
+    assert HEAD in bodies[0], "the summary did not read the window of the session"
+    recorded = receipts(database, session)
+    assert len(recorded) == 1, recorded
+    assert recorded[0]["state"] == "completed", recorded
+    assert len(manual_boundaries(database, session)) == 1, manual_boundaries(database, session)
+    record("control-location-swap", {
+        "session": session,
+        "location": str(other),
+        "sessionDirectory": str(project),
+        "providerCalls": len(bodies),
+        "boundaries": 1,
+        "receipts": len(recorded),
+    })
+
+
+def control_cancel_after_commit(project, other, request, attach, record, proxy, database, restart):
+    """A cancellation after the commit leaves the boundary and the receipt."""
+    session = new_session(request, project)
+    seed_system(database, session)
+    client = attach(None, session, "plan32-cancel-late")
+    assert client.visible("Alpha", seconds=30)
+    admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
+    admit(request, session, f"{TAIL} request", "plan32-answer-tail")
+    wait_idle(request, session)
+
+    chat.Llm.next_scenario = stream("manual-commit", summary(SUMMARY))
+    client.submit("/compact")
+    wait_for(
+        lambda: any(row.get("reason") == "manual" for row in manual_boundaries(database, session)),
+        "the manual boundary was not published",
+        40,
+    )
+    # The commit already happened, so the interruption cannot undo it.
+    request(f"/api/session/{session}/interrupt", method="POST", expected=204, timeout=20)
+    time.sleep(1)
+    recorded = receipts(database, session)
+    assert len(recorded) == 1, recorded
+    assert recorded[0]["state"] == "completed", recorded
+    assert len(manual_boundaries(database, session)) == 1, manual_boundaries(database, session)
+    kinds = [event["type"] for event in durable_events(database, "session.next.compaction")]
+    assert not any(kind.endswith(".cancelled") for kind in kinds), kinds
+    record("control-cancel-after-commit", {
+        "session": session,
+        "state": recorded[0]["state"],
+        "boundaries": 1,
+        "receipts": len(recorded),
+        "cancelled": False,
+    })
+
+
+def control_drain_failure(project, other, request, attach, record, proxy, database, restart):
+    """The summary keeps its own result when the drain that follows fails."""
+    session = new_session(request, project)
+    seed_system(database, session)
+    client = attach(None, session, "plan32-drain-failure")
+    assert client.visible("Alpha", seconds=30)
+    admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
+    admit(request, session, f"{TAIL} request", "plan32-answer-tail")
+    wait_idle(request, session)
+
+    started = len(chat.Llm.calls)
+    chat.Llm.next_scenario = stream("manual-summary", summary(SUMMARY))
+    client.submit("/compact")
+    wait_for(
+        lambda: any(row.get("reason") == "manual" for row in manual_boundaries(database, session)),
+        "the manual boundary was not published",
+        40,
+    )
+    recorded = receipts(database, session)
+    assert len(recorded) == 1, recorded
+    assert recorded[0]["state"] == "completed", recorded
+
+    # The drain that follows fails at the provider.
+    chat.Llm.next_scenario = {"name": "transport", "kind": "transport"}
+    request(f"/api/session/{session}/prompt", {"prompt": {"text": "plan32-drain-failure"}}, timeout=60)
+    wait_for(
+        lambda: len(provider_bodies(started)) >= 2,
+        "the failing drain never reached the provider",
+        60,
+    )
+    wait_idle(request, session)
+    # The result of the summary does not depend on the drain that followed it.
+    recorded = receipts(database, session)
+    assert len(recorded) == 1, recorded
+    assert recorded[0]["state"] == "completed", recorded
+    assert len(manual_boundaries(database, session)) == 1, manual_boundaries(database, session)
+    record("control-drain-failure", {
+        "session": session,
+        "providerCalls": len(provider_bodies(started)),
+        "state": recorded[0]["state"],
+        "boundaries": 1,
+        "receipts": len(recorded),
+    })
+
+
+def control_loss_before_admission(project, other, request, attach, record, proxy, database, restart):
+    """A response lost before the admission leaves no receipt and no boundary."""
+    session = new_session(request, project)
+    seed_system(database, session)
+    client = attach(None, session, "plan32-loss-before")
+    assert client.visible("Alpha", seconds=30)
+    admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
+    admit(request, session, f"{TAIL} request", "plan32-answer-tail")
+    wait_idle(request, session)
+
+    started = len(chat.Llm.calls)
+    proxy.faults[f"/api/session/{session}/compact"] = "drop-before"
+    client.submit("/compact")
+    # The authority never admitted the intent, so the client says so.
+    assert wait_screen(client, "no record of this compaction", seconds=25), screen(client.output)[-400:]
+    assert not provider_bodies(started), provider_bodies(started)
+    assert not manual_boundaries(database, session), manual_boundaries(database, session)
+    assert not receipts(database, session), receipts(database, session)
+    record("control-loss-before-admission", {
+        "session": session,
+        "reported": "absent",
+        "providerCalls": 0,
+        "boundaries": 0,
+        "receipts": 0,
+    })
+
+
+def control_loss_after_admission(project, other, request, attach, record, proxy, database, restart):
+    """A response lost while the operation runs leaves a running receipt."""
+    session = new_session(request, project)
+    seed_system(database, session)
+    client = attach(None, session, "plan32-loss-during")
+    assert client.visible("Alpha", seconds=30)
+    admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
+    admit(request, session, f"{TAIL} request", "plan32-answer-tail")
+    wait_idle(request, session)
+
+    release = threading.Event()
+    proxy.faults[f"/api/session/{session}/compact"] = {"mode": "detach", "release": release}
+    scenario = held("manual-detached", summary(SUMMARY))
+    chat.Llm.next_scenario = scenario
+    started = len(chat.Llm.calls)
+    client.submit("/compact")
+    wait_for(
+        lambda: len(provider_bodies(started)) >= 1,
+        "the compaction never reached the provider",
+        20,
+    )
+    # The authority admitted the operation and runs it. The client loses the
+    # response and asks the authority for the receipt of its intent.
+    release.set()
+    assert wait_screen(client, "still running", seconds=25), screen(client.output)[-400:]
+    recorded = receipts(database, session)
+    assert len(recorded) == 1, recorded
+    assert recorded[0]["state"] == "running", recorded
+
+    scenario["gate"].set()
+    wait_for(
+        lambda: any(row.get("reason") == "manual" for row in manual_boundaries(database, session)),
+        "the manual boundary was not published",
+        60,
+    )
+    wait_for(
+        lambda: all(item["state"] == "completed" for item in receipts(database, session)),
+        "the receipt of the detached attempt did not reach its outcome",
+        30,
+    )
+    recorded = receipts(database, session)
+    assert len(recorded) == 1, recorded
+    assert len(manual_boundaries(database, session)) == 1, manual_boundaries(database, session)
+    assert len(provider_bodies(started)) == 1, provider_bodies(started)
+    # The next turn consumes the recovered boundary and not the summarized head.
+    started = len(chat.Llm.calls)
+    admit(request, session, NEW_TURN, "plan32-next-answer")
+    window = [body for body in provider_bodies(started) if NEW_TURN in body]
+    assert window, provider_bodies(started)
+    assert SUMMARY in window[0], "the next turn dropped the recovered summary"
+    assert HEAD not in window[0], "the next turn kept the summarized head"
+    record("control-loss-after-admission", {
+        "session": session,
+        "reported": "running",
+        "state": recorded[0]["state"],
+        "providerCalls": len(provider_bodies(started)),
+        "boundaries": 1,
+        "receipts": len(recorded),
+    })
+
+
+def control_loss_after_commit(project, other, request, attach, record, proxy, database, restart):
+    """A response lost after the commit is recovered by the receipt."""
+    session = new_session(request, project)
+    seed_system(database, session)
+    client = attach(None, session, "plan32-loss-after")
+    assert client.visible("Alpha", seconds=30)
+    admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
+    admit(request, session, f"{TAIL} request", "plan32-answer-tail")
+    wait_idle(request, session)
+
+    started = len(chat.Llm.calls)
+    chat.Llm.next_scenario = stream("manual-summary", summary(SUMMARY))
+    proxy.faults[f"/api/session/{session}/compact"] = "drop"
+    client.submit("/compact")
+    wait_for(
+        lambda: any(row.get("reason") == "manual" for row in manual_boundaries(database, session)),
+        "the manual boundary was not published",
+        40,
+    )
+    # The client asks the authority for the receipt of its intent and the
+    # receipt names the boundary that was published.
+    assert wait_screen(client, SUMMARY, seconds=30), screen(client.output)[-400:]
+    assert "was published" not in screen(client.output), "the client claimed a publication it cannot prove"
+    recorded = receipts(database, session)
+    assert len(recorded) == 1, recorded
+    assert recorded[0]["state"] == "completed", recorded
+    assert len(manual_boundaries(database, session)) == 1, manual_boundaries(database, session)
+    assert len(provider_bodies(started)) == 1, provider_bodies(started)
+    # The next turn consumes the recovered boundary and not the summarized head.
+    started = len(chat.Llm.calls)
+    admit(request, session, NEW_TURN, "plan32-next-answer")
+    window = [body for body in provider_bodies(started) if NEW_TURN in body]
+    assert window, provider_bodies(started)
+    assert SUMMARY in window[0], "the next turn dropped the recovered summary"
+    assert HEAD not in window[0], "the next turn kept the summarized head"
+    record("control-loss-after-commit", {
+        "session": session,
+        "reported": "reconciled",
+        "state": recorded[0]["state"],
+        "providerCalls": len(provider_bodies(started)),
+        "boundaries": 1,
+        "receipts": len(recorded),
+        "transcriptLines": len(transcript_lines(client)),
+    })
+
+
+def control_sse_loss(project, other, request, attach, record, proxy, database, restart):
+    """A lost event does not hide the boundary: the reconnect reads the history."""
+    session = new_session(request, project)
+    seed_system(database, session)
+    client = attach(None, session, "plan32-sse-loss")
+    assert client.visible("Alpha", seconds=30)
+    admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
+    admit(request, session, f"{TAIL} request", "plan32-answer-tail")
+    wait_idle(request, session)
+
+    started = len(chat.Llm.calls)
+    chat.Llm.next_scenario = stream("manual-summary", summary(SUMMARY))
+    proxy.drop_types.update({
+        "session.next.compaction.started",
+        "session.next.compaction.delta",
+        "session.next.compaction.ended",
+    })
+    client.submit("/compact")
+    wait_for(
+        lambda: any(row.get("reason") == "manual" for row in manual_boundaries(database, session)),
+        "the manual boundary was not published",
+        40,
+    )
+    proxy.drop_types.clear()
+    # The client reconnects and reads the history the boundary left behind.
+    streams = sum(call["route"] == "/global/event" for call in proxy.calls)
+    proxy.disconnect()
+    wait_for(
+        lambda: sum(call["route"] == "/global/event" for call in proxy.calls) > streams,
+        "the client did not reconnect",
+        40,
+    )
+    assert wait_screen(client, SUMMARY, seconds=40), screen(client.output)[-400:]
+    recorded = receipts(database, session)
+    assert len(recorded) == 1, recorded
+    assert recorded[0]["state"] == "completed", recorded
+    assert len(manual_boundaries(database, session)) == 1, manual_boundaries(database, session)
+    assert len(provider_bodies(started)) == 1, provider_bodies(started)
+    record("control-sse-loss", {
+        "session": session,
+        "suppressed": proxy.suppressed,
+        "state": recorded[0]["state"],
+        "providerCalls": len(provider_bodies(started)),
+        "boundaries": 1,
+        "receipts": len(recorded),
+        "transcriptLines": len(transcript_lines(client)),
+    })
+
+
+def control_out_of_order(project, other, request, attach, record, proxy, database, restart):
+    """A replay out of order does not bring a concluded compaction back to life."""
+    session = new_session(request, project)
+    seed_system(database, session)
+    client = attach(None, session, "plan32-out-of-order")
+    assert client.visible("Alpha", seconds=30)
+    admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
+    admit(request, session, f"{TAIL} request", "plan32-answer-tail")
+    wait_idle(request, session)
+
+    started = len(chat.Llm.calls)
+    chat.Llm.next_scenario = stream("manual-summary", summary(SUMMARY))
+    proxy.defer_types.update({"session.next.compaction.started", "session.next.compaction.delta"})
+    proxy.flush_types.add("session.next.compaction.ended")
+    client.submit("/compact")
+    wait_for(
+        lambda: any(row.get("reason") == "manual" for row in manual_boundaries(database, session)),
+        "the manual boundary was not published",
+        40,
+    )
+    proxy.defer_types.clear()
+    proxy.flush_types.clear()
+    # The conclusion reached the client before the events that precede it.
+    assert wait_screen(client, SUMMARY, seconds=30), screen(client.output)[-400:]
+    recorded = receipts(database, session)
+    assert len(recorded) == 1, recorded
+    assert recorded[0]["state"] == "completed", recorded
+    assert len(manual_boundaries(database, session)) == 1, manual_boundaries(database, session)
+    assert len(provider_bodies(started)) == 1, provider_bodies(started)
+    record("control-out-of-order", {
+        "session": session,
+        "state": recorded[0]["state"],
+        "providerCalls": len(provider_bodies(started)),
+        "boundaries": 1,
+        "receipts": len(recorded),
+        "transcriptLines": len(transcript_lines(client)),
+    })
+
+
+def control_reconnect_in_progress(project, other, request, attach, record, proxy, database, restart):
+    """A reconnect during the run repeats neither the request nor the boundary."""
+    session = new_session(request, project)
+    seed_system(database, session)
+    client = attach(None, session, "plan32-reconnect")
+    assert client.visible("Alpha", seconds=30)
+    admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
+    admit(request, session, f"{TAIL} request", "plan32-answer-tail")
+    wait_idle(request, session)
+
+    scenario = held("manual-reconnect", summary(SUMMARY))
+    chat.Llm.next_scenario = scenario
+    started = len(chat.Llm.calls)
+    client.submit("/compact")
+    wait_for(
+        lambda: len(provider_bodies(started)) >= 1,
+        "the compaction never reached the provider",
+        20,
+    )
+    requests = len(compact_calls(proxy, session))
+    streams = sum(call["route"] == "/global/event" for call in proxy.calls)
+    proxy.disconnect()
+    wait_for(
+        lambda: sum(call["route"] == "/global/event" for call in proxy.calls) > streams,
+        "the client did not reconnect",
+        40,
+    )
+    # The reconnect repeats neither the request nor the provider call.
+    assert len(compact_calls(proxy, session)) == requests, compact_calls(proxy, session)
+    assert len(provider_bodies(started)) == 1, provider_bodies(started)
+    scenario["gate"].set()
+    wait_for(
+        lambda: any(row.get("reason") == "manual" for row in manual_boundaries(database, session)),
+        "the manual boundary was not published",
+        60,
+    )
+    wait_for(
+        lambda: all(item["state"] == "completed" for item in receipts(database, session)),
+        "the receipt of the running attempt did not reach its outcome",
+        30,
+    )
+    recorded = receipts(database, session)
+    assert len(recorded) == 1, recorded
+    assert len(manual_boundaries(database, session)) == 1, manual_boundaries(database, session)
+    assert len(provider_bodies(started)) == 1, provider_bodies(started)
+    record("control-reconnect-in-progress", {
+        "session": session,
+        "requests": len(compact_calls(proxy, session)),
+        "providerCalls": len(provider_bodies(started)),
+        "boundaries": 1,
+        "receipts": len(recorded),
+        "state": recorded[0]["state"],
+    })
+
+
+def control_restart_orphan(project, other, request, attach, record, proxy, database, restart):
+    """A restart leaves an orphan record, and the next admission closes it."""
+    session = new_session(request, project)
+    seed_system(database, session)
+    admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
+    admit(request, session, f"{TAIL} request", "plan32-answer-tail")
+    wait_idle(request, session)
+
+    scenario = held("manual-orphan", summary(SUMMARY))
+    chat.Llm.next_scenario = scenario
+    started = len(chat.Llm.calls)
+    identity = new_identity()
+    worker, failures = in_thread(
+        lambda: request(
+            f"/api/session/{session}/compact?operationID={identity}",
+            method="POST",
+            expected=204,
+            timeout=120,
+        )
+    )
+    wait_for(
+        lambda: len(provider_bodies(started)) >= 1,
+        "the compaction never reached the provider",
+        20,
+    )
+    # The authority disappears with the operation still running.
+    restart()
+    scenario["gate"].set()
+    worker.join(timeout=30)
+    recorded = receipts(database, session)
+    assert len(recorded) == 1, recorded
+    assert recorded[0]["state"] == "running", recorded
+
+    # The next admission closes the orphan without a new provider call for it.
+    admit(request, session, f"{TAIL} after restart", "plan32-answer-restart")
+    wait_idle(request, session)
+    chat.Llm.next_scenario = stream("manual-after-restart", summary("plan32-summary-restart"))
+    started = len(chat.Llm.calls)
+    request(f"/api/session/{session}/compact", method="POST", expected=204, timeout=120)
+    wait_for(
+        lambda: any(row.get("reason") == "manual" for row in manual_boundaries(database, session)),
+        "the manual boundary was not published",
+        40,
+    )
+    recorded = receipts(database, session)
+    assert len(recorded) == 2, recorded
+    orphan = [item for item in recorded if item["operationID"] == identity]
+    assert orphan and orphan[0]["state"] == "cancelled", recorded
+    assert orphan[0]["cause"] == "canceled", recorded
+    assert len(manual_boundaries(database, session)) == 1, manual_boundaries(database, session)
+    assert len(provider_bodies(started)) == 1, provider_bodies(started)
+    record("control-restart-orphan", {
+        "session": session,
+        "orphan": orphan[0],
+        "receipts": len(recorded),
+        "boundaries": 1,
+        "providerCalls": len(provider_bodies(started)),
+    })
+
+
+def control_v1_session(project, other, request, attach, record, proxy, database, restart):
+    """A confirmed V1 session is summarized by the legacy route."""
+    created = request("/session", {"model": MODEL})[0]
+    session = created.get("id") or created["data"]["id"]
+    seed_v1(database, session, count=3)
+    # The readiness of this client is the legacy history it paints, because
+    # the model chip of a V1 session can show the model id before the
+    # catalog resolves its name.
+    client = attach(None, session, "plan32-v1", ready="legacy turn 0")
+    assert client.visible("legacy turn 0", seconds=30)
+
+    started = len(chat.Llm.calls)
+    chat.Llm.next_scenario = stream("manual-v1", "plan32-v1-summary")
+    client.submit("/compact")
+    # The legacy route owns the summary of a V1 session.
+    wait_for(
+        lambda: any(
+            message["info"].get("summary")
+            for message in request(f"/session/{session}/message", timeout=30)[0]
+        ),
+        "the legacy session published no summary",
+        60,
+    )
+    legacy = request(f"/session/{session}/message", timeout=30)[0]
+    assert any(message["info"].get("summary") for message in legacy), legacy
+    assert len(provider_bodies(started)) >= 1, provider_bodies(started)
+    # The V2 projection holds no boundary of its own.
+    assert not manual_boundaries(database, session), manual_boundaries(database, session)
+    record("control-v1-session", {
+        "session": session,
+        "providerCalls": len(provider_bodies(started)),
+        "legacyMessages": len(legacy),
+        "legacySummary": True,
+        "v2Boundaries": 0,
+    })
+
+
+def control_compacted_no_material(project, other, request, attach, record, proxy, database, restart):
+    """A session already compacted without new material is refused without a call."""
+    session = new_session(request, project)
+    client = attach(None, session, "plan32-no-material")
+    assert client.visible("Alpha", seconds=30)
+    admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
+    wait_idle(request, session)
+
+    started = len(chat.Llm.calls)
+    chat.Llm.next_scenario = stream("manual-summary", summary(SUMMARY))
+    client.submit("/compact")
+    wait_for(
+        lambda: any(row.get("reason") == "manual" for row in manual_boundaries(database, session)),
+        "the manual boundary was not published",
+        40,
+    )
+    assert len(provider_bodies(started)) == 1, provider_bodies(started)
+
+    # The whole conversation was summarized, so there is nothing new to read.
+    started = len(chat.Llm.calls)
+    refused = request(f"/api/session/{session}/compact", method="POST", expected=400, timeout=30)
+    assert not provider_bodies(started), provider_bodies(started)
+    assert "empty" in json.dumps(refused), refused
+    assert len(manual_boundaries(database, session)) == 1, manual_boundaries(database, session)
+    record("control-compacted-no-material", {
+        "session": session,
+        "status": 400,
+        "kind": "empty",
+        "providerCalls": 0,
+        "boundaries": 1,
+    })
+
+
+def control_empty_line(project, other, request, attach, record, proxy, database, restart):
+    """A session without material keeps the refusal of the V2 route on the line."""
+    session = new_session(request, project)
+    client = attach(None, session, "plan32-empty-line")
+    assert client.visible("Alpha", seconds=30)
+
+    started = len(chat.Llm.calls)
+    client.submit("/compact")
+    # The V2 route refused the empty window and the legacy route refused with
+    # it, so the line keeps the cause of the V2 route.
+    assert wait_screen(client, "Compaction refused", seconds=30), screen(client.output)[-400:]
+    assert "nothing new to summarize" in screen(client.output), screen(client.output)[-400:]
+    assert not provider_bodies(started), provider_bodies(started)
+    record("control-empty-line", {
+        "session": session,
+        "providerCalls": 0,
+        "refused": True,
+    })
+
+
+def control_mixed_session(project, other, request, attach, record, proxy, database, restart):
+    """A mixed session keeps its legacy history and summarizes only the V2 window."""
+    session = new_session(request, project)
+    seed_system(database, session)
+    seed_v1(database, session, count=3)
+    client = attach(None, session, "plan32-mixed")
+    assert client.visible("Alpha", seconds=30)
+    admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
+    admit(request, session, f"{TAIL} request", "plan32-answer-tail")
+    wait_idle(request, session)
+
+    started = len(chat.Llm.calls)
+    chat.Llm.next_scenario = stream("manual-mixed", summary(SUMMARY))
+    client.submit("/compact")
+    wait_for(
+        lambda: any(row.get("reason") == "manual" for row in manual_boundaries(database, session)),
+        "the manual boundary was not published",
+        40,
+    )
+    bodies = provider_bodies(started)
+    assert len(bodies) == 1, bodies
+    assert HEAD in bodies[0], "the summary did not read the V2 window"
+    assert V1 not in bodies[0], "the summary read the legacy history"
+    # The legacy history of the session stays readable by the legacy route.
+    legacy = request(f"/session/{session}/message", timeout=30)[0]
+    assert len(legacy) >= 3, legacy
+    assert len(manual_boundaries(database, session)) == 1, manual_boundaries(database, session)
+    record("control-mixed-session", {
+        "session": session,
+        "providerCalls": len(bodies),
+        "legacyMessages": len(legacy),
+        "boundaries": 1,
+    })
+
+
+
 SCENARIOS = (
     ("control-window", control_window),
     ("control-operation", control_operation),
@@ -866,18 +1774,41 @@ SCENARIOS = (
     ("control-cancel", control_cancel),
     ("control-busy", control_busy),
     ("control-empty", control_empty),
+    ("control-command-surface", control_command_surface),
+    ("control-duplicate-identity", control_duplicate_identity),
+    ("control-concurrent-intents", control_concurrent_intents),
+    ("control-parallel-session", control_parallel_session),
+    ("control-prompt-during-compaction", control_prompt_during_compaction),
+    ("control-location-swap", control_location_swap),
+    ("control-cancel-after-commit", control_cancel_after_commit),
+    ("control-drain-failure", control_drain_failure),
+    ("control-loss-before-admission", control_loss_before_admission),
+    ("control-loss-after-admission", control_loss_after_admission),
+    ("control-loss-after-commit", control_loss_after_commit),
+    ("control-sse-loss", control_sse_loss),
+    ("control-out-of-order", control_out_of_order),
+    ("control-reconnect-in-progress", control_reconnect_in_progress),
+    ("control-restart-orphan", control_restart_orphan),
+    ("control-v1-session", control_v1_session),
+    ("control-compacted-no-material", control_compacted_no_material),
+    ("control-empty-line", control_empty_line),
+    ("control-mixed-session", control_mixed_session),
 )
 
 
-def qualify(root, project, request, attach, record, proxy, database, bun):
+def qualify(root, project, other, request, attach, record, proxy, database, bun, restart=None):
     baseline(root, record, bun)
     selected = os.environ.get("POSITRONIC_PLAN32_SCENARIOS", "")
     for label, scenario in SCENARIOS:
         if selected and label not in selected.split(","):
             continue
         started = len(chat.Llm.calls)
+        # The provider serves one scenario per call, so a scenario starts with
+        # an empty queue and no pending answer.
+        chat.Llm.queue = []
+        chat.Llm.next_scenario = None
         try:
-            scenario(project, request, attach, record, proxy, database)
+            scenario(project, other, request, attach, record, proxy, database, restart)
         finally:
             with (root / "provider-calls.jsonl").open("a") as log:
                 for call in chat.Llm.calls[started:]:

@@ -4925,11 +4925,13 @@
     "packages/tui/test/routes/session-compaction-0032.test.tsx",
     "packages/tui/test/routes/session-compaction-line-0032.test.tsx",
     "packages/tui/test/routes/session-compaction-reconcile-0032.test.tsx",
+    "packages/tui/test/routes/session-compaction-surface-0032.test.tsx",
     "packages/tui/test/routes/session-operation-0032.test.ts",
     "packages/tui/test/routes/session-permissions.test.ts",
     "packages/tui/test/routes/session-submit-scroll.test.tsx",
     "packages/tui/test/runtime.test.tsx",
     "packages/tui/test/theme.test.ts",
+    "packages/tui/test/util/compaction-legacy-0032.test.ts",
     "packages/tui/test/util/error.test.ts",
     "packages/tui/test/util/filetype.test.ts",
     "packages/tui/test/util/format.test.ts",
@@ -7965,7 +7967,7 @@
       "adr": "positronic/docs/decisions/0033-session-context.md",
       "kind": "owned",
       "path": "patches/0033-session-context-owned.patch",
-      "sha256": "40cde4b3daa2c9e4633e1d7d10515fbf5a0b25f2164a1f70dfd8f0c25504854f",
+      "sha256": "de701b44b87c44d6d3e96603454c5b78b501e580c64d32d38a29d69a67485f03",
       "files": [
         {
           "path": "packages/core/src/database/migration/20261114000000_session_placement.ts",
@@ -8126,7 +8128,7 @@
         {
           "path": "packages/core/test/session-operation-0032.test.ts",
           "status": "A",
-          "sha256": "c043ca2a179f79280f901409aca16f14366678728064a2a3fee18bdd30aaec3b",
+          "sha256": "3c5109388ba131d1971da6e2913195e263344891f71a9e879ed0f0bae8cdbd38",
           "mode": "100644"
         },
         {
@@ -10845,7 +10847,7 @@
       "adr": "positronic/docs/decisions/0040-tui-capabilities.md",
       "kind": "owned",
       "path": "patches/0040-tui-capabilities-owned.patch",
-      "sha256": "d43c6e5e567e543c7c2fbce91fd63eea9e6b910db6b9519c34ad99f30757d251",
+      "sha256": "f25bc794e9f450ec8748db1161de3b417b6360f288bab6ee652650037bc7fdaf",
       "files": [
         {
           "path": "packages/tui/src/component/prompt/commands.ts",
@@ -11636,7 +11638,7 @@
         {
           "path": "packages/tui/src/util/compaction.ts",
           "status": "A",
-          "sha256": "6b446acd31bbfcf2257f0a54d147883ab373acaf2958d1af172460caf3dc5c87",
+          "sha256": "8bd9c4da30c507cadea5aa0fb2b8fbe2d489609e8b7fd4cc5fc4c040c4c1c725",
           "mode": "100644"
         },
         {
@@ -12348,6 +12350,12 @@
           "mode": "100644"
         },
         {
+          "path": "packages/tui/test/routes/session-compaction-surface-0032.test.tsx",
+          "status": "A",
+          "sha256": "5e0715c860c042d33c5718e7ebbce66eca1512de65d5e37cfc4923e54488eb7f",
+          "mode": "100644"
+        },
+        {
           "path": "packages/tui/test/routes/session-operation-0032.test.ts",
           "status": "A",
           "sha256": "fe57c212e465642c9372d15c2ffb34b36f530c2c41e2fce358cf98819856f394",
@@ -12366,6 +12374,12 @@
           "mode": "100644"
         },
         {
+          "path": "packages/tui/test/util/compaction-legacy-0032.test.ts",
+          "status": "A",
+          "sha256": "42555232b5529d86acbc799bd498649f4ed736a2dc7557268db5ec6c03b74357",
+          "mode": "100644"
+        },
+        {
           "path": "packages/tui/test/util/session-reference.test.ts",
           "status": "A",
           "sha256": "59e89fa4ba1c3ff60f050da89aab695e3ba28f7cb300c6adf94fe133237ba17d",
@@ -12378,7 +12392,7 @@
       "adr": "positronic/docs/decisions/0040-tui-capabilities.md",
       "kind": "upstream",
       "path": "patches/0040-tui-capabilities-upstream.patch",
-      "sha256": "e2d859d1097999d33580aef661b93d27c1170f8936c3dee3ee044964de0e5cef",
+      "sha256": "e00246287f443459478b1787fcf699fd8f59dfa9cce3d784628f7f6ba93b295e",
       "files": [
         {
           "path": "packages/plugin/src/tui.ts",
@@ -12659,7 +12673,7 @@
         {
           "path": "packages/tui/src/routes/session/index.tsx",
           "status": "M",
-          "sha256": "08cefb52fb56154d3befa55d473c77f4979f3ba8987d98ae94dfcced39c5618f",
+          "sha256": "de1030a9fcb6ca4fa40f703081c2f5a608bda418c5ea3886439189758dd91d08",
           "mode": "100644"
         },
         {

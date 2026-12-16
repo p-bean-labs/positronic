@@ -200,6 +200,9 @@ class Proxy:
         self.read_faults = {}
         self.catalog_gate = None
         self.drop_types = set()
+        self.defer_types = set()
+        self.flush_types = set()
+        self.deferred = []
         self.overrides = {}
         # Fixture responses for one route, consumed in order by the reads whose
         # query contains the match. They let a scenario control what a client
@@ -226,6 +229,23 @@ class Proxy:
             if key == path:
                 return fixture
         return None
+
+    def deliver(self, method, path, body, headers):
+        """Send one request to the authority and read its response.
+
+        The client of a detached request never sees the response, so the
+        request is delivered in the background and the answer is discarded.
+        """
+        connection = http.client.HTTPConnection("127.0.0.1", self.authority, timeout=300)
+        try:
+            connection.request(method, path, body=body or None, headers={
+                k: v for k, v in headers.items() if k.lower() not in ("host", "connection")
+            })
+            connection.getresponse().read()
+        except (OSError, http.client.HTTPException):
+            pass
+        finally:
+            connection.close()
 
     def disconnect(self):
         assert self.stream is not None, "fixture did not establish SSE"
@@ -281,6 +301,22 @@ class Proxy:
                     record["status"] = "dropped-before-authority"
                     self.close_connection = True
                     return
+                if fault == "detach" or (isinstance(fault, dict) and fault.get("mode") == "detach"):
+                    # The authority keeps the request and the client loses the
+                    # response, so the outcome of the request stays unknown to
+                    # the client while the authority goes on with it.
+                    record["status"] = "detached"
+                    threading.Thread(
+                        target=proxy.deliver,
+                        args=(self.command, self.path, body, dict(self.headers)),
+                        daemon=True,
+                    ).start()
+                    if isinstance(fault, dict):
+                        # The client waits until the authority owns the
+                        # request, so the loss happens after the admission.
+                        fault["release"].wait(30)
+                    self.close_connection = True
+                    return
                 connection = http.client.HTTPConnection("127.0.0.1", proxy.authority, timeout=30)
                 started = time.monotonic()
                 try:
@@ -324,33 +360,61 @@ class Proxy:
                         proxy.readers.add(self.connection)
                         proxy.max_readers = max(proxy.max_readers, sum(
                             not self.peer_closed(reader) for reader in proxy.readers))
+                    block = []
                     while line := response.readline():
                         if self.peer_closed(self.connection):
                             break
-                        dropped = False
-                        if line.startswith(b"data:"):
-                            event = json.loads(line[5:])
-                            event_payload = event.get("payload", {})
-                            if event_payload.get("type") in proxy.drop_types:
-                                proxy.suppressed += 1
-                                dropped = True
-                            elif not (proxy.held.is_set() or proxy.held_stream is self.connection):
-                                properties = event_payload.get("properties", {})
-                                identifiers = {**properties.get("part", {}), **properties}
-                                proxy.events.append({
-                                    "type": event_payload.get("type"),
-                                    "eventID": event_payload.get("id"),
-                                    "location": event.get("directory"),
-                                    **{k: identifiers[k] for k in
-                                       ("sessionID", "messageID", "assistantMessageID", "callID") if k in identifiers},
-                                })
-                        if dropped or proxy.held.is_set() or proxy.held_stream is self.connection:
-                            if line.startswith(b"data:") and not dropped:
-                                proxy.suppressed += 1
+                        block.append(line)
+                        if line != b"\n":
                             continue
-                        self.wfile.write(line)
-                        self.wfile.flush()
-                        if proxy.hold_after_handshake and line == b"\n" and proxy.events and proxy.events[-1]["type"] == "server.connected":
+                        # One event is the data lines it carries and the blank
+                        # line that ends it. The block keeps that framing, so a
+                        # deferred event can be written later without merging
+                        # with the event that follows it.
+                        events = []
+                        for item in block:
+                            if not item.startswith(b"data:"):
+                                continue
+                            try:
+                                events.append(json.loads(item[5:]))
+                            except json.JSONDecodeError:
+                                continue
+                        types = [event.get("payload", {}).get("type") for event in events]
+                        complete = block
+                        block = []
+                        if any(item in proxy.drop_types for item in types):
+                            proxy.suppressed += len(events)
+                            continue
+                        if any(item in proxy.defer_types for item in types):
+                            proxy.deferred.append(complete)
+                            continue
+                        if proxy.held.is_set() or proxy.held_stream is self.connection:
+                            proxy.suppressed += len(events)
+                            continue
+                        for event in events:
+                            event_payload = event.get("payload", {})
+                            properties = event_payload.get("properties", {})
+                            identifiers = {**properties.get("part", {}), **properties}
+                            proxy.events.append({
+                                "type": event_payload.get("type"),
+                                "eventID": event_payload.get("id"),
+                                "location": event.get("directory"),
+                                **{k: identifiers[k] for k in
+                                   ("sessionID", "messageID", "assistantMessageID", "callID") if k in identifiers},
+                            })
+                        for item in complete:
+                            self.wfile.write(item)
+                            self.wfile.flush()
+                        if any(item in proxy.flush_types for item in types):
+                            # The deferred events follow the event that ended
+                            # the run, so the client reads them out of order.
+                            for deferred in proxy.deferred:
+                                for item in deferred:
+                                    self.wfile.write(item)
+                                    self.wfile.flush()
+                            proxy.deferred.clear()
+                            continue
+                        if proxy.hold_after_handshake and proxy.events and proxy.events[-1]["type"] == "server.connected":
                             proxy.hold_after_handshake = False
                             proxy.held_stream = self.connection
                 except (OSError, http.client.HTTPException) as error:
@@ -528,6 +592,29 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase
                 return None
 
         record("authority", wait_for(healthy, "authority failed startup", 45))
+
+        restarted = []
+
+        def restart_authority():
+            """Stop the authority and start another one on the same port.
+
+            The database, the projects and the configuration stay the same, so
+            the records the previous authority left behind survive the restart.
+            """
+            nonlocal authority
+            # The authority disappears without a chance to close the records it
+            # owns, so the record of a running attempt stays behind as an orphan.
+            if authority.poll() is None:
+                authority.kill()
+                authority.wait(timeout=10)
+            log = (root / f"authority-restart-{len(restarted)}.log").open("w")
+            restarted.append(log)
+            authority = subprocess.Popen(
+                [*command, "serve", "--hostname", "127.0.0.1", "--port", str(port)],
+                cwd=APP, env=env, stdout=log, stderr=subprocess.STDOUT,
+            )
+            wait_for(healthy, "the restarted authority failed startup", 60)
+            return authority
         sessions = {}
         for label, sources in (() if phase1 or phase4 or phase6 or plan30 else (("legacy", ("v1",)), ("v2", ("v2",)), ("mixed", ("v1", "v2")))):
             session = request("/api/session", {"location": {"directory": str(project)}, "model": MODEL})[0]["data"]["id"]
@@ -597,7 +684,7 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase
 
         if plan32:
             from plan32_phase0 import qualify
-            qualify(root, project, request, lambda _port, session, name, **kwargs: attach(proxy_port, session, name, **kwargs), record, proxy, database, bun)
+            qualify(root, project, other, request, lambda _port, session, name, **kwargs: attach(proxy_port, session, name, **kwargs), record, proxy, database, bun, restart=restart_authority)
             return
 
         if phase6:

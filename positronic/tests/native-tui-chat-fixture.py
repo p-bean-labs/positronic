@@ -64,6 +64,10 @@ class Llm(http.server.BaseHTTPRequestHandler):
     calls = []
     lock = threading.Lock()
     next_scenario = None
+    # Scenarios served in order, before the single next scenario. Two calls
+    # that run at the same time cannot share the single slot, so a scenario
+    # that runs in parallel with another one takes its own place here.
+    queue = []
 
     def log_message(self, *_):
         pass
@@ -72,8 +76,12 @@ class Llm(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
         record = {"path": self.path, "body": json.loads(body), "headers": dict(self.headers), "scenario": None}
         with Llm.lock:
-            scenario = Llm.next_scenario
-            Llm.next_scenario = None
+            if Llm.queue:
+                scenario = Llm.queue.pop(0)
+                Llm.next_scenario = None
+            else:
+                scenario = Llm.next_scenario
+                Llm.next_scenario = None
             Llm.calls.append(record)
         if self.path not in ["/alpha/v1/chat/completions", "/beta/v1/chat/completions"]:
             self.send_error(404)

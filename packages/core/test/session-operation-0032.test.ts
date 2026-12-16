@@ -765,3 +765,61 @@ describe("manual V2 operation progress (plan 32 phase 4)", () => {
     }),
   )
 })
+
+describe("manual V2 operation (plan 32 phase 5)", () => {
+  it.effect("refuses a second intent while the first one runs and records the cause", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const first = SessionOperation.ID.create()
+      const second = SessionOperation.ID.create()
+      responses = [summaryTurn("OPERATION_MARKER")]
+      const gate = yield* Deferred.make<void>()
+      const entered = yield* Deferred.make<void>()
+      hold = { gate, entered }
+
+      const fiber = yield* Effect.forkChild(session.compact({ sessionID, operationID: first }))
+      yield* Deferred.await(entered)
+
+      // The second intent finds the session owned and is refused with its cause.
+      expect(yield* refusal(session.compact({ sessionID, operationID: second }))).toBe("busy")
+
+      Deferred.doneUnsafe(gate, Effect.void)
+      hold = undefined
+      yield* Fiber.join(fiber)
+
+      const rows = yield* receipts()
+      expect(rows).toHaveLength(2)
+      expect(rows.find((row) => row.id === second)?.state).toBe("failed")
+      expect(rows.find((row) => row.id === second)?.cause).toBe("busy")
+      expect(rows.find((row) => row.id === first)?.state).toBe("completed")
+      // The refused intent reached no provider and published no boundary.
+      expect(requests).toHaveLength(1)
+      expect(yield* boundaries(sessionID)).toHaveLength(1)
+    }),
+  )
+
+  it.effect("keeps the result of the summary when the drain that follows fails", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const operationID = SessionOperation.ID.create()
+      responses = [
+        summaryTurn("OPERATION_MARKER"),
+        [LLMEvent.providerError({ message: "the turn failed", classification: "context-overflow" })],
+      ]
+
+      yield* session.compact({ sessionID, operationID })
+      expect((yield* session.operation({ sessionID, operationID }))?.state).toBe("completed")
+
+      // The turn that follows the compaction fails at the provider.
+      yield* session.prompt({ sessionID, prompt: Prompt.make({ text: "AFTER_MARKER" }), resume: false })
+      yield* session.resume(sessionID).pipe(Effect.ignore)
+
+      // The summary kept its own result, with its boundary.
+      expect((yield* session.operation({ sessionID, operationID }))?.state).toBe("completed")
+      expect(yield* boundaries(sessionID)).toHaveLength(1)
+      expect(requests.length).toBeGreaterThan(1)
+    }),
+  )
+})
