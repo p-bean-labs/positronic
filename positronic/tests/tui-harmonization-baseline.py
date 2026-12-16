@@ -202,7 +202,7 @@ class Proxy:
         self.drop_types = set()
         self.defer_types = set()
         self.flush_types = set()
-        self.deferred = []
+        self.deferred = {}
         self.overrides = {}
         # Fixture responses for one route, consumed in order by the reads whose
         # query contains the match. They let a scenario control what a client
@@ -365,7 +365,7 @@ class Proxy:
                         if self.peer_closed(self.connection):
                             break
                         block.append(line)
-                        if line != b"\n":
+                        if line not in (b"\n", b"\r\n"):
                             continue
                         # One event is the data lines it carries and the blank
                         # line that ends it. The block keeps that framing, so a
@@ -386,7 +386,7 @@ class Proxy:
                             proxy.suppressed += len(events)
                             continue
                         if any(item in proxy.defer_types for item in types):
-                            proxy.deferred.append(complete)
+                            proxy.deferred.setdefault(self.connection, []).append(complete)
                             continue
                         if proxy.held.is_set() or proxy.held_stream is self.connection:
                             proxy.suppressed += len(events)
@@ -408,15 +408,19 @@ class Proxy:
                         if any(item in proxy.flush_types for item in types):
                             # The deferred events follow the event that ended
                             # the run, so the client reads them out of order.
-                            for deferred in proxy.deferred:
+                            for deferred in proxy.deferred.pop(self.connection, []):
                                 for item in deferred:
                                     self.wfile.write(item)
                                     self.wfile.flush()
-                            proxy.deferred.clear()
                             continue
                         if proxy.hold_after_handshake and proxy.events and proxy.events[-1]["type"] == "server.connected":
                             proxy.hold_after_handshake = False
                             proxy.held_stream = self.connection
+                    # A stream that ends without its last blank line still
+                    # carries the event it wrote.
+                    for item in block:
+                        self.wfile.write(item)
+                        self.wfile.flush()
                 except (OSError, http.client.HTTPException) as error:
                     record["error"] = type(error).__name__
                 finally:
@@ -607,7 +611,7 @@ def run(bun, root, phase1=False, phase2=False, phase3=False, phase4=False, phase
             if authority.poll() is None:
                 authority.kill()
                 authority.wait(timeout=10)
-            log = (root / f"authority-restart-{len(restarted)}.log").open("w")
+            log = stack.enter_context((root / f"authority-restart-{len(restarted)}.log").open("w"))
             restarted.append(log)
             authority = subprocess.Popen(
                 [*command, "serve", "--hostname", "127.0.0.1", "--port", str(port)],

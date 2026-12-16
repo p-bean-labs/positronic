@@ -984,8 +984,11 @@ export function Session() {
             `The response of the compaction was lost and its result is pending reconciliation: ${errorMessage(error)}`,
             "warning",
           )
+        } finally {
+          // The command closes its dialog whatever the outcome of the request,
+          // so a refusal never leaves the palette open.
+          dialog.clear()
         }
-        dialog.clear()
       },
     },
     {

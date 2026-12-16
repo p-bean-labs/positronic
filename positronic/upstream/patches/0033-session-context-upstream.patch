@@ -1,5 +1,5 @@
 diff --git c/packages/core/src/session.ts i/packages/core/src/session.ts
-index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..8f9bba97043b030cbde4daecaec75668b65cdc9e 100644
+index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..b64c4086d328ea80cfbbf93af2d4d624821349d3 100644
 --- c/packages/core/src/session.ts
 +++ i/packages/core/src/session.ts
 @@ -1,9 +1,9 @@
@@ -459,7 +459,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..8f9bba97043b030cbde4daecaec75668
          if (
            session.model?.providerID === input.model.providerID &&
            session.model.id === input.model.id &&
-@@ -415,37 +640,193 @@ const layer = Layer.effect(
+@@ -415,37 +640,199 @@ const layer = Layer.effect(
          })
        }),
        compact: Effect.fn("V2Session.compact")(function* (input) {
@@ -518,7 +518,13 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..8f9bba97043b030cbde4daecaec75668
 +          yield* refuse("delegated")
 +          return yield* new CompactRejectedError({ sessionID: input.sessionID, reason: "delegated" })
 +        }
-+        if (!execution.claim) return yield* new OperationUnavailableError({ operation: "compact" })
++        if (!execution.claim) {
++          // The receipt is the authority of the outcome, so a request that
++          // cannot run records its refusal instead of leaving the record
++          // running until the next admission of the session.
++          yield* refuse("unavailable")
++          return yield* new OperationUnavailableError({ operation: "compact" })
++        }
 +        const ambient = yield* Effect.context()
 +        const outcome = yield* Ref.make<"compacted" | SessionOperation.Cause>("failed")
 +        const recorded = yield* Ref.make(false)
@@ -671,7 +677,7 @@ index 2dabfb2d6fba2eeff6306abcae0f5fb8c99b6f13..8f9bba97043b030cbde4daecaec75668
          commit: Effect.fn("V2Session.revert.commit")(function* (sessionID) {
            const session = yield* result.get(sessionID)
            yield* SessionRevert.commit(session).pipe(Effect.provideService(EventV2.Service, events))
-@@ -479,6 +860,8 @@ export const node = makeGlobalNode({
+@@ -479,6 +866,8 @@ export const node = makeGlobalNode({
      EventV2.node,
      ProjectV2.node,
      SessionExecution.node,

@@ -203,6 +203,25 @@ const summaryTurn = (marker: string): LLMEvent[] => [
   LLMEvent.finish({ reason: "stop" }),
 ]
 
+/** A provider summary that follows the template and arrives in many pieces. */
+const chunkedSummaryTurn = (marker: string, count: number): LLMEvent[] => {
+  const text = summaryTurn(marker)
+    .filter((event) => LLMEvent.is.textDelta(event))
+    .map((event) => event.text)
+    .join("")
+  const size = Math.ceil(text.length / count)
+  return [
+    LLMEvent.stepStart({ index: 0 }),
+    LLMEvent.textStart({ id: "prt_summary" }),
+    ...Array.from({ length: count }, (_, index) =>
+      LLMEvent.textDelta({ id: "prt_summary", text: text.slice(index * size, (index + 1) * size) }),
+    ),
+    LLMEvent.textEnd({ id: "prt_summary" }),
+    LLMEvent.stepFinish({ index: 0, reason: "stop" }),
+    LLMEvent.finish({ reason: "stop" }),
+  ]
+}
+
 /** A provider answer that does not follow the template. */
 const invalidTurn = (): LLMEvent[] => [
   LLMEvent.stepStart({ index: 0 }),
@@ -586,8 +605,16 @@ describe("manual V2 operation record (plan 32 phase 2)", () => {
 
       expect((yield* session.operation({ sessionID, operationID: first }))?.state).toBe("completed")
       expect((yield* session.operation({ sessionID: otherSessionID, operationID: second }))?.state).toBe("completed")
-      expect(yield* boundaries(sessionID)).toHaveLength(1)
-      expect(yield* boundaries(otherSessionID)).toHaveLength(1)
+      const firstBoundary = yield* boundaries(sessionID)
+      const secondBoundary = yield* boundaries(otherSessionID)
+      expect(firstBoundary).toHaveLength(1)
+      expect(secondBoundary).toHaveLength(1)
+      // Each session kept the summary of its own run: the two boundaries
+      // carry different markers, so no session received the summary the
+      // other one produced.
+      expect(firstBoundary[0]?.summary).toMatch(/FIRST|SECOND/)
+      expect(secondBoundary[0]?.summary).toMatch(/FIRST|SECOND/)
+      expect(firstBoundary[0]?.summary).not.toBe(secondBoundary[0]?.summary)
     }),
   )
 
@@ -676,12 +703,14 @@ describe("manual V2 operation progress (plan 32 phase 4)", () => {
       const session = yield* SessionV2.Service
       const operationID = SessionOperation.ID.create()
       const { published, fiber } = yield* collectProgress()
-      responses = [summaryTurn("PROGRESS_MARKER")]
+      // The answer arrives in many pieces, so the run publishes more than one
+      // update and the numbering of the updates is observable.
+      responses = [chunkedSummaryTurn("PROGRESS_MARKER", 40)]
 
       yield* session.compact({ sessionID, operationID })
       yield* Fiber.interrupt(fiber)
 
-      expect(published.length).toBeGreaterThan(0)
+      expect(published.length).toBeGreaterThan(1)
       // The revisions number the updates of one operation.
       expect(published.map((update) => update.revision)).toEqual(published.map((_, index) => index + 1))
       // The offset counts the characters the authority published.

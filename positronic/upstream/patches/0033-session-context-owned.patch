@@ -1550,10 +1550,10 @@ index 0000000000000000000000000000000000000000..f8f33ac605af56e38de8e1d89a8bd10d
 +})
 diff --git c/packages/core/src/session/operation.ts i/packages/core/src/session/operation.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..25df310a4812134a158429b598c3b76426d3cd57
+index 0000000000000000000000000000000000000000..332254fe172df6cd5555f82712a19c9220b922eb
 --- /dev/null
 +++ i/packages/core/src/session/operation.ts
-@@ -0,0 +1,344 @@
+@@ -0,0 +1,325 @@
 +export * as SessionOperationStore from "./operation"
 +
 +import { and, eq, ne } from "drizzle-orm"
@@ -1674,25 +1674,6 @@ index 0000000000000000000000000000000000000000..25df310a4812134a158429b598c3b764
 +    .get()
 +    .pipe(Effect.orDie)
 +  return row?.params
-+})
-+
-+/** Reads the ownership token of the drain that runs one operation. */
-+export const readDrain = Effect.fnUntraced(function* (
-+  db: DatabaseService,
-+  input: { readonly sessionID: SessionSchema.ID; readonly operationID: SessionOperation.ID },
-+) {
-+  const row = yield* db
-+    .select({ drain: SessionOperationTable.drain })
-+    .from(SessionOperationTable)
-+    .where(
-+      and(
-+        eq(SessionOperationTable.id, input.operationID),
-+        eq(SessionOperationTable.session_id, input.sessionID),
-+      ),
-+    )
-+    .get()
-+    .pipe(Effect.orDie)
-+  return row?.drain ?? undefined
 +})
 +
 +/**
@@ -1871,11 +1852,11 @@ index 0000000000000000000000000000000000000000..25df310a4812134a158429b598c3b764
 +}
 +
 +/**
-+ * Marks the running records of other owners as interrupted.
++ * Marks the running records of the session as interrupted.
 + *
-+ * The recovery runs once the session has an exclusive owner, so a record
-+ * left running by a process that disappeared becomes terminal without a new
-+ * provider call.
++ * The recovery runs once the session has an exclusive owner, so every other
++ * attempt of that session left running belongs to an attempt that no longer
++ * runs, and it becomes terminal without a new provider call.
 + */
 +export const interruptOrphans = Effect.fnUntraced(function* (
 +  db: DatabaseService,
@@ -2055,7 +2036,7 @@ index 0000000000000000000000000000000000000000..267f1faad24bc5e3eadc70db32820a49
 +}
 diff --git c/packages/core/src/session/summary.ts i/packages/core/src/session/summary.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..3c9add36cbb9a5cd7d451e359fef63e7109ad84e
+index 0000000000000000000000000000000000000000..e0ab10c65eb5d05ed8310c332198d799ee658b51
 --- /dev/null
 +++ i/packages/core/src/session/summary.ts
 @@ -0,0 +1,222 @@
@@ -2133,7 +2114,7 @@ index 0000000000000000000000000000000000000000..3c9add36cbb9a5cd7d451e359fef63e7
 +    .flatMap((line) => {
 +      const heading = HEADING.exec(line)
 +      if (!heading) return []
-+      return [{ title: normalize(heading[2]!), level: heading[1]!.length }]
++      return [{ title: normalize(heading[2]), level: heading[1].length }]
 +    })
 +  const base = Math.min(...entries.map((entry) => entry.level))
 +  return entries.map((entry) => ({ title: entry.title, depth: entry.level - base }))
@@ -2146,7 +2127,7 @@ index 0000000000000000000000000000000000000000..3c9add36cbb9a5cd7d451e359fef63e7
 +    .flatMap((line) => {
 +      const item = (MARKER.exec(line)?.[1] ?? line).trim()
 +      const bracketed = BRACKETED.exec(item)
-+      return bracketed ? [normalize(bracketed[1]!)] : []
++      return bracketed ? [normalize(bracketed[1])] : []
 +    }),
 +)
 +
@@ -2179,10 +2160,10 @@ index 0000000000000000000000000000000000000000..3c9add36cbb9a5cd7d451e359fef63e7
 +const isPlaceholder = (item: string) => {
 +  const bracketed = BRACKETED.exec(item.trim())
 +  if (!bracketed) return false
-+  if (placeholders.has(normalize(bracketed[1]!))) return true
++  if (placeholders.has(normalize(bracketed[1]))) return true
 +  // A bracketed phrase with words reads as guidance left in place. A short
 +  // bracket such as "[config.json]" is a real path.
-+  return bracketed[1]!.includes(" ") && bracketed[1]!.length > 12
++  return bracketed[1].includes(" ") && bracketed[1].length > 12
 +}
 +
 +/** A line of an answer that carries information. */
@@ -2197,7 +2178,7 @@ index 0000000000000000000000000000000000000000..3c9add36cbb9a5cd7d451e359fef63e7
 +const stripOuterFence = (text: string) => {
 +  const trimmed = text.trim()
 +  const fenced = OUTER_FENCE.exec(trimmed)
-+  return fenced ? fenced[2]! : trimmed
++  return fenced ? fenced[2] : trimmed
 +}
 +
 +/**
@@ -2212,7 +2193,7 @@ index 0000000000000000000000000000000000000000..3c9add36cbb9a5cd7d451e359fef63e7
 +  for (const line of text.split("\n")) {
 +    const marker = FENCE.exec(line)
 +    if (fence) {
-+      if (marker && marker[1]![0] === fence[0] && marker[1]!.length >= fence.length) fence = undefined
++      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = undefined
 +      continue
 +    }
 +    if (marker) {
@@ -2221,7 +2202,7 @@ index 0000000000000000000000000000000000000000..3c9add36cbb9a5cd7d451e359fef63e7
 +    }
 +    const heading = HEADING.exec(line)
 +    if (heading) {
-+      current = { title: heading[2]!.trim(), level: heading[1]!.length, items: [] }
++      current = { title: heading[2].trim(), level: heading[1].length, items: [] }
 +      sections.push(current)
 +      continue
 +    }
@@ -2246,7 +2227,7 @@ index 0000000000000000000000000000000000000000..3c9add36cbb9a5cd7d451e359fef63e7
 +    const position = positions.get(normalize(section.title))
 +    if (position === undefined) continue
 +    if (position !== cursor) return undefined
-+    const entry = structure[position]!
++    const entry = structure[position]
 +    if (entry.depth === 0) {
 +      if (base === undefined) base = section.level
 +      else if (section.level !== base) return undefined
@@ -2273,7 +2254,7 @@ index 0000000000000000000000000000000000000000..3c9add36cbb9a5cd7d451e359fef63e7
 +  const matched = match(parse(stripOuterFence(input.text)))
 +  if (!matched) return { ok: false, reason: "sections" }
 +  if (matched.some((entry) => entry.section.items.some(isPlaceholder))) return { ok: false, reason: "placeholder" }
-+  const objective = matched[0]!
++  const objective = matched[0]
 +  if (!objective.section.items.some(isSubstantive)) return { ok: false, reason: "objective" }
 +  // The window the manual path summarizes always carries material, so an
 +  // answer that reports no work state denies a history that exists.
@@ -3018,10 +2999,10 @@ index 0000000000000000000000000000000000000000..66879d8ead77d176e95d55d343d34001
 +})
 diff --git c/packages/core/test/session-compaction-validation-0032.test.ts i/packages/core/test/session-compaction-validation-0032.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..5bbe697f2a18194db00f67a3858e2fb264b393fa
+index 0000000000000000000000000000000000000000..899ca42304ccf1c83deb8b8a30ecb6e8819538c4
 --- /dev/null
 +++ i/packages/core/test/session-compaction-validation-0032.test.ts
-@@ -0,0 +1,424 @@
+@@ -0,0 +1,432 @@
 +import { describe, expect } from "bun:test"
 +import { LLMEvent, Message, Model, type LLMRequest } from "@opencode-ai/llm"
 +import * as OpenAIChat from "@opencode-ai/llm/protocols/openai-chat"
@@ -3038,6 +3019,7 @@ index 0000000000000000000000000000000000000000..5bbe697f2a18194db00f67a3858e2fb2
 +import { SessionMessageTable, SessionTable } from "@opencode-ai/core/session/sql"
 +import { SessionSchema } from "@opencode-ai/core/session/schema"
 +import { SessionRunnerContext } from "@opencode-ai/core/session/runner/context"
++import { eq } from "drizzle-orm"
 +import { Effect, Stream } from "effect"
 +import { testEffect } from "./lib/effect"
 +
@@ -3105,6 +3087,13 @@ index 0000000000000000000000000000000000000000..5bbe697f2a18194db00f67a3858e2fb2
 +    .insert(ProjectTable)
 +    .values({ id: Project.ID.global, worktree: AbsolutePath.make("/project"), sandboxes: [] })
 +    .onConflictDoNothing()
++    .run()
++    .pipe(Effect.orDie)
++  // The seeded window is removed first, so the seed runs again with the
++  // window of the case at hand.
++  yield* db
++    .delete(SessionMessageTable)
++    .where(eq(SessionMessageTable.session_id, sessionID))
 +    .run()
 +    .pipe(Effect.orDie)
 +  yield* db
@@ -4907,10 +4896,10 @@ index 0000000000000000000000000000000000000000..48ab934430c808348c1b4fe1410b8971
 +})
 diff --git c/packages/core/test/session-operation-0032.test.ts i/packages/core/test/session-operation-0032.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..cc598c0a40cda5d2d7f6fd8a9b925c23a8933c2b
+index 0000000000000000000000000000000000000000..4955dd82caf05547927ed8f448eca863fe57639c
 --- /dev/null
 +++ i/packages/core/test/session-operation-0032.test.ts
-@@ -0,0 +1,825 @@
+@@ -0,0 +1,854 @@
 +import { describe, expect } from "bun:test"
 +import { LLMClient, LLMEvent, Model, type LLMClientShape, type LLMRequest } from "@opencode-ai/llm"
 +import * as OpenAIChat from "@opencode-ai/llm/protocols/openai-chat"
@@ -5115,6 +5104,25 @@ index 0000000000000000000000000000000000000000..cc598c0a40cda5d2d7f6fd8a9b925c23
 +  LLMEvent.stepFinish({ index: 0, reason: "stop" }),
 +  LLMEvent.finish({ reason: "stop" }),
 +]
++
++/** A provider summary that follows the template and arrives in many pieces. */
++const chunkedSummaryTurn = (marker: string, count: number): LLMEvent[] => {
++  const text = summaryTurn(marker)
++    .filter((event) => LLMEvent.is.textDelta(event))
++    .map((event) => event.text)
++    .join("")
++  const size = Math.ceil(text.length / count)
++  return [
++    LLMEvent.stepStart({ index: 0 }),
++    LLMEvent.textStart({ id: "prt_summary" }),
++    ...Array.from({ length: count }, (_, index) =>
++      LLMEvent.textDelta({ id: "prt_summary", text: text.slice(index * size, (index + 1) * size) }),
++    ),
++    LLMEvent.textEnd({ id: "prt_summary" }),
++    LLMEvent.stepFinish({ index: 0, reason: "stop" }),
++    LLMEvent.finish({ reason: "stop" }),
++  ]
++}
 +
 +/** A provider answer that does not follow the template. */
 +const invalidTurn = (): LLMEvent[] => [
@@ -5499,8 +5507,16 @@ index 0000000000000000000000000000000000000000..cc598c0a40cda5d2d7f6fd8a9b925c23
 +
 +      expect((yield* session.operation({ sessionID, operationID: first }))?.state).toBe("completed")
 +      expect((yield* session.operation({ sessionID: otherSessionID, operationID: second }))?.state).toBe("completed")
-+      expect(yield* boundaries(sessionID)).toHaveLength(1)
-+      expect(yield* boundaries(otherSessionID)).toHaveLength(1)
++      const firstBoundary = yield* boundaries(sessionID)
++      const secondBoundary = yield* boundaries(otherSessionID)
++      expect(firstBoundary).toHaveLength(1)
++      expect(secondBoundary).toHaveLength(1)
++      // Each session kept the summary of its own run: the two boundaries
++      // carry different markers, so no session received the summary the
++      // other one produced.
++      expect(firstBoundary[0]?.summary).toMatch(/FIRST|SECOND/)
++      expect(secondBoundary[0]?.summary).toMatch(/FIRST|SECOND/)
++      expect(firstBoundary[0]?.summary).not.toBe(secondBoundary[0]?.summary)
 +    }),
 +  )
 +
@@ -5589,12 +5605,14 @@ index 0000000000000000000000000000000000000000..cc598c0a40cda5d2d7f6fd8a9b925c23
 +      const session = yield* SessionV2.Service
 +      const operationID = SessionOperation.ID.create()
 +      const { published, fiber } = yield* collectProgress()
-+      responses = [summaryTurn("PROGRESS_MARKER")]
++      // The answer arrives in many pieces, so the run publishes more than one
++      // update and the numbering of the updates is observable.
++      responses = [chunkedSummaryTurn("PROGRESS_MARKER", 40)]
 +
 +      yield* session.compact({ sessionID, operationID })
 +      yield* Fiber.interrupt(fiber)
 +
-+      expect(published.length).toBeGreaterThan(0)
++      expect(published.length).toBeGreaterThan(1)
 +      // The revisions number the updates of one operation.
 +      expect(published.map((update) => update.revision)).toEqual(published.map((_, index) => index + 1))
 +      // The offset counts the characters the authority published.
@@ -6767,10 +6785,10 @@ index 0000000000000000000000000000000000000000..f89a681bc7e5e67e94daa83575612753
 +})
 diff --git c/packages/core/test/session-summary-validation.test.ts i/packages/core/test/session-summary-validation.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..d98882db494a4b8801fae83340ef52974aae0d7e
+index 0000000000000000000000000000000000000000..5d3fd8d46d9b79e70fd761c1eb39c555e55e2a38
 --- /dev/null
 +++ i/packages/core/test/session-summary-validation.test.ts
-@@ -0,0 +1,214 @@
+@@ -0,0 +1,249 @@
 +import { describe, expect, test } from "bun:test"
 +import { SessionSummary } from "@opencode-ai/core/session/summary"
 +
@@ -6861,6 +6879,41 @@ index 0000000000000000000000000000000000000000..d98882db494a4b8801fae83340ef5297
 +# Relevant Files
 +* (none)`
 +    expect(validate(variation)).toEqual({ ok: true })
++  })
++
++  test("accepts the plus bullet as an equivalent marker", () => {
++    const plus = `## Objective
+++ Continue the compaction work
++
++## Important Details
+++ (none)
++
++## Work State
++### Completed
+++ The validator landed
++
++### Active
+++ (none)
++
++### Blocked
+++ (none)
++
++## Next Move
++1. (none)
++
++## Relevant Files
+++ (none)`
++    expect(validate(plus)).toEqual({ ok: true })
++  })
++
++  test("tolerates a section the template does not name", () => {
++    const extra = VALID.replace("## Next Move", "## Notes\n- The validator ignores this section\n\n## Next Move")
++    expect(validate(extra)).toEqual({ ok: true })
++  })
++
++  test("reads a short bracket as a path", () => {
++    const path = VALID.replace("- Keep the window honest", "- The window lives in [config.json]")
++    expect(validate(path)).toEqual({ ok: true })
 +  })
 +
 +  test("accepts an answer wrapped in an outer fence", () => {

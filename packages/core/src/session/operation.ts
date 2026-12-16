@@ -120,25 +120,6 @@ export const readParams = Effect.fnUntraced(function* (
   return row?.params
 })
 
-/** Reads the ownership token of the drain that runs one operation. */
-export const readDrain = Effect.fnUntraced(function* (
-  db: DatabaseService,
-  input: { readonly sessionID: SessionSchema.ID; readonly operationID: SessionOperation.ID },
-) {
-  const row = yield* db
-    .select({ drain: SessionOperationTable.drain })
-    .from(SessionOperationTable)
-    .where(
-      and(
-        eq(SessionOperationTable.id, input.operationID),
-        eq(SessionOperationTable.session_id, input.sessionID),
-      ),
-    )
-    .get()
-    .pipe(Effect.orDie)
-  return row?.drain ?? undefined
-})
-
 /**
  * Records the completion of one operation.
  *
@@ -315,11 +296,11 @@ export const release = (operationID: string) => {
 }
 
 /**
- * Marks the running records of other owners as interrupted.
+ * Marks the running records of the session as interrupted.
  *
- * The recovery runs once the session has an exclusive owner, so a record
- * left running by a process that disappeared becomes terminal without a new
- * provider call.
+ * The recovery runs once the session has an exclusive owner, so every other
+ * attempt of that session left running belongs to an attempt that no longer
+ * runs, and it becomes terminal without a new provider call.
  */
 export const interruptOrphans = Effect.fnUntraced(function* (
   db: DatabaseService,

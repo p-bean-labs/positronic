@@ -77,8 +77,9 @@ class Llm(http.server.BaseHTTPRequestHandler):
         record = {"path": self.path, "body": json.loads(body), "headers": dict(self.headers), "scenario": None}
         with Llm.lock:
             if Llm.queue:
+                # The queue is served before the single pending answer, and the
+                # pending answer stays for the call that follows it.
                 scenario = Llm.queue.pop(0)
-                Llm.next_scenario = None
             else:
                 scenario = Llm.next_scenario
                 Llm.next_scenario = None
@@ -638,10 +639,14 @@ def main():
                   f"ghost: unexpected code {preparation_failed['properties']['code']}")
             # The toast wraps across cursor-positioned rows in the native renderer.
             guidance = preparation_failed["properties"]["message"]
-            first, rest = guidance.split(". ", 1)
-            check(read_pty(master, transcript, time.monotonic() + 10, first + ".")
-                  and read_pty(master, transcript, time.monotonic() + 2, rest.split(" ", 2)[-1]),
-                  "ghost: actionable guidance did not render in the PTY")
+            sentences = guidance.split(". ", 1)
+            if len(sentences) == 2:
+                first, rest = sentences
+                check(read_pty(master, transcript, time.monotonic() + 10, first + ".")
+                      and read_pty(master, transcript, time.monotonic() + 2, rest.split(" ", 2)[-1]),
+                      "ghost: actionable guidance did not render in the PTY")
+            else:
+                check(False, f"ghost: the guidance carries no sentence break: {guidance}")
         ghost_steps = events.of_type("session.next.step.started", state["sessionID"])[before_steps:]
         check(not ghost_steps, "ghost: a provider step started for an ineligible selection")
         check(call_count() == before_calls, "ghost: the provider was called for an ineligible selection")

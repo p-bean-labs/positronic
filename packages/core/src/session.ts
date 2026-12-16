@@ -695,7 +695,13 @@ const layer = Layer.effect(
           yield* refuse("delegated")
           return yield* new CompactRejectedError({ sessionID: input.sessionID, reason: "delegated" })
         }
-        if (!execution.claim) return yield* new OperationUnavailableError({ operation: "compact" })
+        if (!execution.claim) {
+          // The receipt is the authority of the outcome, so a request that
+          // cannot run records its refusal instead of leaving the record
+          // running until the next admission of the session.
+          yield* refuse("unavailable")
+          return yield* new OperationUnavailableError({ operation: "compact" })
+        }
         const ambient = yield* Effect.context()
         const outcome = yield* Ref.make<"compacted" | SessionOperation.Cause>("failed")
         const recorded = yield* Ref.make(false)

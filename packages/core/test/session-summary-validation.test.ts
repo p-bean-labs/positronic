@@ -90,6 +90,41 @@ describe("summary validator", () => {
     expect(validate(variation)).toEqual({ ok: true })
   })
 
+  test("accepts the plus bullet as an equivalent marker", () => {
+    const plus = `## Objective
++ Continue the compaction work
+
+## Important Details
++ (none)
+
+## Work State
+### Completed
++ The validator landed
+
+### Active
++ (none)
+
+### Blocked
++ (none)
+
+## Next Move
+1. (none)
+
+## Relevant Files
++ (none)`
+    expect(validate(plus)).toEqual({ ok: true })
+  })
+
+  test("tolerates a section the template does not name", () => {
+    const extra = VALID.replace("## Next Move", "## Notes\n- The validator ignores this section\n\n## Next Move")
+    expect(validate(extra)).toEqual({ ok: true })
+  })
+
+  test("reads a short bracket as a path", () => {
+    const path = VALID.replace("- Keep the window honest", "- The window lives in [config.json]")
+    expect(validate(path)).toEqual({ ok: true })
+  })
+
   test("accepts an answer wrapped in an outer fence", () => {
     expect(validate(`\`\`\`markdown
 ${VALID}

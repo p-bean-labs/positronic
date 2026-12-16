@@ -1700,8 +1700,16 @@ export const {
             ...(operationID ? { operationID } : {}),
           })
           if (index === -1) {
-            // The start of the compaction was not observed. The line still
-            // belongs to the boundary the provider is writing.
+            // The start of the compaction was not observed. A revision above
+            // the first one means the run began before this client saw it, so
+            // the draft lost the text that came before it and the authority is
+            // asked for the whole text instead of a partial that starts in the
+            // middle.
+            if (operationID && props.revision !== undefined && props.revision > 1) {
+              void reconcileCompaction({ sessionID: props.sessionID, operationID })
+              break
+            }
+            // The line still belongs to the boundary the provider is writing.
             upsertCompaction({
               id: operationID ?? props.messageID,
               sessionID: props.sessionID,

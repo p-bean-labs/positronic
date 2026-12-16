@@ -102,11 +102,25 @@ test("every refusal names what the operator can do next", () => {
     "conflict",
   ] as const
 
-  for (const cause of causes) {
-    const message = compactionCauseMessage(cause)
+  const messages = causes.map((cause) => compactionCauseMessage(cause))
+  // Every cause has a message of its own, so one generic sentence for all of
+  // them does not pass.
+  expect(new Set(messages).size).toBe(causes.length)
+  for (const message of messages) {
     expect(message.length).toBeGreaterThan(20)
     expect(message).toMatch(/\.$/)
   }
+  // The message names the subject of its cause.
+  expect(compactionCauseMessage("busy")).toContain("busy")
+  expect(compactionCauseMessage("delegated")).toContain("delegated")
+  expect(compactionCauseMessage("empty")).toContain("nothing new to summarize")
+  expect(compactionCauseMessage("unavailable")).toContain("model")
+  expect(compactionCauseMessage("ambiguous")).toContain("window")
+  expect(compactionCauseMessage("failed")).toContain("provider")
+  expect(compactionCauseMessage("canceled")).toContain("cancelled")
+  expect(compactionCauseMessage("lost")).toContain("changed hands")
+  expect(compactionCauseMessage("invalid")).toContain("template")
+  expect(compactionCauseMessage("conflict")).toContain("identity")
 })
 
 test("the authority refusal carries the typed cause of the line", () => {

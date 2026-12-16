@@ -14,6 +14,7 @@ import { SessionMessage } from "@opencode-ai/core/session/message"
 import { SessionMessageTable, SessionTable } from "@opencode-ai/core/session/sql"
 import { SessionSchema } from "@opencode-ai/core/session/schema"
 import { SessionRunnerContext } from "@opencode-ai/core/session/runner/context"
+import { eq } from "drizzle-orm"
 import { Effect, Stream } from "effect"
 import { testEffect } from "./lib/effect"
 
@@ -81,6 +82,13 @@ const seed = Effect.fnUntraced(function* (messages: readonly Seeded[]) {
     .insert(ProjectTable)
     .values({ id: Project.ID.global, worktree: AbsolutePath.make("/project"), sandboxes: [] })
     .onConflictDoNothing()
+    .run()
+    .pipe(Effect.orDie)
+  // The seeded window is removed first, so the seed runs again with the
+  // window of the case at hand.
+  yield* db
+    .delete(SessionMessageTable)
+    .where(eq(SessionMessageTable.session_id, sessionID))
     .run()
     .pipe(Effect.orDie)
   yield* db

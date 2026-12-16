@@ -7,7 +7,8 @@ import type { Message } from "@opencode-ai/sdk/v2"
  * the operator sent, the run the provider made, and the conclusion or the
  * refusal that ended it. The line is not a turn of the conversation: it never
  * becomes a user message nor an assistant message, and a refusal never leaves
- * a line of the transcript behind.
+ * a durable boundary behind, so the line of a refusal lives in the session
+ * that is open and does not survive its reopening.
  */
 
 /** The states a compaction line can show. */

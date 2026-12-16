@@ -72,7 +72,7 @@ const structure: readonly Expected[] = (() => {
     .flatMap((line) => {
       const heading = HEADING.exec(line)
       if (!heading) return []
-      return [{ title: normalize(heading[2]!), level: heading[1]!.length }]
+      return [{ title: normalize(heading[2]), level: heading[1].length }]
     })
   const base = Math.min(...entries.map((entry) => entry.level))
   return entries.map((entry) => ({ title: entry.title, depth: entry.level - base }))
@@ -85,7 +85,7 @@ const placeholders = new Set(
     .flatMap((line) => {
       const item = (MARKER.exec(line)?.[1] ?? line).trim()
       const bracketed = BRACKETED.exec(item)
-      return bracketed ? [normalize(bracketed[1]!)] : []
+      return bracketed ? [normalize(bracketed[1])] : []
     }),
 )
 
@@ -118,10 +118,10 @@ const isNone = (item: string) => item.trim().toLowerCase() === "(none)"
 const isPlaceholder = (item: string) => {
   const bracketed = BRACKETED.exec(item.trim())
   if (!bracketed) return false
-  if (placeholders.has(normalize(bracketed[1]!))) return true
+  if (placeholders.has(normalize(bracketed[1]))) return true
   // A bracketed phrase with words reads as guidance left in place. A short
   // bracket such as "[config.json]" is a real path.
-  return bracketed[1]!.includes(" ") && bracketed[1]!.length > 12
+  return bracketed[1].includes(" ") && bracketed[1].length > 12
 }
 
 /** A line of an answer that carries information. */
@@ -136,7 +136,7 @@ const isSubstantive = (item: string) => !isNone(item)
 const stripOuterFence = (text: string) => {
   const trimmed = text.trim()
   const fenced = OUTER_FENCE.exec(trimmed)
-  return fenced ? fenced[2]! : trimmed
+  return fenced ? fenced[2] : trimmed
 }
 
 /**
@@ -151,7 +151,7 @@ const parse = (text: string): readonly Section[] => {
   for (const line of text.split("\n")) {
     const marker = FENCE.exec(line)
     if (fence) {
-      if (marker && marker[1]![0] === fence[0] && marker[1]!.length >= fence.length) fence = undefined
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = undefined
       continue
     }
     if (marker) {
@@ -160,7 +160,7 @@ const parse = (text: string): readonly Section[] => {
     }
     const heading = HEADING.exec(line)
     if (heading) {
-      current = { title: heading[2]!.trim(), level: heading[1]!.length, items: [] }
+      current = { title: heading[2].trim(), level: heading[1].length, items: [] }
       sections.push(current)
       continue
     }
@@ -185,7 +185,7 @@ const match = (sections: readonly Section[]) => {
     const position = positions.get(normalize(section.title))
     if (position === undefined) continue
     if (position !== cursor) return undefined
-    const entry = structure[position]!
+    const entry = structure[position]
     if (entry.depth === 0) {
       if (base === undefined) base = section.level
       else if (section.level !== base) return undefined
@@ -212,7 +212,7 @@ export const validate = (input: {
   const matched = match(parse(stripOuterFence(input.text)))
   if (!matched) return { ok: false, reason: "sections" }
   if (matched.some((entry) => entry.section.items.some(isPlaceholder))) return { ok: false, reason: "placeholder" }
-  const objective = matched[0]!
+  const objective = matched[0]
   if (!objective.section.items.some(isSubstantive)) return { ok: false, reason: "objective" }
   // The window the manual path summarizes always carries material, so an
   // answer that reports no work state denies a history that exists.

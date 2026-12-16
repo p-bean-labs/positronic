@@ -557,7 +557,6 @@ def control_reconciliation_outside_page(project, other, request, attach, record,
     # CONTROL: the boundary is outside the first page of the reads, and the
     # transcript shows it anyway.
     assert wait_screen(client, "Compaction", seconds=25), screen(client.output)[-400:]
-    assert "was published" not in screen(client.output), "the client claimed a publication it cannot prove"
     boundaries = [row for row in compactions(database, session) if row.get("reason") == "manual"]
     assert boundaries, "the authority did not publish the boundary"
     rows = published_compaction(request, session)
@@ -605,7 +604,6 @@ def control_reconciliation_lost_response(project, other, request, attach, record
     # together, but the client converges by reading the receipt and the
     # boundary, so the observation waits for the summary.
     assert wait_screen(client, SUMMARY, seconds=25), screen(client.output)[-400:]
-    assert "was published" not in screen(client.output), "the client claimed a publication it cannot prove"
     record("control-reconciliation-lost-response", {
         "session": session,
         "reported": "reconciled",
@@ -641,7 +639,8 @@ def control_reconciliation_foreign(project, other, request, attach, record, prox
     # the receipt of its intent, the authority holds no record of it, and the
     # client says so without claiming a publication.
     assert wait_screen(client, "no record of this compaction", seconds=25), screen(client.output)[-400:]
-    assert "was published" not in screen(client.output), "the client claimed a publication it cannot prove"
+    # The client announced no outcome, because this request published nothing.
+    assert "reached its outcome" not in screen(client.output), "the client claimed an outcome it cannot prove"
     boundaries = [row for row in compactions(database, session) if row.get("reason") == "manual"]
     assert len(boundaries) == 1, boundaries
     record("control-reconciliation-foreign", {
@@ -678,7 +677,8 @@ def control_reconciliation_first_query(project, other, request, attach, record, 
     # CONTROL: the receipt could not be read, and the client claims nothing
     # about the boundary of another origin.
     assert wait_screen(client, "pending reconciliation", seconds=25), screen(client.output)[-400:]
-    assert "was published" not in screen(client.output), "the client claimed a publication it cannot prove"
+    # The client announced no outcome, because the receipt could not be read.
+    assert "reached its outcome" not in screen(client.output), "the client claimed an outcome it cannot prove"
     boundaries = [row for row in compactions(database, session) if row.get("reason") == "manual"]
     assert len(boundaries) == 1, boundaries
     record("control-reconciliation-first-query", {
@@ -734,11 +734,9 @@ def control_busy(project, other, request, attach, record, proxy, database, resta
     chat.Llm.next_scenario = scenario
     started = len(chat.Llm.calls)
 
-    def first():
-        request(f"/api/session/{session}/compact", method="POST", expected=204, timeout=120)
-
-    worker = threading.Thread(target=first)
-    worker.start()
+    worker, failures = in_thread(
+        lambda: request(f"/api/session/{session}/compact", method="POST", expected=204, timeout=120)
+    )
     try:
         wait_for(
             lambda: len(provider_bodies(started)) >= 1,
@@ -757,6 +755,8 @@ def control_busy(project, other, request, attach, record, proxy, database, resta
     finally:
         scenario["gate"].set()
         worker.join(timeout=120)
+    # The first compaction ran to its end, so its own failure is not hidden.
+    assert not failures, failures
 
 
 def control_empty(project, other, request, attach, record, proxy, database, restart):
@@ -1114,11 +1114,21 @@ def control_parallel_session(project, other, request, attach, record, proxy, dat
     failures = [error for _, errors in workers for error in errors]
     assert not failures, failures
     assert len(provider_bodies(started)) == 2, provider_bodies(started)
+    markers = []
     for session in (first, second):
         recorded = receipts(database, session)
         assert len(recorded) == 1, recorded
         assert recorded[0]["state"] == "completed", recorded
-        assert len(manual_boundaries(database, session)) == 1, manual_boundaries(database, session)
+        boundaries = manual_boundaries(database, session)
+        assert len(boundaries) == 1, boundaries
+        markers.append(boundaries[0].get("summary", ""))
+    # Each session kept the summary of its own run: the two boundaries carry
+    # different markers, so no session received the summary of the other.
+    carried = sorted(
+        "plan32-summary-first" if "plan32-summary-first" in marker else "plan32-summary-second"
+        for marker in markers
+    )
+    assert carried == ["plan32-summary-first", "plan32-summary-second"], carried
     record("control-parallel-session", {
         "sessions": [first, second],
         "providerCalls": len(provider_bodies(started)),
@@ -1406,7 +1416,10 @@ def control_loss_after_commit(project, other, request, attach, record, proxy, da
     # The client asks the authority for the receipt of its intent and the
     # receipt names the boundary that was published.
     assert wait_screen(client, SUMMARY, seconds=30), screen(client.output)[-400:]
-    assert "was published" not in screen(client.output), "the client claimed a publication it cannot prove"
+    assert any(
+        call["route"].startswith(f"/api/session/{session}/operation/")
+        for call in proxy.calls
+    ), "the client did not ask the authority for the receipt of its intent"
     recorded = receipts(database, session)
     assert len(recorded) == 1, recorded
     assert recorded[0]["state"] == "completed", recorded
@@ -1799,6 +1812,14 @@ SCENARIOS = (
 def qualify(root, project, other, request, attach, record, proxy, database, bun, restart=None):
     baseline(root, record, bun)
     selected = os.environ.get("POSITRONIC_PLAN32_SCENARIOS", "")
+    clients = []
+
+    def tracked_attach(*args, **kwargs):
+        """The client of a scenario, so the scenario can close it with itself."""
+        client = attach(*args, **kwargs)
+        clients.append(client)
+        return client
+
     for label, scenario in SCENARIOS:
         if selected and label not in selected.split(","):
             continue
@@ -1808,8 +1829,13 @@ def qualify(root, project, other, request, attach, record, proxy, database, bun,
         chat.Llm.queue = []
         chat.Llm.next_scenario = None
         try:
-            scenario(project, other, request, attach, record, proxy, database, restart)
+            scenario(project, other, request, tracked_attach, record, proxy, database, restart)
         finally:
+            # The clients of the scenario are closed with it, so the run does
+            # not keep the TUI of every scenario alive.
+            for client in clients:
+                client.close()
+            clients.clear()
             with (root / "provider-calls.jsonl").open("a") as log:
                 for call in chat.Llm.calls[started:]:
                     log.write(json.dumps({"scenario": label, "path": call["path"], "body": call["body"]}) + "\n")

@@ -22623,10 +22623,10 @@ index 0000000000000000000000000000000000000000..cd954c47c737c602028e92529c9e445e
 +}
 diff --git c/packages/tui/src/util/compaction.ts i/packages/tui/src/util/compaction.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..0e49fba93e54444f03409a561b041d07fd17aa95
+index 0000000000000000000000000000000000000000..43754d00f4019e886c8882d1763c1da22ce3e337
 --- /dev/null
 +++ i/packages/tui/src/util/compaction.ts
-@@ -0,0 +1,290 @@
+@@ -0,0 +1,291 @@
 +import type { Message } from "@opencode-ai/sdk/v2"
 +
 +/**
@@ -22636,7 +22636,8 @@ index 0000000000000000000000000000000000000000..0e49fba93e54444f03409a561b041d07
 + * the operator sent, the run the provider made, and the conclusion or the
 + * refusal that ended it. The line is not a turn of the conversation: it never
 + * becomes a user message nor an assistant message, and a refusal never leaves
-+ * a line of the transcript behind.
++ * a durable boundary behind, so the line of a refusal lives in the session
++ * that is open and does not survive its reopening.
 + */
 +
 +/** The states a compaction line can show. */
@@ -46673,10 +46674,10 @@ index 0000000000000000000000000000000000000000..0f5cd8d9ef1da2dcac722d9e7d17be9c
 +})
 diff --git c/packages/tui/test/routes/session-compaction-line-0032.test.tsx i/packages/tui/test/routes/session-compaction-line-0032.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..c83bb8488f9b6b3dcf6dde43332a3cbc2feaf8f0
+index 0000000000000000000000000000000000000000..621a67ba47b46caff41edd5e37849db0f44a07fb
 --- /dev/null
 +++ i/packages/tui/test/routes/session-compaction-line-0032.test.tsx
-@@ -0,0 +1,341 @@
+@@ -0,0 +1,355 @@
 +/** @jsxImportSource @opentui/solid */
 +/**
 + * Plan 32, phase 3.
@@ -46781,11 +46782,25 @@ index 0000000000000000000000000000000000000000..c83bb8488f9b6b3dcf6dde43332a3cbc
 +    "conflict",
 +  ] as const
 +
-+  for (const cause of causes) {
-+    const message = compactionCauseMessage(cause)
++  const messages = causes.map((cause) => compactionCauseMessage(cause))
++  // Every cause has a message of its own, so one generic sentence for all of
++  // them does not pass.
++  expect(new Set(messages).size).toBe(causes.length)
++  for (const message of messages) {
 +    expect(message.length).toBeGreaterThan(20)
 +    expect(message).toMatch(/\.$/)
 +  }
++  // The message names the subject of its cause.
++  expect(compactionCauseMessage("busy")).toContain("busy")
++  expect(compactionCauseMessage("delegated")).toContain("delegated")
++  expect(compactionCauseMessage("empty")).toContain("nothing new to summarize")
++  expect(compactionCauseMessage("unavailable")).toContain("model")
++  expect(compactionCauseMessage("ambiguous")).toContain("window")
++  expect(compactionCauseMessage("failed")).toContain("provider")
++  expect(compactionCauseMessage("canceled")).toContain("cancelled")
++  expect(compactionCauseMessage("lost")).toContain("changed hands")
++  expect(compactionCauseMessage("invalid")).toContain("template")
++  expect(compactionCauseMessage("conflict")).toContain("identity")
 +})
 +
 +test("the authority refusal carries the typed cause of the line", () => {
@@ -47020,10 +47035,10 @@ index 0000000000000000000000000000000000000000..c83bb8488f9b6b3dcf6dde43332a3cbc
 +})
 diff --git c/packages/tui/test/routes/session-compaction-reconcile-0032.test.tsx i/packages/tui/test/routes/session-compaction-reconcile-0032.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..667392b9a7236c9a61a1f12bb9535c270d8713fd
+index 0000000000000000000000000000000000000000..1ec9454d9799313514aeb212a6dc4c6267e9b864
 --- /dev/null
 +++ i/packages/tui/test/routes/session-compaction-reconcile-0032.test.tsx
-@@ -0,0 +1,533 @@
+@@ -0,0 +1,535 @@
 +/** @jsxImportSource @opentui/solid */
 +/**
 + * Plan 32, phase 4.
@@ -47497,7 +47512,9 @@ index 0000000000000000000000000000000000000000..667392b9a7236c9a61a1f12bb9535c27
 +        properties: { timestamp: 14, sessionID, messageID, reason: "manual", operation },
 +      },
 +    })
-+    await wait(() => compactionOf(sync.data.message[sessionID])?.time.updated === 12)
++    // The wait proves the late events were applied: the late start moves the
++    // line to the moment it carries, and the line keeps its outcome.
++    await wait(() => compactionOf(sync.data.message[sessionID])?.time.updated === 14)
 +
 +    const rows = sync.data.message[sessionID] ?? []
 +    expect(rows).toHaveLength(1)

@@ -471,7 +471,9 @@ test("a terminal outcome prevails over the events that arrive late", async () =>
         properties: { timestamp: 14, sessionID, messageID, reason: "manual", operation },
       },
     })
-    await wait(() => compactionOf(sync.data.message[sessionID])?.time.updated === 12)
+    // The wait proves the late events were applied: the late start moves the
+    // line to the moment it carries, and the line keeps its outcome.
+    await wait(() => compactionOf(sync.data.message[sessionID])?.time.updated === 14)
 
     const rows = sync.data.message[sessionID] ?? []
     expect(rows).toHaveLength(1)
