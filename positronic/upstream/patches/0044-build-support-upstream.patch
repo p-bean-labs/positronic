@@ -2611,7 +2611,7 @@ index 27ec3d81ba2c050574feb0b9bbd37d2969c492cd..97edf5aa3f0cb63b4d02ea401542bca3
              declaredStatuses: [404, 400, 401],
              empty: true,
 diff --git c/packages/client/src/generated/types.ts i/packages/client/src/generated/types.ts
-index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40b55c85f5 100644
+index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1528eb733 100644
 --- c/packages/client/src/generated/types.ts
 +++ i/packages/client/src/generated/types.ts
 @@ -25,6 +25,15 @@ export type InvalidCursorError = { readonly _tag: "InvalidCursorError"; readonly
@@ -2727,7 +2727,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
  
  export type SessionsGetInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
  
-@@ -477,15 +500,55 @@ export type SessionsPromptOutput = {
+@@ -477,15 +500,56 @@ export type SessionsPromptOutput = {
        }>
      }
      readonly delivery: "steer" | "queue"
@@ -2777,6 +2777,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
 +      | "lost"
 +      | "invalid"
 +    readonly messageID?: string
++    readonly progress?: { readonly revision: number; readonly offset: number; readonly text: string }
 +    readonly time: { readonly created: number; readonly updated: number; readonly completed?: number }
 +  }
 +}["data"]
@@ -2784,7 +2785,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
  export type SessionsWaitInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
  
  export type SessionsWaitOutput = void
-@@ -586,6 +649,8 @@ export type SessionsContextOutput = {
+@@ -586,6 +650,8 @@ export type SessionsContextOutput = {
          readonly time: { readonly created: number; readonly completed?: number }
          readonly type: "assistant"
          readonly agent: string
@@ -2793,7 +2794,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
          readonly model: { readonly id: string; readonly providerID: string; readonly variant?: string }
          readonly content: ReadonlyArray<
            | { readonly type: "text"; readonly id: string; readonly text: string }
-@@ -642,7 +707,56 @@ export type SessionsContextOutput = {
+@@ -642,7 +708,56 @@ export type SessionsContextOutput = {
                        | { readonly type: "file"; readonly uri: string; readonly mime: string; readonly name?: string }
                      >
                      readonly structured: { readonly [x: string]: JsonValue }
@@ -2851,7 +2852,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
                      readonly result?: JsonValue
                    }
                readonly time: {
-@@ -662,7 +776,55 @@ export type SessionsContextOutput = {
+@@ -662,7 +777,55 @@ export type SessionsContextOutput = {
            readonly reasoning: number
            readonly cache: { readonly read: number; readonly write: number }
          }
@@ -2908,7 +2909,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
        }
      | {
          readonly type: "compaction"
-@@ -723,6 +885,25 @@ export type SessionsHistoryOutput = {
+@@ -723,6 +886,25 @@ export type SessionsHistoryOutput = {
            readonly subdirectory?: string
          }
        }
@@ -2934,7 +2935,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
      | {
          readonly id: string
          readonly metadata?: { readonly [x: string]: JsonValue }
-@@ -748,6 +929,16 @@ export type SessionsHistoryOutput = {
+@@ -748,6 +930,16 @@ export type SessionsHistoryOutput = {
              }>
            }
            readonly delivery: "steer" | "queue"
@@ -2951,7 +2952,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
          }
        }
      | {
-@@ -775,8 +966,60 @@ export type SessionsHistoryOutput = {
+@@ -775,8 +967,60 @@ export type SessionsHistoryOutput = {
              }>
            }
            readonly delivery: "steer" | "queue"
@@ -3012,7 +3013,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
      | {
          readonly id: string
          readonly metadata?: { readonly [x: string]: JsonValue }
-@@ -842,6 +1085,8 @@ export type SessionsHistoryOutput = {
+@@ -842,6 +1086,8 @@ export type SessionsHistoryOutput = {
            readonly assistantMessageID: string
            readonly agent: string
            readonly model: { readonly id: string; readonly providerID: string; readonly variant?: string }
@@ -3021,7 +3022,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
            readonly snapshot?: string
          }
        }
-@@ -877,7 +1122,55 @@ export type SessionsHistoryOutput = {
+@@ -877,7 +1123,55 @@ export type SessionsHistoryOutput = {
            readonly timestamp: number
            readonly sessionID: string
            readonly assistantMessageID: string
@@ -3078,7 +3079,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
          }
        }
      | {
-@@ -918,6 +1211,16 @@ export type SessionsHistoryOutput = {
+@@ -918,6 +1212,16 @@ export type SessionsHistoryOutput = {
            readonly sessionID: string
            readonly assistantMessageID: string
            readonly callID: string
@@ -3095,7 +3096,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
            readonly name: string
          }
        }
-@@ -932,6 +1235,16 @@ export type SessionsHistoryOutput = {
+@@ -932,6 +1236,16 @@ export type SessionsHistoryOutput = {
            readonly sessionID: string
            readonly assistantMessageID: string
            readonly callID: string
@@ -3112,7 +3113,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
            readonly text: string
          }
        }
-@@ -946,6 +1259,16 @@ export type SessionsHistoryOutput = {
+@@ -946,6 +1260,16 @@ export type SessionsHistoryOutput = {
            readonly sessionID: string
            readonly assistantMessageID: string
            readonly callID: string
@@ -3129,7 +3130,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
            readonly tool: string
            readonly input: { readonly [x: string]: JsonValue }
            readonly provider: {
-@@ -965,6 +1288,16 @@ export type SessionsHistoryOutput = {
+@@ -965,6 +1289,16 @@ export type SessionsHistoryOutput = {
            readonly sessionID: string
            readonly assistantMessageID: string
            readonly callID: string
@@ -3146,7 +3147,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
            readonly structured: { readonly [x: string]: JsonValue }
            readonly content: ReadonlyArray<
              | { readonly type: "text"; readonly text: string }
-@@ -983,6 +1316,16 @@ export type SessionsHistoryOutput = {
+@@ -983,6 +1317,16 @@ export type SessionsHistoryOutput = {
            readonly sessionID: string
            readonly assistantMessageID: string
            readonly callID: string
@@ -3163,7 +3164,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
            readonly structured: { readonly [x: string]: JsonValue }
            readonly content: ReadonlyArray<
              | { readonly type: "text"; readonly text: string }
-@@ -1007,7 +1350,71 @@ export type SessionsHistoryOutput = {
+@@ -1007,7 +1351,71 @@ export type SessionsHistoryOutput = {
            readonly sessionID: string
            readonly assistantMessageID: string
            readonly callID: string
@@ -3236,7 +3237,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
            readonly result?: JsonValue
            readonly provider: {
              readonly executed: boolean
-@@ -1075,6 +1482,17 @@ export type SessionsHistoryOutput = {
+@@ -1075,6 +1483,17 @@ export type SessionsHistoryOutput = {
            readonly sessionID: string
            readonly messageID: string
            readonly reason: "auto" | "manual"
@@ -3254,7 +3255,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
          }
        }
      | {
-@@ -1090,6 +1508,71 @@ export type SessionsHistoryOutput = {
+@@ -1090,6 +1509,71 @@ export type SessionsHistoryOutput = {
            readonly reason: "auto" | "manual"
            readonly text: string
            readonly recent: string
@@ -3326,7 +3327,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
          }
        }
      | {
-@@ -1181,6 +1664,25 @@ export type SessionsEventsOutput =
+@@ -1181,6 +1665,25 @@ export type SessionsEventsOutput =
          readonly subdirectory?: string
        }
      }
@@ -3352,7 +3353,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
    | {
        readonly id: string
        readonly metadata?: { readonly [x: string]: unknown }
-@@ -1206,6 +1708,11 @@ export type SessionsEventsOutput =
+@@ -1206,6 +1709,11 @@ export type SessionsEventsOutput =
            }>
          }
          readonly delivery: "steer" | "queue"
@@ -3364,7 +3365,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
        }
      }
    | {
-@@ -1233,8 +1740,55 @@ export type SessionsEventsOutput =
+@@ -1233,8 +1741,55 @@ export type SessionsEventsOutput =
            }>
          }
          readonly delivery: "steer" | "queue"
@@ -3420,7 +3421,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
    | {
        readonly id: string
        readonly metadata?: { readonly [x: string]: unknown }
-@@ -1300,6 +1854,8 @@ export type SessionsEventsOutput =
+@@ -1300,6 +1855,8 @@ export type SessionsEventsOutput =
          readonly assistantMessageID: string
          readonly agent: string
          readonly model: { readonly id: string; readonly providerID: string; readonly variant?: string }
@@ -3429,7 +3430,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
          readonly snapshot?: string
        }
      }
-@@ -1335,7 +1891,55 @@ export type SessionsEventsOutput =
+@@ -1335,7 +1892,55 @@ export type SessionsEventsOutput =
          readonly timestamp: number
          readonly sessionID: string
          readonly assistantMessageID: string
@@ -3486,7 +3487,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
        }
      }
    | {
-@@ -1376,6 +1980,11 @@ export type SessionsEventsOutput =
+@@ -1376,6 +1981,11 @@ export type SessionsEventsOutput =
          readonly sessionID: string
          readonly assistantMessageID: string
          readonly callID: string
@@ -3498,7 +3499,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
          readonly name: string
        }
      }
-@@ -1390,6 +1999,11 @@ export type SessionsEventsOutput =
+@@ -1390,6 +2000,11 @@ export type SessionsEventsOutput =
          readonly sessionID: string
          readonly assistantMessageID: string
          readonly callID: string
@@ -3510,7 +3511,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
          readonly text: string
        }
      }
-@@ -1404,6 +2018,11 @@ export type SessionsEventsOutput =
+@@ -1404,6 +2019,11 @@ export type SessionsEventsOutput =
          readonly sessionID: string
          readonly assistantMessageID: string
          readonly callID: string
@@ -3522,7 +3523,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
          readonly tool: string
          readonly input: { readonly [x: string]: unknown }
          readonly provider: {
-@@ -1423,6 +2042,11 @@ export type SessionsEventsOutput =
+@@ -1423,6 +2043,11 @@ export type SessionsEventsOutput =
          readonly sessionID: string
          readonly assistantMessageID: string
          readonly callID: string
@@ -3534,7 +3535,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
          readonly structured: { readonly [x: string]: unknown }
          readonly content: ReadonlyArray<
            | { readonly type: "text"; readonly text: string }
-@@ -1441,6 +2065,11 @@ export type SessionsEventsOutput =
+@@ -1441,6 +2066,11 @@ export type SessionsEventsOutput =
          readonly sessionID: string
          readonly assistantMessageID: string
          readonly callID: string
@@ -3546,7 +3547,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
          readonly structured: { readonly [x: string]: unknown }
          readonly content: ReadonlyArray<
            | { readonly type: "text"; readonly text: string }
-@@ -1465,7 +2094,66 @@ export type SessionsEventsOutput =
+@@ -1465,7 +2095,66 @@ export type SessionsEventsOutput =
          readonly sessionID: string
          readonly assistantMessageID: string
          readonly callID: string
@@ -3614,7 +3615,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
          readonly result?: unknown
          readonly provider: {
            readonly executed: boolean
-@@ -1533,6 +2221,17 @@ export type SessionsEventsOutput =
+@@ -1533,6 +2222,17 @@ export type SessionsEventsOutput =
          readonly sessionID: string
          readonly messageID: string
          readonly reason: "auto" | "manual"
@@ -3632,7 +3633,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
        }
      }
    | {
-@@ -1548,6 +2247,71 @@ export type SessionsEventsOutput =
+@@ -1548,6 +2248,71 @@ export type SessionsEventsOutput =
          readonly reason: "auto" | "manual"
          readonly text: string
          readonly recent: string
@@ -3704,7 +3705,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
        }
      }
    | {
-@@ -1591,7 +2355,10 @@ export type SessionsEventsOutput =
+@@ -1591,7 +2356,10 @@ export type SessionsEventsOutput =
        readonly data: { readonly timestamp: number; readonly sessionID: string; readonly messageID: string }
      }
  
@@ -3716,7 +3717,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
  
  export type SessionsInterruptOutput = void
  
-@@ -1664,6 +2431,8 @@ export type SessionsMessageOutput = {
+@@ -1664,6 +2432,8 @@ export type SessionsMessageOutput = {
          readonly time: { readonly created: number; readonly completed?: number }
          readonly type: "assistant"
          readonly agent: string
@@ -3725,7 +3726,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
          readonly model: { readonly id: string; readonly providerID: string; readonly variant?: string }
          readonly content: ReadonlyArray<
            | { readonly type: "text"; readonly id: string; readonly text: string }
-@@ -1720,7 +2489,56 @@ export type SessionsMessageOutput = {
+@@ -1720,7 +2490,56 @@ export type SessionsMessageOutput = {
                        | { readonly type: "file"; readonly uri: string; readonly mime: string; readonly name?: string }
                      >
                      readonly structured: { readonly [x: string]: JsonValue }
@@ -3783,7 +3784,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
                      readonly result?: JsonValue
                    }
                readonly time: {
-@@ -1740,7 +2558,55 @@ export type SessionsMessageOutput = {
+@@ -1740,7 +2559,55 @@ export type SessionsMessageOutput = {
            readonly reasoning: number
            readonly cache: { readonly read: number; readonly write: number }
          }
@@ -3840,7 +3841,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
        }
      | {
          readonly type: "compaction"
-@@ -1836,6 +2702,8 @@ export type MessagesListOutput = {
+@@ -1836,6 +2703,8 @@ export type MessagesListOutput = {
          readonly time: { readonly created: number; readonly completed?: number }
          readonly type: "assistant"
          readonly agent: string
@@ -3849,7 +3850,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
          readonly model: { readonly id: string; readonly providerID: string; readonly variant?: string }
          readonly content: ReadonlyArray<
            | { readonly type: "text"; readonly id: string; readonly text: string }
-@@ -1892,7 +2760,56 @@ export type MessagesListOutput = {
+@@ -1892,7 +2761,56 @@ export type MessagesListOutput = {
                        | { readonly type: "file"; readonly uri: string; readonly mime: string; readonly name?: string }
                      >
                      readonly structured: { readonly [x: string]: JsonValue }
@@ -3907,7 +3908,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..74044bb9ee7f6aaeee8b3bd5ca99ef40
                      readonly result?: JsonValue
                    }
                readonly time: {
-@@ -1912,7 +2829,55 @@ export type MessagesListOutput = {
+@@ -1912,7 +2830,55 @@ export type MessagesListOutput = {
            readonly reasoning: number
            readonly cache: { readonly read: number; readonly write: number }
          }
@@ -5447,7 +5448,7 @@ index 25d776284fd6bf2ce311699708239943f65416e8..313262fef981325c13f25cfe47069f2c
  export const Effect = Schema.Literals(["allow", "deny", "ask"]).annotate({ identifier: "PermissionV2.Effect" })
  export type Effect = typeof Effect.Type
 diff --git c/packages/schema/src/session-event.ts i/packages/schema/src/session-event.ts
-index 3a559c3e38a401218ac36e3f79051172df4dbe3d..c6aa2cf29716f724e3805a0d40f850d204266592 100644
+index 3a559c3e38a401218ac36e3f79051172df4dbe3d..2dd41c4068929a14542a5da328184fa45be7f70a 100644
 --- c/packages/schema/src/session-event.ts
 +++ i/packages/schema/src/session-event.ts
 @@ -11,6 +11,8 @@ import { FileAttachment, Prompt } from "./prompt"
@@ -5596,7 +5597,20 @@ index 3a559c3e38a401218ac36e3f79051172df4dbe3d..c6aa2cf29716f724e3805a0d40f850d2
      },
    })
    export type Started = typeof Started.Type
-@@ -426,9 +498,34 @@ export namespace Compaction {
+@@ -413,6 +485,12 @@ export namespace Compaction {
+       ...Base,
+       messageID: SessionMessage.ID,
+       text: Schema.String,
++      /** The revision of this update. Absent when the authority does not number its updates. */
++      revision: Schema.Finite.pipe(optional),
++      /** The number of characters the authority published up to this update. */
++      offset: Schema.Finite.pipe(optional),
++      /** The admission of the operator intent. Absent when the compaction carries no operator intent. */
++      operation: SessionOperation.Admission.pipe(optional),
+     },
+   })
+   export type Delta = typeof Delta.Type
+@@ -426,9 +504,34 @@ export namespace Compaction {
        reason: Started.data.fields.reason,
        text: Schema.String,
        recent: Schema.String,
@@ -5631,7 +5645,7 @@ index 3a559c3e38a401218ac36e3f79051172df4dbe3d..c6aa2cf29716f724e3805a0d40f850d2
  }
  
  export namespace RevertEvent {
-@@ -449,8 +546,12 @@ export const DurableDefinitions = Event.inventory(
+@@ -449,8 +552,12 @@ export const DurableDefinitions = Event.inventory(
    AgentSwitched,
    ModelSwitched,
    Moved,
@@ -5644,7 +5658,7 @@ index 3a559c3e38a401218ac36e3f79051172df4dbe3d..c6aa2cf29716f724e3805a0d40f850d2
    ContextUpdated,
    Synthetic,
    Shell.Started,
-@@ -471,6 +572,8 @@ export const DurableDefinitions = Event.inventory(
+@@ -471,6 +578,8 @@ export const DurableDefinitions = Event.inventory(
    Retried,
    Compaction.Started,
    Compaction.Ended,
@@ -5653,7 +5667,7 @@ index 3a559c3e38a401218ac36e3f79051172df4dbe3d..c6aa2cf29716f724e3805a0d40f850d2
    RevertEvent.Staged,
    RevertEvent.Cleared,
    RevertEvent.Committed,
-@@ -480,8 +583,12 @@ export const Definitions = Event.inventory(
+@@ -480,8 +589,12 @@ export const Definitions = Event.inventory(
    AgentSwitched,
    ModelSwitched,
    Moved,
@@ -5666,7 +5680,7 @@ index 3a559c3e38a401218ac36e3f79051172df4dbe3d..c6aa2cf29716f724e3805a0d40f850d2
    ContextUpdated,
    Synthetic,
    Shell.Started,
-@@ -506,6 +613,8 @@ export const Definitions = Event.inventory(
+@@ -506,6 +619,8 @@ export const Definitions = Event.inventory(
    Compaction.Started,
    Compaction.Delta,
    Compaction.Ended,

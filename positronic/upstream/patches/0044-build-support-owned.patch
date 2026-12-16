@@ -2808,10 +2808,10 @@ index 0000000000000000000000000000000000000000..9bbca47dfdb21fdcc1ad929c15ba7802
 +}, 60_000)
 diff --git c/packages/schema/src/session-operation.ts i/packages/schema/src/session-operation.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..9cef3b66eae5473a6957399329c0059226efad69
+index 0000000000000000000000000000000000000000..3278665e6ea0839e1f329269d51f2be7e32164b0
 --- /dev/null
 +++ i/packages/schema/src/session-operation.ts
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,114 @@
 +export * as SessionOperation from "./session-operation"
 +
 +import { Schema } from "effect"
@@ -2889,6 +2889,25 @@ index 0000000000000000000000000000000000000000..9cef3b66eae5473a6957399329c00592
 +})
 +export type Admission = typeof Admission.Type
 +
++/**
++ * The progress of one running operation.
++ *
++ * The progress is transient. It lives in the memory of the authority while
++ * the run is alive and it never reaches the database, because a delta of
++ * the provider is not a record. The revision numbers the updates of one
++ * operation and the offset counts the characters the authority published, so
++ * a client ignores a duplicate and notices a gap.
++ */
++export const Progress = Schema.Struct({
++  /** The revision of the last update the authority published. */
++  revision: Schema.Finite,
++  /** The number of characters the authority published so far. */
++  offset: Schema.Finite,
++  /** The text the authority published so far. */
++  text: Schema.String,
++})
++export type Progress = typeof Progress.Type
++
 +/** The minimal receipt of one recorded operation. */
 +export const Record = Schema.Struct({
 +  sessionID: SessionID,
@@ -2898,6 +2917,8 @@ index 0000000000000000000000000000000000000000..9cef3b66eae5473a6957399329c00592
 +  cause: Cause.pipe(optional),
 +  /** The boundary message published by a completed operation. */
 +  messageID: SessionMessage.ID.pipe(optional),
++  /** The live progress of a running operation, when the authority still holds the run. */
++  progress: Progress.pipe(optional),
 +  time: Schema.Struct({
 +    created: DateTimeUtcFromMillis,
 +    updated: DateTimeUtcFromMillis,

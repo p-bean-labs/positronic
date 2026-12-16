@@ -4,7 +4,12 @@ import { Spinner } from "../../component/spinner"
 import { useTheme } from "../../context/theme"
 import { SplitBorder } from "../../ui/border"
 import { Locale } from "../../util/locale"
-import { compactionCauseMessage, compactionStateLabel, type CompactionRow } from "../../util/compaction"
+import {
+  compactionCauseMessage,
+  compactionPendingMessage,
+  compactionStateLabel,
+  type CompactionRow,
+} from "../../util/compaction"
 
 /** The id of the line in the transcript, so the route and the tests find it. */
 export function compactionDOMID(id: string) {
@@ -34,8 +39,7 @@ export function CompactionLine(props: { row: CompactionRow }) {
     if (state() === "running") return props.row.draft
     if (state() === "failed" || state() === "cancelled")
       return props.row.cause ? compactionCauseMessage(props.row.cause) : undefined
-    if (state() === "pending")
-      return "The result of this compaction is not known yet. It waits for the reconciliation with the authority that received it."
+    if (state() === "pending") return compactionPendingMessage(props.row.retryable === true)
     return "The request was sent. The authority has not admitted it yet."
   })
 

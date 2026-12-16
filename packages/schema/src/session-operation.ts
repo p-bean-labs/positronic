@@ -75,6 +75,25 @@ export const Admission = Schema.Struct({
 })
 export type Admission = typeof Admission.Type
 
+/**
+ * The progress of one running operation.
+ *
+ * The progress is transient. It lives in the memory of the authority while
+ * the run is alive and it never reaches the database, because a delta of
+ * the provider is not a record. The revision numbers the updates of one
+ * operation and the offset counts the characters the authority published, so
+ * a client ignores a duplicate and notices a gap.
+ */
+export const Progress = Schema.Struct({
+  /** The revision of the last update the authority published. */
+  revision: Schema.Finite,
+  /** The number of characters the authority published so far. */
+  offset: Schema.Finite,
+  /** The text the authority published so far. */
+  text: Schema.String,
+})
+export type Progress = typeof Progress.Type
+
 /** The minimal receipt of one recorded operation. */
 export const Record = Schema.Struct({
   sessionID: SessionID,
@@ -84,6 +103,8 @@ export const Record = Schema.Struct({
   cause: Cause.pipe(optional),
   /** The boundary message published by a completed operation. */
   messageID: SessionMessage.ID.pipe(optional),
+  /** The live progress of a running operation, when the authority still holds the run. */
+  progress: Progress.pipe(optional),
   time: Schema.Struct({
     created: DateTimeUtcFromMillis,
     updated: DateTimeUtcFromMillis,

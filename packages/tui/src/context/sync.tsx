@@ -40,12 +40,14 @@ import { operationFromStructured } from "../util/operation"
 import { toolDisplayMetadata } from "../util/tool-display"
 import {
   compactionIndex,
+  compactionProgress,
   mergeCompaction,
   type CompactionCause,
   type CompactionRow,
   type CompactionState,
   type TranscriptRow,
 } from "../util/compaction"
+import { CompactionReconcile } from "../util/compaction-reconcile"
 
 type PendingQuestion = QuestionRequest & { source?: "v2" }
 
@@ -757,6 +759,155 @@ export const {
         return
       }
       setStore("message", row.sessionID, [...messages, row].sort(compareMessage))
+    }
+
+    /** Removes the line of one operation. */
+    const removeCompaction = (input: { sessionID: string; operationID: string }) => {
+      const messages = store.message[input.sessionID] ?? []
+      const index = compactionIndex(messages, {
+        id: input.operationID,
+        operationID: input.operationID,
+      })
+      if (index === -1) return
+      setStore(
+        "message",
+        input.sessionID,
+        produce((draft) => {
+          draft.splice(index, 1)
+        }),
+      )
+    }
+
+    /**
+     * Applies the outcome the authority reported for one operation.
+     *
+     * The receipt is the authority of the outcome. A receipt that is absent
+     * in a session that exists allows a retry with the same identity, and a
+     * read that said nothing about the operation leaves the line waiting.
+     */
+    const applyCompactionOutcome = (
+      input: { sessionID: string; operationID: string },
+      outcome: CompactionReconcile.Outcome,
+      boundary?: CompactionRow,
+    ) => {
+      const now = Date.now()
+      const base = {
+        id: input.operationID,
+        sessionID: input.sessionID,
+        role: "compaction" as const,
+        reason: "manual" as const,
+        operationID: input.operationID,
+      }
+      if (outcome.type === "session-gone") {
+        removeCompaction(input)
+        return
+      }
+      if (outcome.type === "unknown") {
+        upsertCompaction({ ...base, state: "pending", time: { created: now, updated: now } })
+        return
+      }
+      if (outcome.type === "absent") {
+        upsertCompaction({
+          ...base,
+          state: "pending",
+          retryable: true,
+          time: { created: now, updated: now },
+        })
+        return
+      }
+      if (outcome.type === "completed") {
+        // The boundary carries the accepted summary, and the receipt names it.
+        // The line reaches its conclusion with the summary it published, in a
+        // single change, so the transcript never shows a conclusion without
+        // the text that concluded it.
+        upsertCompaction({
+          ...base,
+          state: "completed",
+          ...(outcome.messageID ? { messageID: outcome.messageID } : {}),
+          ...(boundary?.summary ? { summary: boundary.summary } : {}),
+          ...(boundary?.recent ? { recent: boundary.recent } : {}),
+          time: { created: now, updated: now, completed: now },
+        })
+        return
+      }
+      if (outcome.type === "failed" || outcome.type === "cancelled") {
+        upsertCompaction({
+          ...base,
+          state: outcome.type,
+          cause: outcome.cause,
+          time: { created: now, updated: now, completed: now },
+        })
+        return
+      }
+      // The run is alive. The authority holds the text it published so far,
+      // so the draft of the line resumes from that snapshot.
+      upsertCompaction({
+        ...base,
+        state: "running",
+        ...(outcome.text !== undefined ? { draft: outcome.text } : {}),
+        ...(outcome.revision !== undefined ? { revision: outcome.revision } : {}),
+        ...(outcome.offset !== undefined ? { offset: outcome.offset } : {}),
+        time: { created: now, updated: now },
+      })
+    }
+
+    /**
+     * Reads the boundary of one operation.
+     *
+     * The boundary carries the accepted summary, and it is the same line the
+     * receipt names.
+     */
+    const readBoundary = async (sessionID: string, messageID: string) => {
+      try {
+        const result = await sdk.client.v2.session.message({ sessionID, messageID })
+        const adapted = result.data?.data ? adaptV2Message(sessionID, result.data.data) : undefined
+        return adapted?.info.role === "compaction" ? adapted.info : undefined
+      } catch (error) {
+        console.debug("TUI could not read the boundary of the compaction", {
+          sessionID,
+          messageID,
+          error: String(error),
+        })
+        return undefined
+      }
+    }
+
+    /**
+     * Reads the receipt of one operation and applies it to the line.
+     *
+     * The read is the only way the client learns the outcome of an intent
+     * whose response it lost. A read that fails says nothing about the
+     * operation, so the line keeps waiting and the request is never resent
+     * on its own.
+     */
+    const reconcileCompaction = async (input: { sessionID: string; operationID: string }) => {
+      let outcome: CompactionReconcile.Outcome = { type: "unknown" }
+      try {
+        const result = await sdk.client.v2.session.operation({
+          sessionID: input.sessionID,
+          operationID: input.operationID,
+        })
+        outcome = CompactionReconcile.classify({
+          status: result.response.status,
+          receipt: result.data?.data,
+          error: result.error,
+        })
+      } catch (error) {
+        console.debug("TUI could not read the compaction receipt", {
+          sessionID: input.sessionID,
+          operationID: input.operationID,
+          error: String(error),
+        })
+      }
+      // A completed operation names the boundary it published. The boundary
+      // carries the accepted summary, and it is the line the receipt names.
+      if (outcome.type === "completed" && outcome.messageID) {
+        const boundary = await readBoundary(input.sessionID, outcome.messageID)
+        applyCompactionOutcome(input, outcome, boundary)
+        return outcome
+      }
+      applyCompactionOutcome(input, outcome)
+      return outcome
     }
 
     const upsertPart = (part: Part) => {
@@ -1539,24 +1690,48 @@ export const {
         case "session.next.compaction.delta": {
           const props = event.properties
           const messages = store.message[props.sessionID] ?? []
-          const index = compactionIndex(messages, { id: props.messageID, messageID: props.messageID })
+          // The update carries the identity of the intent when the
+          // authority knows it, so the update reaches the line of the
+          // operator and the line of the boundary alike.
+          const operationID = props.operation?.id
+          const index = compactionIndex(messages, {
+            id: operationID ?? props.messageID,
+            messageID: props.messageID,
+            ...(operationID ? { operationID } : {}),
+          })
           if (index === -1) {
             // The start of the compaction was not observed. The line still
             // belongs to the boundary the provider is writing.
             upsertCompaction({
-              id: props.messageID,
+              id: operationID ?? props.messageID,
               sessionID: props.sessionID,
               role: "compaction",
               reason: "manual",
               state: "running",
               messageID: props.messageID,
+              ...(operationID ? { operationID } : {}),
               draft: props.text,
+              ...(props.revision !== undefined ? { revision: props.revision } : {}),
+              ...(props.offset !== undefined ? { offset: props.offset } : {}),
               time: { created: millis(props.timestamp), updated: millis(props.timestamp) },
             })
             break
           }
           const current = messages[index]
           if (current.role !== "compaction") break
+          const progress = compactionProgress(current, {
+            ...(props.revision !== undefined ? { revision: props.revision } : {}),
+            ...(props.offset !== undefined ? { offset: props.offset } : {}),
+            text: props.text,
+          })
+          if (!progress.applied) {
+            // A duplicate carries a revision the line already applied. A gap
+            // means the draft lost an update, and the authority holds the
+            // whole text of the run.
+            if (progress.gap && current.operationID)
+              void reconcileCompaction({ sessionID: props.sessionID, operationID: current.operationID })
+            break
+          }
           touchMessage(props.sessionID, current.id)
           setStore(
             "message",
@@ -1564,9 +1739,7 @@ export const {
             index,
             reconcile(
               mergeCompaction(current, {
-                ...current,
-                state: "running",
-                draft: (current.draft ?? "") + props.text,
+                ...progress.row,
                 time: { created: current.time.created, updated: millis(props.timestamp) },
               }),
             ),
@@ -2046,19 +2219,17 @@ export const {
             })
           },
           remove(input: { sessionID: string; operationID: string }) {
-            const messages = store.message[input.sessionID] ?? []
-            const index = compactionIndex(messages, {
-              id: input.operationID,
-              operationID: input.operationID,
-            })
-            if (index === -1) return
-            setStore(
-              "message",
-              input.sessionID,
-              produce((draft) => {
-                draft.splice(index, 1)
-              }),
-            )
+            removeCompaction(input)
+          },
+          /**
+           * Reads the receipt of one operation and applies it to the line.
+           *
+           * The client asks for the receipt of the intent it sent when the
+           * response of the request was lost, and the authority answers with
+           * the outcome it recorded.
+           */
+          async reconcile(input: { sessionID: string; operationID: string }) {
+            return reconcileCompaction(input)
           },
         },
         deleted(sessionID: string) {
@@ -2149,9 +2320,27 @@ export const {
                   draft.todo[sessionID] = todo.value.data
                 const currentMessages = draft.message[sessionID] ?? []
                 const infos = combinedMessages.flatMap((message) => {
-                  if (!tracker.messages.has(message.info.id)) return [message.info]
-                  const current = currentMessages.find((item) => item.id === message.info.id)
-                  return current ? [current] : []
+                  const current = currentMessages.find(
+                    (item) =>
+                      item.id === message.info.id ||
+                      (message.info.role === "compaction" &&
+                        item.role === "compaction" &&
+                        item.messageID !== undefined &&
+                        item.messageID === message.info.messageID),
+                  )
+                  if (tracker.messages.has(message.info.id)) return current ? [current] : []
+                  // A compaction line keeps the identity of the intent that
+                  // produced it. The paginated boundary and the receipt of the
+                  // same conclusion are one line, and the identity of the
+                  // intent is the one the operator sent.
+                  if (message.info.role === "compaction" && current?.role === "compaction")
+                    return [
+                      {
+                        ...mergeCompaction(current, message.info),
+                        operationID: current.operationID ?? message.info.operationID,
+                      },
+                    ]
+                  return [message.info]
                 })
                 infos.push(
                   ...currentMessages.filter(

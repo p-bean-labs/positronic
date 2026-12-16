@@ -284,6 +284,37 @@ export const attachDrain = Effect.fnUntraced(function* (
 })
 
 /**
+ * The live progress of one running operation.
+ *
+ * The progress lives in the memory of the authority while the run is alive
+ * and it never reaches the database. A delta of the provider is transient,
+ * and writing it would turn every update of the provider into a disk write.
+ */
+export type Progress = {
+  /** The revision of the last update the authority published. */
+  readonly revision: number
+  /** The number of characters the authority published so far. */
+  readonly offset: number
+  /** The text the authority published so far. */
+  readonly text: string
+}
+
+const live = new Map<string, Progress>()
+
+/** Records the live progress of one running operation. */
+export const track = (operationID: string, progress: Progress) => {
+  live.set(operationID, progress)
+}
+
+/** Reads the live progress of one running operation. */
+export const readLive = (operationID: string) => live.get(operationID)
+
+/** Drops the live progress of one operation. */
+export const release = (operationID: string) => {
+  live.delete(operationID)
+}
+
+/**
  * Marks the running records of other owners as interrupted.
  *
  * The recovery runs once the session has an exclusive owner, so a record

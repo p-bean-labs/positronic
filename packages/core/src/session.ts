@@ -774,7 +774,13 @@ const layer = Layer.effect(
       }),
       operation: Effect.fn("V2Session.operation")(function* (input) {
         yield* result.get(input.sessionID)
-        return yield* SessionOperationStore.read(db, input)
+        const record = yield* SessionOperationStore.read(db, input)
+        if (!record || record.state !== "running") return record
+        // The progress of a running operation lives in the memory of the
+        // authority, so a client that reconnects resumes the draft from the
+        // result it can consult.
+        const progress = SessionOperationStore.readLive(input.operationID)
+        return progress ? { ...record, progress } : record
       }),
       wait: Effect.fn("V2Session.wait")(function* (sessionID) {
         yield* result.get(sessionID)

@@ -48,6 +48,12 @@ export type CompactionRow = {
   recent?: string
   /** The partial summary, while the provider writes it. */
   draft?: string
+  /** The revision of the last progress update the line applied. */
+  revision?: number
+  /** The number of characters the last progress update published. */
+  offset?: number
+  /** Whether the authority confirmed that it never admitted the intent, so the same identity can be retried. */
+  retryable?: boolean
   time: { created: number; updated: number; completed?: number }
 }
 
@@ -95,6 +101,18 @@ export function compactionCauseMessage(cause: CompactionCause) {
 }
 
 /**
+ * The message of a line that waits for a result the client could not read.
+ *
+ * The authority either confirmed that it never admitted the intent, and the
+ * same identity can be retried, or it knows nothing that the client can use.
+ */
+export function compactionPendingMessage(retryable: boolean) {
+  if (retryable)
+    return "The authority has no record of this compaction. Run the compaction again to retry it with the same identity."
+  return "The result of this compaction is not known yet. It waits for the reconciliation with the authority that received it."
+}
+
+/**
  * The line of the list that a change belongs to.
  *
  * A change reaches its line by the identity of the line, by the identity of
@@ -123,20 +141,93 @@ export function compactionIndex(
  * reached its outcome keeps no partial text.
  */
 export function mergeCompaction(current: CompactionRow, change: CompactionRow): CompactionRow {
+  // A line that reached its outcome keeps it. A start or a progress update
+  // that arrives late never brings a concluded compaction back to life.
+  if (compactionTerminal(current.state) && !compactionTerminal(change.state))
+    return {
+      ...current,
+      operationID: change.operationID ?? current.operationID,
+      messageID: change.messageID ?? current.messageID,
+      time: {
+        ...current.time,
+        updated: Math.max(current.time.updated, change.time.updated),
+      },
+    }
   return {
     ...current,
     ...change,
     id: current.id,
     operationID: change.operationID ?? current.operationID,
     messageID: change.messageID ?? current.messageID,
-    summary: change.summary ?? current.summary,
+    summary: change.summary ? change.summary : current.summary,
     recent: change.recent ?? current.recent,
     cause: change.cause ?? current.cause,
     draft: compactionTerminal(change.state) ? undefined : (change.draft ?? current.draft),
+    revision: change.revision ?? current.revision,
+    offset: change.offset ?? current.offset,
+    retryable: change.state === "pending" ? (change.retryable ?? current.retryable) : undefined,
     time: {
       created: Math.min(current.time.created, change.time.created),
       updated: Math.max(current.time.updated, change.time.updated),
       completed: change.time.completed ?? current.time.completed,
+    },
+  }
+}
+
+/**
+ * The progress update of one compaction.
+ *
+ * The revision numbers the updates of one operation and the offset counts
+ * the characters the authority published. An update without a revision comes
+ * from an authority that does not number its updates.
+ */
+export type CompactionUpdate = {
+  readonly revision?: number
+  readonly offset?: number
+  readonly text: string
+}
+
+/** The result of applying a progress update to the line. */
+export type CompactionProgress = {
+  /** Whether the update reached the line. */
+  readonly applied: boolean
+  /** Whether the line lost an update and its draft is incomplete. */
+  readonly gap: boolean
+  readonly row: CompactionRow
+}
+
+/**
+ * Applies a progress update to the line.
+ *
+ * A duplicate carries a revision the line already applied, so it is
+ * ignored. A gap carries a revision the line skipped, so the draft lost an
+ * update and the caller has to consult the authority again.
+ */
+export function compactionProgress(current: CompactionRow, update: CompactionUpdate): CompactionProgress {
+  if (compactionTerminal(current.state)) return { applied: false, gap: false, row: current }
+  if (update.revision === undefined)
+    return {
+      applied: true,
+      gap: false,
+      row: {
+        ...current,
+        state: "running",
+        draft: (current.draft ?? "") + update.text,
+        offset: (current.offset ?? 0) + update.text.length,
+      },
+    }
+  const revision = current.revision ?? 0
+  if (update.revision <= revision) return { applied: false, gap: false, row: current }
+  if (update.revision !== revision + 1) return { applied: false, gap: true, row: current }
+  return {
+    applied: true,
+    gap: false,
+    row: {
+      ...current,
+      state: "running",
+      draft: (current.draft ?? "") + update.text,
+      revision: update.revision,
+      offset: update.offset ?? (current.offset ?? 0) + update.text.length,
     },
   }
 }
@@ -165,4 +256,22 @@ export function compactionCauseOf(input: { status: number; kind?: string }): Com
     if (input.kind === "ambiguous") return "ambiguous"
   }
   return undefined
+}
+
+/** The causes a receipt of an operation can carry. */
+const receiptCauses = [
+  "busy",
+  "empty",
+  "unavailable",
+  "ambiguous",
+  "delegated",
+  "failed",
+  "canceled",
+  "lost",
+  "invalid",
+] as const
+
+/** The cause a receipt of an operation carries. */
+export function compactionReceiptCause(cause: string | undefined): CompactionCause {
+  return receiptCauses.find((candidate) => candidate === cause) ?? "failed"
 }

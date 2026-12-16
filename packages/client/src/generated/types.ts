@@ -545,6 +545,7 @@ export type SessionsOperationOutput = {
       | "lost"
       | "invalid"
     readonly messageID?: string
+    readonly progress?: { readonly revision: number; readonly offset: number; readonly text: string }
     readonly time: { readonly created: number; readonly updated: number; readonly completed?: number }
   }
 }["data"]

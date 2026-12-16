@@ -519,10 +519,10 @@ def control_summary(project, request, attach, record, proxy, database):
         40,
     )
     time.sleep(1)
-    live = screen(client.output)
     # CONTROL: the boundary is a line of the transcript, with its summary.
+    assert wait_screen(client, SUMMARY, seconds=25), screen(client.output)[-400:]
+    live = screen(client.output)
     assert "Compaction" in live, live[-400:]
-    assert SUMMARY in live, "the summary was not rendered"
 
     reopened = attach(None, session, "plan32-reopened")
     assert reopened.visible("Alpha", seconds=30)
@@ -590,15 +590,22 @@ def control_reconciliation_lost_response(project, request, attach, record, proxy
         "the manual boundary was not published",
         40,
     )
-    # CONTROL: the boundary reaches the transcript through the event, and the
-    # client never claims a publication it cannot prove.
+    # CONTROL: the client asks the authority for the receipt of its intent,
+    # the boundary reaches the transcript through the event, and the client
+    # never claims a publication it cannot prove.
+    reads = [call for call in proxy.calls if call["route"].startswith(f"/api/session/{session}/operation/")]
+    assert reads, "the client did not ask the authority for the receipt of its intent"
     assert wait_screen(client, "Compaction", seconds=25), screen(client.output)[-400:]
-    assert SUMMARY in screen(client.output), "the summary was not rendered"
+    # The line of the conclusion and the summary it carries reach the screen
+    # together, but the client converges by reading the receipt and the
+    # boundary, so the observation waits for the summary.
+    assert wait_screen(client, SUMMARY, seconds=25), screen(client.output)[-400:]
     assert "was published" not in screen(client.output), "the client claimed a publication it cannot prove"
     record("control-reconciliation-lost-response", {
         "session": session,
-        "reported": "pending",
+        "reported": "reconciled",
         "boundary": True,
+        "receiptReads": len(reads),
     })
 
 
@@ -623,18 +630,12 @@ def control_reconciliation_foreign(project, request, attach, record, proxy, data
     )
     foreign = published_compaction(request, session)[-1]
 
-    # The reads of this request observe the foreign boundary only.
-    proxy.responses[f"/api/session/{session}/message"] = {
-        "match": "order=asc",
-        "payloads": [
-            {"data": []},
-            {"data": [foreign]},
-        ],
-    }
     proxy.faults[f"/api/session/{session}/compact"] = "drop-before"
     client.submit("/compact")
-    # CONTROL: this request published nothing, and the client claims nothing.
-    assert wait_screen(client, "pending reconciliation", seconds=25), screen(client.output)[-400:]
+    # CONTROL: this request published nothing. The client asks the authority for
+    # the receipt of its intent, the authority holds no record of it, and the
+    # client says so without claiming a publication.
+    assert wait_screen(client, "no record of this compaction", seconds=25), screen(client.output)[-400:]
     assert "was published" not in screen(client.output), "the client claimed a publication it cannot prove"
     boundaries = [row for row in compactions(database, session) if row.get("reason") == "manual"]
     assert len(boundaries) == 1, boundaries
@@ -642,7 +643,7 @@ def control_reconciliation_foreign(project, request, attach, record, proxy, data
         "session": session,
         "foreign": foreign.get("id"),
         "ownBoundaries": 0,
-        "reported": "pending",
+        "reported": "absent",
     })
 
 
@@ -664,15 +665,13 @@ def control_reconciliation_first_query(project, request, attach, record, proxy, 
         "the foreign boundary was not published",
         40,
     )
-    # The first read of the reconciliation fails and leaves an empty baseline.
-    proxy.responses[f"/api/session/{session}/message"] = {
-        "match": "order=asc",
-        "payloads": [{"status": 500, "body": {"message": "fixture read failure"}}],
-    }
+    # The read of the receipt fails, so the client learns nothing about the
+    # operation it sent.
+    proxy.read_faults[f"/api/session/{session}/operation/*"] = 500
     proxy.faults[f"/api/session/{session}/compact"] = "drop-before"
     client.submit("/compact")
-    # CONTROL: the first read failed, and the client claims nothing about the
-    # boundary of another origin.
+    # CONTROL: the receipt could not be read, and the client claims nothing
+    # about the boundary of another origin.
     assert wait_screen(client, "pending reconciliation", seconds=25), screen(client.output)[-400:]
     assert "was published" not in screen(client.output), "the client claimed a publication it cannot prove"
     boundaries = [row for row in compactions(database, session) if row.get("reason") == "manual"]

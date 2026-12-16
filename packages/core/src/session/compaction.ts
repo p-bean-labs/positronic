@@ -10,6 +10,7 @@ import { SessionHistory } from "./history"
 import { SessionMessage } from "./message"
 import { SessionSchema } from "./schema"
 import { SessionOperation } from "@opencode-ai/schema/session-operation"
+import { SessionOperationStore } from "./operation"
 import { SessionSummary } from "./summary"
 import { Token } from "../util/token"
 
@@ -19,6 +20,10 @@ const DEFAULT_BUFFER = 20_000
 const DEFAULT_KEEP_TOKENS = 8_000
 const TOOL_OUTPUT_MAX_CHARS = 2_000
 const SUMMARY_OUTPUT_TOKENS = 4_096
+/** The minimum time between two progress updates of one compaction. */
+const PROGRESS_INTERVAL = 100
+/** The maximum size of one progress update of one compaction. */
+const PROGRESS_CHUNK = 4_000
 const SUMMARY_UPDATE_INSTRUCTIONS = `The <prior-summary> summarizes everything that happened before the <conversation>. Construct a new summary that combines both. The <prior-summary> is discarded after this: anything you do not carry into the new summary is lost.
 
 When combining:
@@ -60,6 +65,20 @@ type Input = {
 }
 
 export type ManualOutcome = "compacted" | "empty" | "unavailable" | "ambiguous" | "failed" | "lost" | "invalid"
+
+/** The request of one summary. */
+type SummaryInput = {
+  readonly sessionID: SessionSchema.ID
+  readonly model: Model
+  readonly http: LLMRequest["http"]
+  readonly output: number
+  readonly reason: "auto" | "manual"
+  readonly selected: { readonly head: string; readonly recent: string }
+  readonly previousSummary?: string
+  readonly previousRecent?: string
+  readonly owns?: Effect.Effect<boolean>
+  readonly operation?: SessionOperation.Admission
+}
 
 /** JSON length of one value, matching `JSON.stringify(value).length`. */
 const jsonLength = (value: unknown) => {
@@ -217,38 +236,56 @@ export const buildPrompt = (input: { readonly previousSummary?: string; readonly
 
 export const make = (dependencies: Dependencies) => {
   const config = settings(dependencies.config)
-  const requestSummary = Effect.fn("SessionCompaction.requestSummary")(function* (input: {
-    readonly sessionID: SessionSchema.ID
-    readonly model: Model
-    readonly http: LLMRequest["http"]
-    readonly output: number
-    readonly reason: "auto" | "manual"
-    readonly selected: { readonly head: string; readonly recent: string }
-    readonly previousSummary?: string
-    readonly previousRecent?: string
-    readonly owns?: Effect.Effect<boolean>
-    readonly operation?: SessionOperation.Admission
-  }) {
-    const context = input.model.route.defaults.limits?.context
-    if (context === undefined || context <= 0) return "unavailable" as const
-    const prompt = buildPrompt({
-      previousSummary: input.previousSummary,
-      context: [input.previousRecent ?? "", input.selected.head].filter(Boolean),
-    })
-    const summaryOutput = Math.min(input.output || SUMMARY_OUTPUT_TOKENS, SUMMARY_OUTPUT_TOKENS)
-    if (Token.estimate(prompt) > context - summaryOutput) return "unavailable" as const
-    const messageID = SessionMessage.ID.create()
-    yield* dependencies.events.publish(SessionEvent.Compaction.Started, {
-      sessionID: input.sessionID,
-      messageID,
-      timestamp: yield* DateTime.now,
-      reason: input.reason,
-      ...(input.operation ? { operation: input.operation } : {}),
-    })
-
+  /**
+   * The run of the provider that writes the summary.
+   *
+   * The progress of the provider is transient. It is published in bounded
+   * updates, so the stream does not carry one event per token, and every
+   * update carries the revision of the operation and the number of
+   * characters published so far. A client ignores a duplicate and notices a
+   * gap with those two numbers.
+   */
+  const summarize = Effect.fnUntraced(function* (
+    input: SummaryInput,
+    messageID: SessionMessage.ID,
+    prompt: string,
+    summaryOutput: number,
+  ) {
     const chunks: string[] = []
     let failed = false
     let finish: FinishReason | undefined
+    let published = ""
+    let pending = ""
+    let revision = 0
+    let lastPublished = 0
+
+    const publishProgress = Effect.fnUntraced(function* (text: string) {
+      revision += 1
+      published += text
+      if (input.operation)
+        SessionOperationStore.track(input.operation.id, {
+          revision,
+          offset: published.length,
+          text: published,
+        })
+      yield* dependencies.events.publish(SessionEvent.Compaction.Delta, {
+        sessionID: input.sessionID,
+        messageID,
+        timestamp: yield* DateTime.now,
+        text,
+        revision,
+        offset: published.length,
+        ...(input.operation ? { operation: input.operation } : {}),
+      })
+    })
+
+    const flushProgress = Effect.fnUntraced(function* (limit: number) {
+      if (pending.length === 0) return
+      const chunk = pending.slice(0, limit)
+      pending = pending.slice(chunk.length)
+      yield* publishProgress(chunk)
+    })
+
     const summarized = yield* dependencies.llm
       .stream(
         LLM.request({
@@ -266,20 +303,19 @@ export const make = (dependencies: Dependencies) => {
           if (!LLMEvent.is.textDelta(event)) return Effect.void
           chunks.push(event.text)
           if (input.reason !== "manual") return Effect.void
-          return DateTime.now.pipe(
-            Effect.flatMap((timestamp) =>
-              dependencies.events.publish(SessionEvent.Compaction.Delta, {
-                sessionID: input.sessionID,
-                messageID,
-                timestamp,
-                text: event.text,
-              }),
-            ),
-          )
+          pending += event.text
+          // The frequency and the size of an update are bounded, so a fast
+          // provider does not flood the stream and a slow one still shows
+          // its progress.
+          if (Date.now() - lastPublished < PROGRESS_INTERVAL && pending.length <= PROGRESS_CHUNK) return Effect.void
+          lastPublished = Date.now()
+          return flushProgress(PROGRESS_CHUNK)
         }),
         Effect.as(true),
         Effect.catchTag("LLM.Error", () => Effect.succeed(false)),
       )
+    // The run is over, so the rest of the text leaves in full.
+    while (pending.length > 0) yield* flushProgress(PROGRESS_CHUNK)
     const summary = chunks.join("").trim()
     if (!summarized || failed || !summary) return "failed" as const
     // The manual path is the one the operator asked for, so an answer that
@@ -313,6 +349,33 @@ export const make = (dependencies: Dependencies) => {
           ...(input.operation ? { operation: input.operation } : {}),
         })
         return "ok" as const
+      }),
+    )
+  })
+  const requestSummary = Effect.fn("SessionCompaction.requestSummary")(function* (input: SummaryInput) {
+    const context = input.model.route.defaults.limits?.context
+    if (context === undefined || context <= 0) return "unavailable" as const
+    const prompt = buildPrompt({
+      previousSummary: input.previousSummary,
+      context: [input.previousRecent ?? "", input.selected.head].filter(Boolean),
+    })
+    const summaryOutput = Math.min(input.output || SUMMARY_OUTPUT_TOKENS, SUMMARY_OUTPUT_TOKENS)
+    if (Token.estimate(prompt) > context - summaryOutput) return "unavailable" as const
+    const messageID = SessionMessage.ID.create()
+    yield* dependencies.events.publish(SessionEvent.Compaction.Started, {
+      sessionID: input.sessionID,
+      messageID,
+      timestamp: yield* DateTime.now,
+      reason: input.reason,
+      ...(input.operation ? { operation: input.operation } : {}),
+    })
+    // The progress of the provider lives only while the run is alive, so the
+    // release happens whatever the outcome and a finished operation never
+    // serves a stale draft.
+    return yield* Effect.ensuring(
+      summarize(input, messageID, prompt, summaryOutput),
+      Effect.sync(() => {
+        if (input.operation) SessionOperationStore.release(input.operation.id)
       }),
     )
   })

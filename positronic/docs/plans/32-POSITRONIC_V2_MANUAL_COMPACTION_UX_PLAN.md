@@ -444,12 +444,101 @@ desfecho pela diferença de páginas e passaram a observar a linha.
 
 ## Fase 4 — Reconciliar resposta, eventos e snapshots
 
-- [ ] Remover a inferência baseada na diferença entre páginas de mensagens. Ao perder HTTP, consultar a operação original na mesma autoridade pelo ID guardado. Enquanto a leitura estiver indisponível, apresentar estado desconhecido e evitar reenvio automático. Um resultado de operação ausente em uma sessão existente permite retry explícito com o mesmo ID, pois a reserva no servidor impede dupla admissão mesmo se a primeira requisição ainda chegar. Após tentativa terminal, nova execução exige nova ação explícita e nova identidade.
-- [ ] Entregar progresso transitório por operação, com revisão ou offset que permita ignorar duplicatas e detectar lacunas. Limitar frequência e tamanho das atualizações e evitar gravação em disco por delta. Ao reconectar durante execução, reconstruir o estado a partir do resultado consultável e retomar o texto via atualização cumulativa ou snapshot de progresso. Se o rascunho estiver indisponível, mostrar apenas o estado em andamento até a próxima atualização utilizável.
-- [ ] Reconciliar snapshot, SSE e paginação pela mesma identidade. Uma transição terminal prevalece sobre eventos atrasados de início ou progresso. O evento terminal substitui o rascunho pelo resumo completo ou pela falha. Uma mensagem histórica de fronteira e o recibo da mesma conclusão renderizam uma única linha.
-- [ ] Verificar cliente antigo com servidor novo e cliente novo com servidor antigo. A ausência do contrato de consulta no servidor antigo limita a confirmação após perda de resposta. Usar a rota legada somente após confirmar que a sessão é V1. Falha de consulta da operação, recusa V2 e versão incompatível deixam a operação sujeita às regras de reconciliação do V2.
+- [x] Remover a inferência baseada na diferença entre páginas de mensagens. Ao perder HTTP, consultar a operação original na mesma autoridade pelo ID guardado. Enquanto a leitura estiver indisponível, apresentar estado desconhecido e evitar reenvio automático. Um resultado de operação ausente em uma sessão existente permite retry explícito com o mesmo ID, pois a reserva no servidor impede dupla admissão mesmo se a primeira requisição ainda chegar. Após tentativa terminal, nova execução exige nova ação explícita e nova identidade.
+- [x] Entregar progresso transitório por operação, com revisão ou offset que permita ignorar duplicatas e detectar lacunas. Limitar frequência e tamanho das atualizações e evitar gravação em disco por delta. Ao reconectar durante execução, reconstruir o estado a partir do resultado consultável e retomar o texto via atualização cumulativa ou snapshot de progresso. Se o rascunho estiver indisponível, mostrar apenas o estado em andamento até a próxima atualização utilizável.
+- [x] Reconciliar snapshot, SSE e paginação pela mesma identidade. Uma transição terminal prevalece sobre eventos atrasados de início ou progresso. O evento terminal substitui o rascunho pelo resumo completo ou pela falha. Uma mensagem histórica de fronteira e o recibo da mesma conclusão renderizam uma única linha.
+- [x] Verificar cliente antigo com servidor novo e cliente novo com servidor antigo. A ausência do contrato de consulta no servidor antigo limita a confirmação após perda de resposta. Usar a rota legada somente após confirmar que a sessão é V1. Falha de consulta da operação, recusa V2 e versão incompatível deixam a operação sujeita às regras de reconciliação do V2.
 
 **Entrega.** O cliente converge para o desfecho registrado em presença de eventos fora de ordem, reconexão, resposta perdida e comandos repetidos.
+
+### A reconciliação pelo recibo
+
+A inferência por diferença de páginas já tinha saído na Fase 3. O que a
+Fase 4 acrescenta é a consulta do recibo da operação original na mesma
+autoridade, pela identidade que o cliente guardou antes de o pedido sair. O
+recibo é a autoridade do desfecho: o estado da operação, a causa da recusa
+e a fronteira que uma conclusão publicou.
+
+| Situação | Desfecho da linha |
+| --- | --- |
+| Resposta perdida, recibo `completed` | a linha conclui com o resumo aceito, lido da fronteira que o recibo nomeia |
+| Resposta perdida, recibo `failed` | a linha conclui com a causa tipada do recibo |
+| Resposta perdida, recibo `cancelled` | a linha conclui como cancelada |
+| Resposta perdida, recibo `running` | a linha volta ao estado em andamento, com o texto que a autoridade publicou até ali |
+| Resposta perdida, recibo ausente em sessão existente | a linha fica pendente e a identidade fica retentável |
+| Leitura do recibo indisponível | a linha fica pendente, sem afirmar nada sobre a operação |
+| Sessão ausente | a linha é removida e o cliente avisa que a sessão não existe |
+
+Enquanto a leitura do recibo não responde, a linha mostra estado desconhecido
+e o cliente não reenvia o pedido. Uma leitura que falha não diz nada sobre
+a operação, e afirmar o contrário seria inventar um desfecho. O reenvio é
+explícito: quando a autoridade confirma que nunca admitiu a intenção, a mesma
+identidade fica retentável e o operador repete a compactação com ela. A
+reserva da autoridade impede a dupla admissão mesmo se a primeira requisição
+ainda chegar depois.
+
+Uma tentativa que chegou a um desfecho gasta a identidade: a recusa e a
+conclusão limpam a intenção guardada, e a próxima execução exige nova ação
+explícita e nova identidade.
+
+### O progresso transitório
+
+O progresso do provedor é transiente e nunca é gravado em disco. A
+autoridade o publica em atualizações limitadas, com revisão e deslocamento:
+uma atualização por 100 ms ou por 4 000 caracteres, o que primeiro
+aparecer. Cada atualização carrega a revisão da operação e o número de
+caracteres publicados, o que permite ao cliente ignorar uma duplicata e
+reconhecer uma lacuna. O texto publicado fica na memória do processo que
+executa a compactação, e o recibo o serve enquanto a execução está viva. Uma
+lacuna e uma reconexão durante a execução recuperam esse texto pelo recibo, e
+o cliente mostra apenas o estado em andamento quando o texto não está
+disponível.
+
+### A convergência das três fontes
+
+A mesma identidade liga o snapshot, o evento e a paginação. A linha terminal
+prevalece sobre um início ou um progresso atrasado, e o evento terminal
+substitui o rascunho pelo resumo completo ou pela falha. A mensagem histórica
+da fronteira e o recibo da mesma conclusão renderizam uma única linha: a
+página paginada conserva a identidade da intenção que a produziu, e a
+reconciliação conclui a linha com o resumo aceito, em uma única mudança, para
+ao mostrar uma conclusão sem o texto que a concluiu.
+
+### Clientes e servidores de versões diferentes
+
+O servidor cria a identidade quando o cliente antigo não envia uma, e a rota
+do recibo é opcional para o cliente: um cliente antigo continua recebendo a
+mesma resposta e o mesmo evento. Um cliente novo com um servidor antigo não
+encontra a rota do recibo, e a perda de resposta fica sem confirmação. A rota
+legada do resumo só é usada depois de confirmar que a sessão é V1, e a falha
+da consulta da operação deixa a operação sujeita às regras de reconciliação
+do V2.
+
+### Regressões automatizadas
+
+| Regressão | Arquivo | O que fixa |
+| --- | --- | --- |
+| Progresso da autoridade | [Operação da sessão](../../../packages/core/test/session-operation-0032.test.ts) | a revisão e o deslocamento de cada atualização, o limite de frequência e de tamanho, e o progresso vivo servido sem ir ao disco |
+| Reconciliação da linha | [Reconciliação da compactação](../../../packages/tui/test/routes/session-compaction-reconcile-0032.test.tsx) | o desfecho do recibo, a causa da recusa, o texto em andamento, a espera de uma leitura que falha, o servidor sem a rota, a linha única entre o recibo e a fronteira, a conclusão que chega com o resumo, a duplicata ignorada, a lacuna e o terminal que prevalece |
+
+### Fixture
+
+O harness da Fase 0 deixou de inferir o desfecho pela diferença de páginas. O
+cenário `control-reconciliation-lost-response` observa o recibo que o cliente
+consulta, a fronteira que ele lê e o resumo que ele mostra, e espera pelo
+resumo na tela, porque o cliente converge por leituras. Os cenários
+`control-reconciliation-foreign` e `control-reconciliation-first-query`
+passaram a observar a linha pendente e a espera da reconciliação. O proxy do
+harness passou a aceitar faults e fixtures por prefixo, para alcançar a rota
+do recibo, cuja identidade é aleatória.
+
+### Limites
+
+- A prova é do checkout, sem release nativa candidata. A versão reportada pela autoridade é `local`.
+- O progresso vivo vive na memória do processo que executa a compactação. Um cliente que se reconecta a outro processo recebe o recibo sem o texto em andamento e mostra apenas o estado.
+- A conclusão da reconciliação depende de a fronteira nomeada pelo recibo ainda existir. Uma fronteira removida deixa a linha concluída sem o resumo aceito.
+- O recibo não distingue uma conclusão sem fronteira de uma fronteira que o cliente não conseguiu ler.
+- A rota legada do resumo não tem recibo: a perda de resposta de uma sessão V1 continua sem confirmação.
 
 ## Fase 5 — Provar o fluxo integrado
 
@@ -474,3 +563,5 @@ desfecho pela diferença de páginas e passaram a observar a linha.
 - **Fase 1 executada no checkout `95836c6e5bdf85f79f70ebe4c61e777affc9fd10`.** Validador novo em `packages/core/src/session/summary.ts`, com o `SUMMARY_TEMPLATE` movido para lá e as seções exigidas e os placeholders recusados lidos do próprio template; o texto entregue ao provedor continua byte a byte igual. O caminho `manual` valida a resposta antes de `Ended`: forma, hierarquia, objetivo, placeholders, histórico vazio e término. Termo aceito: `stop` e `unknown`; recusados: `length`, `content-filter`, `tool-calls`, `error` e a ausência do evento terminal, que é a conexão perdida. Motivo novo e tipado `invalid`, com 400 e `kind` `invalid` na rota HTTP, distinto de `failed`, `canceled`, `empty` e `unavailable`. O marcador `failing` da regressão da Fase 0 foi removido. Regressões: `packages/core/test/session-summary-validation.test.ts` (19 testes) e `packages/core/test/session-compaction-validation-0032.test.ts` (13 testes); a fixture da regressão de 0049 em `packages/core/test/session-compaction-budget-0052.test.ts` passou a servir um resumo no template, porque o texto solto que ela usava deixou de ser uma resposta aceitável. Fixture: o harness serve um resumo no template e tem os cenários `control-invalid-summary` e `control-invalid-termination`; os treze cenários passaram e a evidência ficou em `/tmp/positronic-plan29-yrp9jpjv`. Verificado com Bun 1.4.2: `packages/core` com 1306 testes, 1296 passando e as mesmas 10 falhas pré-existentes; `packages/tui` com 993 testes, 992 passando, 1 ignorado e nenhuma falha; `bun typecheck` limpo em `core`, `server` e `tui`; `check:arch` e `docs:capabilities:check` verdes. O catálogo do fork foi regenerado, porque a regressão de 0049 é fonte incorporada, e a ADR 0033 registra a mudança. Limites: a recusa do histórico vazio alcança a conversa triviais; o motivo chega à TUI como `invalid`, sem a distinção fina entre forma e término; o caminho automático e a recuperação por estouro seguem sem validação, por decisão de escopo. As Fases 2 a 5 seguem pendentes de execução.
 - **Fase 3 executada no checkout `e9853532089066148960923f531e1dfa39bf89c6`.** A compactação manual ganhou uma linha própria no transcript da TUI, e a linha não é um turno de usuário nem de assistente. O modelo da linha está em `packages/tui/src/util/compaction.ts` (identidade, estado, causa, mensagem acionável, casamento e fusão das linhas), o renderizador em `packages/tui/src/routes/session/compaction-line.tsx`, e a integração nas fontes ativa e paginada do `sync` está em `packages/tui/src/context/sync.tsx`. Os estados da linha são `intent`, `running`, `completed`, `failed`, `cancelled` e `pending`. A fonte ativa trata `session.next.compaction.started`, `.delta`, `.ended`, `.failed` e `.cancelled`; a fonte paginada adapta a mensagem de compactação da lista V2, com a parte de compactação que a rota V1 já produz, e a fronteira concluída aparece na página paginada, fora da primeira página. A intenção aparece quando o pedido sai, antes da admissão da autoridade; o rascunho do provedor é mostrado e nomeado como parcial; a linha terminal não conserva texto parcial; a recusa mostra a causa tipada com a ação que o operador pode tomar. O servidor passou a nomear a causa no campo `kind` do conflito, o que separa a sessão ocupada da delegação sem mudar o contrato do protocolo. A inferência que comparava a página de mensagens antes e depois do pedido saiu: a perda de transporte deixa a linha pendente, e o evento `Compaction.Ended` a resolve quando chega. A regressões: `packages/tui/test/routes/session-compaction-line-0032.test.tsx` (10 testes) e os dois marcadores `failing` de `packages/tui/test/routes/session-compaction-0032.test.tsx` foram removidos. Fixture: o harness da Fase 0 trocou os defeitos `defect-no-indicator` e `defect-omitted-summary` pelos controles `control-indicator` e `control-summary`, e os quatro cenários de reconciliação passaram a observar a linha em vez da inferência; os catorze cenários passaram e a evidência ficou em `/tmp/positronic-plan29-pz9ypkl_`. Verificado com Bun 1.4.2: `bun typecheck` limpo em `tui` e `server`; `packages/tui` com 1006 testes, 1005 passando, 1 ignorado e nenhuma falha. Limites: a prova é do checkout, sem release nativa candidata; a linha de uma recusa e a linha pendente vivem no store vivo da sessão e não sobrevivem à reabertura; a linha pendente só é resolvida por um evento, e a reconciliação que consulta o recibo da operação é o escopo da Fase 4; o cancelamento recuperado pela recuperação pós-crash não é publicado como evento. As Fases 4 e 5 seguem pendentes de execução.
 - **Fase 2 executada no checkout `20dbec847667f1c963ef07790c6a2826b30ba02e`.** A compactação manual ganhou identidade durável de intenção e recibo consultável. O contrato novo está em `packages/schema/src/session-operation.ts` (identidade, estado, causa e parâmetros), a reserva e as transições em `packages/core/src/session/operation.ts`, e o armazenamento na tabela nova `session_operation`, com migração `20261215202845_session_operation` e chave estrangeira com cascata. O POST de compactação aceita o parâmetro opcional `operationID`; a leitura do resultado é a rota nova `GET /api/session/:sessionID/operation/:operationID`. O servidor cria a identidade quando o cliente antigo não envia. A repetição com a mesma identidade e os mesmos parâmetros devolve o resultado original sem nova chamada ao provedor; outra sessão ou outros parâmetros devolvem 409 com `kind` `conflict`; uma operação em andamento devolve 409 com `kind` `running`. O `ConflictError` do protocolo ganhou o campo opcional `kind`, e o erro novo `OperationNotFoundError` distingue a operação ausente da sessão ausente. A transição para `completed` e a publicação da única mensagem de fronteira são a mesma transação, porque o projetor de `Compaction.Ended` escreve o recibo e a mensagem; a posse é lida no ponto de commit e a publicação é ininterruptível. Eventos `Compaction.Failed` e `Compaction.Cancelled` projetam as recusas e o cancelamento sem linha de compactação. O `Started` e o `Ended` históricos sem identidade continuam produzindo a fronteira e não criam recibo. A recuperação marca como interrompidos os registros `running` que não são a operação admitida, sem nova chamada ao provedor. O cliente da TUI cria a identidade, guarda com a sessão e a autoridade, e a envia no pedido; a rota nova do SDK legado e o cliente tipado foram regenerados. Regressões: `packages/core/test/session-operation-0032.test.ts` (15 testes), `packages/tui/test/routes/session-operation-0032.test.ts` (3 testes) e dois cenários novos na cobertura de rotas do pacote `opencode`. Fixture: o cenário `control-operation` do harness dirigiu a TUI do checkout e provou a identidade no pedido, o recibo concluído, a repetição sem nova chamada, o conflito de sessão e o conflito de operação em andamento. Verificado com Bun 1.4.2: `bun typecheck` limpo em `core`, `server`, `protocol` e `tui`; `check:arch` e `docs:capabilities:check` verdes; o catálogo do fork foi regenerado e verificado, e a ADR 0033 registra a decisão de armazenamento. Limites: a recuperação pressupõe a posse exclusiva do banco; o fechamento do transporte deixa a tentativa abandonada como `running` até a próxima admissão da sessão; a mudança de modelo entre duas tentativas com a mesma identidade é um conflito; a tela ainda não mostra a operação, que é o escopo da Fase 3. As Fases 3 a 5 seguem pendentes de execução.
+
+- **Fase 4 executada no checkout `a04a82f4c7228d20f3f518511a79cf439cf74193`.** A reconciliação da compactação manual passou a consultar o recibo da operação original na mesma autoridade, pela identidade que o cliente guarda antes de o pedido sair. O recibo é a autoridade do desfecho: o estado da operação, a causa da recusa e a fronteira que uma conclusão publicou. Enquanto a leitura não responde, a linha mostra estado desconhecido e o cliente não reenvia o pedido; uma autoridade que confirma que nunca admitiu a intenção deixa a mesma identidade retentável, para um retry explícito; uma tentativa terminal gasta a identidade, e a próxima execução exige nova ação e nova identidade. O progresso do provedor passou a ser transitório: a autoridade o publica em atualizações limitadas por 100 ms e por 4 000 caracteres, cada uma com a revisão da operação e o número de caracteres publicados, e o texto publicado vive na memória do processo, nunca no disco, e o recibo o serve enquanto a execução está viva. O cliente ignora a duplicata, reconhece a lacuna e reconstrói o texto a partir do recibo. A linha terminal prevalece sobre o início ou o progresso atrasados, e o evento terminal substitui o rascunho pelo resumo completo ou pela falha; a fronteira histórica e o recibo da mesma conclusão renderizam uma única linha, e a reconciliação conclui a linha com o resumo aceito em uma única mudança, para não mostrar uma conclusão sem o texto que a concluiu. A rota legada do resumo só é usada depois de confirmar que a sessão é V1, e a falha da consulta da operação deixa a operação sujeita às regras de reconciliação do V2. O contrato novo está em `packages/schema/src/session-operation.ts` (o progresso vivo do recibo) e `packages/schema/src/session-event.ts` (a revisão, o deslocamento e a admissão no evento de delta), o registro vivo em `packages/core/src/session/operation.ts`, a publicação limitada em `packages/core/src/session/compaction.ts`, o recibo em `packages/core/src/session.ts`, e o modelo da linha em `packages/tui/src/util/compaction.ts` com a classificação do recibo em `packages/tui/src/util/compaction-reconcile.ts`. As regressões: `packages/core/test/session-operation-0032.test.ts` (18 testes) e `packages/tui/test/routes/session-compaction-reconcile-0032.test.tsx` (14 testes). Fixture: os cenários de reconciliação do harness passaram a observar o recibo e a linha pendente, e o proxy aceita faults e fixtures por prefixo para alcançar a rota do recibo, de identidade aleatória; os catorze cenários passaram e a evidência ficou em `/tmp/positronic-plan29-7b7_r7jm`. Verificado com Bun 1.4.2: `bun typecheck` limpo em `schema`, `core`, `server`, `protocol`, `client`, `sdk/js` e `tui`; `packages/tui` com 1020 testes, 1019 passando, 1 ignorado e nenhuma falha; `packages/core` com 1324 testes, 1315 passando e as mesmas 9 falhas pré-existentes; `check:arch` e `docs:capabilities:check` verdes; o catálogo do fork foi regenerado e verificado, e a ADR 0033 registra a decisão. Limites: a prova é do checkout, sem release nativa candidata; o progresso vivo vive na memória do processo que executa a compactação, e um cliente que reconecta a outro processo mostra apenas o estado; a conclusão depende de a fronteira nomeada pelo recibo ainda existir; o recibo não distingue uma conclusão sem fronteira de uma fronteira ilegível; a rota legada do resumo não tem recibo, e a perda de resposta de uma sessão V1 continua sem confirmação. A Fase 5 segue pendente de execução.

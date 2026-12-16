@@ -51,6 +51,11 @@ import { testEffect } from "./lib/effect"
 const requests: LLMRequest[] = []
 let responses: LLMEvent[][] = []
 let hold: { readonly gate: Deferred.Deferred<void>; readonly entered: Deferred.Deferred<void> } | undefined
+let partial: {
+  readonly gate: Deferred.Deferred<void>
+  readonly entered: Deferred.Deferred<void>
+  readonly count: number
+} | undefined
 
 const client = Layer.succeed(
   LLMClient.Service,
@@ -58,8 +63,17 @@ const client = Layer.succeed(
     prepare: () => Effect.die("unused"),
     stream: ((request: LLMRequest) => {
       requests.push(request)
-      const current = hold
       const events = responses.shift() ?? []
+      const written = partial
+      if (written) {
+        Deferred.doneUnsafe(written.entered, Effect.void)
+        const head = Stream.fromIterable(events.slice(0, written.count))
+        const tail = Stream.fromEffect(Deferred.await(written.gate)).pipe(
+          Stream.flatMap(() => Stream.fromIterable(events.slice(written.count))),
+        )
+        return Stream.concat(head, tail)
+      }
+      const current = hold
       if (!current) return Stream.fromIterable(events)
       Deferred.doneUnsafe(current.entered, Effect.void)
       return Stream.fromEffect(Deferred.await(current.gate)).pipe(Stream.flatMap(() => Stream.fromIterable(events)))
@@ -257,6 +271,7 @@ const setup = Effect.gen(function* () {
   requests.length = 0
   responses = []
   hold = undefined
+  partial = undefined
   yield* seedSession(sessionID, "REQUEST MARKER")
   yield* seedSession(otherSessionID, "OTHER REQUEST MARKER")
 })
@@ -610,6 +625,143 @@ describe("manual V2 operation record (plan 32 phase 2)", () => {
       expect(rows).toHaveLength(1)
       expect(rows[0]!.id.startsWith("op_")).toBe(true)
       expect(rows[0]!.state).toBe("completed")
+    }),
+  )
+})
+
+/** A provider answer written in many pieces. */
+const chunkedTurn = (count: number, size: number): LLMEvent[] => [
+  LLMEvent.stepStart({ index: 0 }),
+  LLMEvent.textStart({ id: "prt_summary" }),
+  ...Array.from({ length: count }, (_, index) =>
+    LLMEvent.textDelta({ id: "prt_summary", text: String(index) + "x".repeat(size) }),
+  ),
+  LLMEvent.textEnd({ id: "prt_summary" }),
+  LLMEvent.stepFinish({ index: 0, reason: "stop" }),
+  LLMEvent.finish({ reason: "stop" }),
+]
+
+/** The progress updates the authority published for one compaction. */
+const collectProgress = Effect.fnUntraced(function* () {
+  const events = yield* EventV2.Service
+  const published: Array<{
+    revision?: number
+    offset?: number
+    text: string
+    operation?: { readonly id: string }
+  }> = []
+  const fiber = yield* events
+    .subscribe(SessionEvent.Compaction.Delta)
+    .pipe(
+      Stream.runForEach((event) =>
+        Effect.sync(() => {
+          published.push({
+            revision: event.data.revision,
+            offset: event.data.offset,
+            text: event.data.text,
+            operation: event.data.operation,
+          })
+        }),
+      ),
+      Effect.forkScoped,
+    )
+  yield* Effect.yieldNow
+  return { published, fiber }
+})
+
+describe("manual V2 operation progress (plan 32 phase 4)", () => {
+  it.effect("publishes the progress of the run with a revision and an offset", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const operationID = SessionOperation.ID.create()
+      const { published, fiber } = yield* collectProgress()
+      responses = [summaryTurn("PROGRESS_MARKER")]
+
+      yield* session.compact({ sessionID, operationID })
+      yield* Fiber.interrupt(fiber)
+
+      expect(published.length).toBeGreaterThan(0)
+      // The revisions number the updates of one operation.
+      expect(published.map((update) => update.revision)).toEqual(published.map((_, index) => index + 1))
+      // The offset counts the characters the authority published.
+      published.forEach((update, index) => {
+        const characters = published.slice(0, index + 1).reduce((total, item) => total + item.text.length, 0)
+        expect(update.offset).toBe(characters)
+      })
+      // The update carries the identity of the intent, so the line of the
+      // operator and the line of the boundary are the same line.
+      expect(published[0]!.operation?.id).toBe(operationID)
+    }),
+  )
+
+  it.effect("bounds the frequency and the size of the progress updates", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const operationID = SessionOperation.ID.create()
+      const { published, fiber } = yield* collectProgress()
+      responses = [chunkedTurn(40, 500)]
+
+      // The answer does not follow the template, so the attempt is refused
+      // after the progress was published.
+      yield* session
+        .compact({ sessionID, operationID })
+        .pipe(Effect.catchTag("Session.CompactRejectedError", () => Effect.void))
+      yield* Fiber.interrupt(fiber)
+
+      // Forty pieces of the provider do not become forty updates.
+      expect(published.length).toBeLessThan(40)
+      expect(published.length).toBeGreaterThan(0)
+      // No update carries more than the bound of one update.
+      published.forEach((update) => expect(update.text.length).toBeLessThanOrEqual(4_000))
+      // The published text is the whole text of the provider.
+      const written = chunkedTurn(40, 500)
+        .filter(LLMEvent.is.textDelta)
+        .map((event) => event.text)
+        .join("")
+      expect(published.map((update) => update.text).join("")).toBe(written)
+    }),
+  )
+
+  it.live("serves the live progress of a running compaction without writing it to disk", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const operationID = SessionOperation.ID.create()
+      const gate = yield* Deferred.make<void>()
+      const entered = yield* Deferred.make<void>()
+      partial = { gate, entered, count: 3 }
+      responses = [summaryTurn("PROGRESS_MARKER")]
+
+      const fiber = yield* Effect.forkChild(session.compact({ sessionID, operationID }))
+      yield* Deferred.await(entered)
+
+      // The receipt of a running operation carries the progress the
+      // authority still holds.
+      const running = yield* Effect.gen(function* () {
+        for (let attempt = 0; attempt < 100; attempt++) {
+          const record = yield* session.operation({ sessionID, operationID })
+          if (record?.progress) return record
+          yield* Effect.sleep("20 millis")
+        }
+        return yield* session.operation({ sessionID, operationID })
+      })
+      expect(running?.state).toBe("running")
+      expect(running?.progress?.revision).toBe(1)
+      expect(running?.progress?.offset).toBe(running?.progress?.text.length)
+      expect(running?.progress?.text).toContain("PROGRESS_MARKER")
+
+      Deferred.doneUnsafe(gate, Effect.void)
+      partial = undefined
+      yield* Fiber.join(fiber)
+
+      // The finished operation keeps no progress.
+      const completed = yield* session.operation({ sessionID, operationID })
+      expect(completed?.state).toBe("completed")
+      expect(completed?.progress).toBeUndefined()
+      // The progress never reaches the database.
+      expect(yield* receipts()).toHaveLength(1)
     }),
   )
 })

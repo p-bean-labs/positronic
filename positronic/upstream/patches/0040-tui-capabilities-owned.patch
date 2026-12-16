@@ -21885,17 +21885,22 @@ index 0000000000000000000000000000000000000000..c268981d13df67f4e8c047ea0c798d40
 +}
 diff --git c/packages/tui/src/routes/session/compaction-line.tsx i/packages/tui/src/routes/session/compaction-line.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..b23e1dee9219af9c1ad0580e3b30ce0fa4feb865
+index 0000000000000000000000000000000000000000..80e2140f3bab58ee2ac80215f1d9bb9146b0dd4e
 --- /dev/null
 +++ i/packages/tui/src/routes/session/compaction-line.tsx
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,75 @@
 +/** @jsxImportSource @opentui/solid */
 +import { createMemo, Show } from "solid-js"
 +import { Spinner } from "../../component/spinner"
 +import { useTheme } from "../../context/theme"
 +import { SplitBorder } from "../../ui/border"
 +import { Locale } from "../../util/locale"
-+import { compactionCauseMessage, compactionStateLabel, type CompactionRow } from "../../util/compaction"
++import {
++  compactionCauseMessage,
++  compactionPendingMessage,
++  compactionStateLabel,
++  type CompactionRow,
++} from "../../util/compaction"
 +
 +/** The id of the line in the transcript, so the route and the tests find it. */
 +export function compactionDOMID(id: string) {
@@ -21925,8 +21930,7 @@ index 0000000000000000000000000000000000000000..b23e1dee9219af9c1ad0580e3b30ce0f
 +    if (state() === "running") return props.row.draft
 +    if (state() === "failed" || state() === "cancelled")
 +      return props.row.cause ? compactionCauseMessage(props.row.cause) : undefined
-+    if (state() === "pending")
-+      return "The result of this compaction is not known yet. It waits for the reconciliation with the authority that received it."
++    if (state() === "pending") return compactionPendingMessage(props.row.retryable === true)
 +    return "The request was sent. The authority has not admitted it yet."
 +  })
 +
@@ -22374,10 +22378,10 @@ index 0000000000000000000000000000000000000000..889f0d7f289077bffb10d04c41f0d2f5
 +}
 diff --git c/packages/tui/src/routes/session/operation.ts i/packages/tui/src/routes/session/operation.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..45c2a8d9bae9b66ad9fd90c2311507cf4bf2d4c4
+index 0000000000000000000000000000000000000000..ec38a5eabe9ffa07aa536b8b308e27fa595d8e04
 --- /dev/null
 +++ i/packages/tui/src/routes/session/operation.ts
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,34 @@
 +export * as SessionOperation from "./operation"
 +
 +/**
@@ -22392,6 +22396,14 @@ index 0000000000000000000000000000000000000000..45c2a8d9bae9b66ad9fd90c2311507cf
 +  readonly operationID: string
 +  readonly authority: string
 +  readonly time: number
++  /**
++   * Whether the authority confirmed that it never admitted the intent.
++   *
++   * A retry of such an intent keeps the same identity, because the
++   * reservation of the authority keeps the retry from admitting a second
++   * execution even when the first request still reaches it.
++   */
++  readonly retryable?: boolean
 +}
 +
 +/** The key that holds the pending intent of one session. */
@@ -22516,12 +22528,105 @@ index 0000000000000000000000000000000000000000..e27084df57c7af13f50cc9d5396db8ad
 +    input.toBottom()
 +  }
 +}
+diff --git c/packages/tui/src/util/compaction-reconcile.ts i/packages/tui/src/util/compaction-reconcile.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..cd954c47c737c602028e92529c9e445eec94b18e
+--- /dev/null
++++ i/packages/tui/src/util/compaction-reconcile.ts
+@@ -0,0 +1,87 @@
++export * as CompactionReconcile from "./compaction-reconcile"
++
++import { compactionReceiptCause, type CompactionCause } from "./compaction"
++import { isRecord } from "./record"
++
++/**
++ * The receipt of one operation, as the authority returns it.
++ *
++ * The receipt is the authority of the outcome of one intent. It names the
++ * state of the operation, the cause of a refusal and the boundary a
++ * completion published. The progress of a running operation is transient and
++ * only the authority that still holds the run serves it.
++ */
++export type Receipt = {
++  readonly state: "running" | "completed" | "failed" | "cancelled"
++  readonly cause?: string
++  readonly messageID?: string
++  readonly progress?: {
++    readonly revision: number
++    readonly offset: number
++    readonly text: string
++  }
++}
++
++/**
++ * What the read of a receipt found.
++ *
++ * The receipt is the authority of the outcome. A read that failed, an
++ * authority without the route and a version the client does not know say
++ * nothing about the operation, so the outcome stays unknown and the client
++ * never claims a publication that it did not prove.
++ */
++export type Outcome =
++  | { readonly type: "completed"; readonly messageID?: string }
++  | { readonly type: "failed"; readonly cause: CompactionCause }
++  | { readonly type: "cancelled"; readonly cause: CompactionCause }
++  | {
++      readonly type: "running"
++      readonly revision?: number
++      readonly offset?: number
++      readonly text?: string
++    }
++  /** The authority knows the session and holds no record of the operation. */
++  | { readonly type: "absent" }
++  /** The read said nothing about the operation. */
++  | { readonly type: "unknown" }
++  /** The authority does not know the session. */
++  | { readonly type: "session-gone" }
++
++/** The tag of an error the authority returned. */
++function tag(error: unknown) {
++  return isRecord(error) && typeof error._tag === "string" ? error._tag : undefined
++}
++
++/**
++ * The outcome of reading the receipt of one operation.
++ *
++ * The status and the tag of the error say which case it is. A receipt that
++ * is absent in a session that exists allows a retry with the same identity,
++ * because the reservation of the authority keeps a late first request from
++ * admitting a second execution.
++ */
++export function classify(input: { status: number; receipt?: Receipt; error?: unknown }): Outcome {
++  if (input.status === 200 && input.receipt) {
++    if (input.receipt.state === "completed")
++      return {
++        type: "completed",
++        ...(input.receipt.messageID ? { messageID: input.receipt.messageID } : {}),
++      }
++    if (input.receipt.state === "failed")
++      return { type: "failed", cause: compactionReceiptCause(input.receipt.cause) }
++    if (input.receipt.state === "cancelled") return { type: "cancelled", cause: "canceled" }
++    const progress = input.receipt.progress
++    return {
++      type: "running",
++      ...(progress
++        ? { revision: progress.revision, offset: progress.offset, text: progress.text }
++        : {}),
++    }
++  }
++  if (input.status === 404) {
++    if (tag(input.error) === "OperationNotFoundError") return { type: "absent" }
++    if (tag(input.error) === "SessionNotFoundError") return { type: "session-gone" }
++    return { type: "unknown" }
++  }
++  return { type: "unknown" }
++}
 diff --git c/packages/tui/src/util/compaction.ts i/packages/tui/src/util/compaction.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..2e4a1ec440e73e3b3c0927ff652189ba08c991af
+index 0000000000000000000000000000000000000000..ce759654236d8f229b81f83989dba1e553de83a9
 --- /dev/null
 +++ i/packages/tui/src/util/compaction.ts
-@@ -0,0 +1,168 @@
+@@ -0,0 +1,277 @@
 +import type { Message } from "@opencode-ai/sdk/v2"
 +
 +/**
@@ -22572,6 +22677,12 @@ index 0000000000000000000000000000000000000000..2e4a1ec440e73e3b3c0927ff652189ba
 +  recent?: string
 +  /** The partial summary, while the provider writes it. */
 +  draft?: string
++  /** The revision of the last progress update the line applied. */
++  revision?: number
++  /** The number of characters the last progress update published. */
++  offset?: number
++  /** Whether the authority confirmed that it never admitted the intent, so the same identity can be retried. */
++  retryable?: boolean
 +  time: { created: number; updated: number; completed?: number }
 +}
 +
@@ -22619,6 +22730,18 @@ index 0000000000000000000000000000000000000000..2e4a1ec440e73e3b3c0927ff652189ba
 +}
 +
 +/**
++ * The message of a line that waits for a result the client could not read.
++ *
++ * The authority either confirmed that it never admitted the intent, and the
++ * same identity can be retried, or it knows nothing that the client can use.
++ */
++export function compactionPendingMessage(retryable: boolean) {
++  if (retryable)
++    return "The authority has no record of this compaction. Run the compaction again to retry it with the same identity."
++  return "The result of this compaction is not known yet. It waits for the reconciliation with the authority that received it."
++}
++
++/**
 + * The line of the list that a change belongs to.
 + *
 + * A change reaches its line by the identity of the line, by the identity of
@@ -22647,20 +22770,93 @@ index 0000000000000000000000000000000000000000..2e4a1ec440e73e3b3c0927ff652189ba
 + * reached its outcome keeps no partial text.
 + */
 +export function mergeCompaction(current: CompactionRow, change: CompactionRow): CompactionRow {
++  // A line that reached its outcome keeps it. A start or a progress update
++  // that arrives late never brings a concluded compaction back to life.
++  if (compactionTerminal(current.state) && !compactionTerminal(change.state))
++    return {
++      ...current,
++      operationID: change.operationID ?? current.operationID,
++      messageID: change.messageID ?? current.messageID,
++      time: {
++        ...current.time,
++        updated: Math.max(current.time.updated, change.time.updated),
++      },
++    }
 +  return {
 +    ...current,
 +    ...change,
 +    id: current.id,
 +    operationID: change.operationID ?? current.operationID,
 +    messageID: change.messageID ?? current.messageID,
-+    summary: change.summary ?? current.summary,
++    summary: change.summary ? change.summary : current.summary,
 +    recent: change.recent ?? current.recent,
 +    cause: change.cause ?? current.cause,
 +    draft: compactionTerminal(change.state) ? undefined : (change.draft ?? current.draft),
++    revision: change.revision ?? current.revision,
++    offset: change.offset ?? current.offset,
++    retryable: change.state === "pending" ? (change.retryable ?? current.retryable) : undefined,
 +    time: {
 +      created: Math.min(current.time.created, change.time.created),
 +      updated: Math.max(current.time.updated, change.time.updated),
 +      completed: change.time.completed ?? current.time.completed,
++    },
++  }
++}
++
++/**
++ * The progress update of one compaction.
++ *
++ * The revision numbers the updates of one operation and the offset counts
++ * the characters the authority published. An update without a revision comes
++ * from an authority that does not number its updates.
++ */
++export type CompactionUpdate = {
++  readonly revision?: number
++  readonly offset?: number
++  readonly text: string
++}
++
++/** The result of applying a progress update to the line. */
++export type CompactionProgress = {
++  /** Whether the update reached the line. */
++  readonly applied: boolean
++  /** Whether the line lost an update and its draft is incomplete. */
++  readonly gap: boolean
++  readonly row: CompactionRow
++}
++
++/**
++ * Applies a progress update to the line.
++ *
++ * A duplicate carries a revision the line already applied, so it is
++ * ignored. A gap carries a revision the line skipped, so the draft lost an
++ * update and the caller has to consult the authority again.
++ */
++export function compactionProgress(current: CompactionRow, update: CompactionUpdate): CompactionProgress {
++  if (compactionTerminal(current.state)) return { applied: false, gap: false, row: current }
++  if (update.revision === undefined)
++    return {
++      applied: true,
++      gap: false,
++      row: {
++        ...current,
++        state: "running",
++        draft: (current.draft ?? "") + update.text,
++        offset: (current.offset ?? 0) + update.text.length,
++      },
++    }
++  const revision = current.revision ?? 0
++  if (update.revision <= revision) return { applied: false, gap: false, row: current }
++  if (update.revision !== revision + 1) return { applied: false, gap: true, row: current }
++  return {
++    applied: true,
++    gap: false,
++    row: {
++      ...current,
++      state: "running",
++      draft: (current.draft ?? "") + update.text,
++      revision: update.revision,
++      offset: update.offset ?? (current.offset ?? 0) + update.text.length,
 +    },
 +  }
 +}
@@ -22689,6 +22885,24 @@ index 0000000000000000000000000000000000000000..2e4a1ec440e73e3b3c0927ff652189ba
 +    if (input.kind === "ambiguous") return "ambiguous"
 +  }
 +  return undefined
++}
++
++/** The causes a receipt of an operation can carry. */
++const receiptCauses = [
++  "busy",
++  "empty",
++  "unavailable",
++  "ambiguous",
++  "delegated",
++  "failed",
++  "canceled",
++  "lost",
++  "invalid",
++] as const
++
++/** The cause a receipt of an operation carries. */
++export function compactionReceiptCause(cause: string | undefined): CompactionCause {
++  return receiptCauses.find((candidate) => candidate === cause) ?? "failed"
 +}
 diff --git c/packages/tui/src/util/operation.ts i/packages/tui/src/util/operation.ts
 new file mode 100644
@@ -46789,6 +47003,545 @@ index 0000000000000000000000000000000000000000..c83bb8488f9b6b3dcf6dde43332a3cbc
 +    expect(frame).toContain(compactionCauseMessage("empty"))
 +  } finally {
 +    await app.dispose()
++  }
++})
+diff --git c/packages/tui/test/routes/session-compaction-reconcile-0032.test.tsx i/packages/tui/test/routes/session-compaction-reconcile-0032.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..667392b9a7236c9a61a1f12bb9535c270d8713fd
+--- /dev/null
++++ i/packages/tui/test/routes/session-compaction-reconcile-0032.test.tsx
+@@ -0,0 +1,533 @@
++/** @jsxImportSource @opentui/solid */
++/**
++ * Plan 32, phase 4.
++ *
++ * The client that lost the response of a compaction asks the authority for
++ * the receipt of the intent it sent. The receipt is the authority of the
++ * outcome: it names the state of the operation, the cause of a refusal and
++ * the boundary a completion published. A read that says nothing about the
++ * operation leaves it waiting, because a client that cannot read the receipt
++ * knows nothing about the outcome.
++ *
++ * The line of the transcript reconciles the three sources by the same
++ * identity: the receipt, the events of the stream and the paginated history.
++ * A terminal outcome prevails over a delayed start or a delayed progress
++ * update, and a duplicate update is ignored while a gap is noticed.
++ */
++import { expect, test } from "bun:test"
++import { json, mount, wait } from "../cli/cmd/tui/sync-fixture"
++import { tmpdir } from "../fixture/fixture"
++import {
++  compactionProgress,
++  mergeCompaction,
++  type CompactionRow,
++  type TranscriptRow,
++} from "../../src/util/compaction"
++import { CompactionReconcile } from "../../src/util/compaction-reconcile"
++
++const sessionID = "ses_compaction_reconcile_0032"
++const messageID = "msg_compaction_reconcile_0032"
++const operationID = "op_compaction_reconcile_0032"
++
++const operation = {
++  id: operationID,
++  params: { reason: "manual" as const },
++  authority: { directory: "/tmp", selection: "global" as const },
++  owner: "process_0032",
++}
++
++const session = {
++  id: sessionID,
++  title: "compaction reconcile",
++  time: { created: 0, updated: 0 },
++  version: "1.18.31",
++  directory: "/tmp",
++}
++
++/** The line of a compaction among the rows of a session. */
++const compactionOf = (messages: TranscriptRow[] | undefined) =>
++  messages?.find((message): message is CompactionRow => message.role === "compaction")
++
++const line = (overrides: Partial<CompactionRow> = {}): CompactionRow => ({
++  id: operationID,
++  sessionID,
++  role: "compaction",
++  reason: "manual",
++  state: "running",
++  operationID,
++  messageID,
++  time: { created: 1, updated: 1 },
++  ...overrides,
++})
++
++/** The receipt of one operation, as the authority returns it. */
++const receipt = (data: Record<string, unknown>, status = 200) => json({ data }, { status })
++
++/** The refusal of the authority, with the tag of the protocol error. */
++const refusal = (tag: string, status = 404) =>
++  json({ _tag: tag, sessionID, operationID, message: "the operation is not available" }, { status })
++
++test("a receipt that completed the operation ends the line", async () => {
++  await using tmp = await tmpdir()
++  await Bun.write(tmp.path + "/kv.json", "{}")
++  const { app, sync } = await mount((url) => {
++    if (url.pathname === "/session/" + sessionID) return json(session)
++    if (url.pathname === "/api/session/" + sessionID + "/operation/" + operationID)
++      return receipt({
++        sessionID,
++        operationID,
++        kind: "compact",
++        state: "completed",
++        messageID,
++        time: { created: 1, updated: 2, completed: 2 },
++      })
++    return undefined
++  }, tmp.path)
++  try {
++    sync.session.compaction.intent({ sessionID, operationID })
++    const outcome = await sync.session.compaction.reconcile({ sessionID, operationID })
++
++    expect(outcome.type).toBe("completed")
++    const rows = sync.data.message[sessionID] ?? []
++    expect(rows).toHaveLength(1)
++    const completed = compactionOf(rows)
++    expect(completed?.state).toBe("completed")
++    expect(completed?.messageID).toBe(messageID)
++  } finally {
++    app.renderer.destroy()
++  }
++})
++
++test("a receipt that refused the operation carries the cause", async () => {
++  await using tmp = await tmpdir()
++  await Bun.write(tmp.path + "/kv.json", "{}")
++  const { app, sync } = await mount((url) => {
++    if (url.pathname === "/session/" + sessionID) return json(session)
++    if (url.pathname === "/api/session/" + sessionID + "/operation/" + operationID)
++      return receipt({
++        sessionID,
++        operationID,
++        kind: "compact",
++        state: "failed",
++        cause: "empty",
++        time: { created: 1, updated: 2, completed: 2 },
++      })
++    return undefined
++  }, tmp.path)
++  try {
++    const outcome = await sync.session.compaction.reconcile({ sessionID, operationID })
++
++    expect(outcome.type).toBe("failed")
++    const refused = compactionOf(sync.data.message[sessionID])
++    expect(refused?.state).toBe("failed")
++    expect(refused?.cause).toBe("empty")
++  } finally {
++    app.renderer.destroy()
++  }
++})
++
++test("a running receipt restores the draft of the line", async () => {
++  await using tmp = await tmpdir()
++  await Bun.write(tmp.path + "/kv.json", "{}")
++  const { app, sync } = await mount((url) => {
++    if (url.pathname === "/session/" + sessionID) return json(session)
++    if (url.pathname === "/api/session/" + sessionID + "/operation/" + operationID)
++      return receipt({
++        sessionID,
++        operationID,
++        kind: "compact",
++        state: "running",
++        progress: { revision: 4, offset: 21, text: "the whole draft" },
++        time: { created: 1, updated: 2 },
++      })
++    return undefined
++  }, tmp.path)
++  try {
++    const outcome = await sync.session.compaction.reconcile({ sessionID, operationID })
++
++    expect(outcome.type).toBe("running")
++    const running = compactionOf(sync.data.message[sessionID])
++    expect(running?.state).toBe("running")
++    expect(running?.draft).toBe("the whole draft")
++    expect(running?.revision).toBe(4)
++    expect(running?.offset).toBe(21)
++  } finally {
++    app.renderer.destroy()
++  }
++})
++
++test("an operation the authority never admitted waits for an explicit retry", async () => {
++  await using tmp = await tmpdir()
++  await Bun.write(tmp.path + "/kv.json", "{}")
++  const { app, sync } = await mount((url) => {
++    if (url.pathname === "/session/" + sessionID) return json(session)
++    if (url.pathname === "/api/session/" + sessionID + "/operation/" + operationID)
++      return refusal("OperationNotFoundError")
++    return undefined
++  }, tmp.path)
++  try {
++    const outcome = await sync.session.compaction.reconcile({ sessionID, operationID })
++
++    expect(outcome.type).toBe("absent")
++    const waiting = compactionOf(sync.data.message[sessionID])
++    expect(waiting?.state).toBe("pending")
++    expect(waiting?.retryable).toBe(true)
++  } finally {
++    app.renderer.destroy()
++  }
++})
++
++test("a read that says nothing leaves the operation waiting", async () => {
++  await using tmp = await tmpdir()
++  await Bun.write(tmp.path + "/kv.json", "{}")
++  const { app, sync } = await mount((url) => {
++    if (url.pathname === "/session/" + sessionID) return json(session)
++    if (url.pathname === "/api/session/" + sessionID + "/operation/" + operationID)
++      return json({ message: "the authority failed" }, { status: 500 })
++    return undefined
++  }, tmp.path)
++  try {
++    const outcome = await sync.session.compaction.reconcile({ sessionID, operationID })
++
++    expect(outcome.type).toBe("unknown")
++    const waiting = compactionOf(sync.data.message[sessionID])
++    expect(waiting?.state).toBe("pending")
++    // A read that failed never allows a retry of the same identity.
++    expect(waiting?.retryable).toBeUndefined()
++  } finally {
++    app.renderer.destroy()
++  }
++})
++
++test("an authority without the route leaves the operation waiting", async () => {
++  await using tmp = await tmpdir()
++  await Bun.write(tmp.path + "/kv.json", "{}")
++  const { app, sync } = await mount((url) => {
++    if (url.pathname === "/session/" + sessionID) return json(session)
++    if (url.pathname === "/api/session/" + sessionID + "/operation/" + operationID)
++      return json({ message: "not found" }, { status: 404 })
++    return undefined
++  }, tmp.path)
++  try {
++    const outcome = await sync.session.compaction.reconcile({ sessionID, operationID })
++
++    expect(outcome.type).toBe("unknown")
++    const waiting = compactionOf(sync.data.message[sessionID])
++    expect(waiting?.state).toBe("pending")
++    expect(waiting?.retryable).toBeUndefined()
++  } finally {
++    app.renderer.destroy()
++  }
++})
++
++test("the receipt of one conclusion and the historical boundary are one line", async () => {
++  await using tmp = await tmpdir()
++  await Bun.write(tmp.path + "/kv.json", "{}")
++  const boundary = {
++    id: messageID,
++    type: "compaction",
++    reason: "manual",
++    summary: "## Objective\nThe accepted work.",
++    recent: "the tail",
++    time: { created: 3 },
++  }
++  const { app, sync } = await mount((url) => {
++    if (url.pathname === "/session/" + sessionID) return json(session)
++    if (url.pathname === "/session/" + sessionID + "/message") return json([])
++    if (url.pathname === "/api/session/" + sessionID + "/message") return json({ data: [boundary] })
++    if (url.pathname === "/api/session/" + sessionID + "/operation/" + operationID)
++      return receipt({
++        sessionID,
++        operationID,
++        kind: "compact",
++        state: "completed",
++        messageID,
++        time: { created: 1, updated: 2, completed: 2 },
++      })
++    return undefined
++  }, tmp.path)
++  try {
++    await sync.session.compaction.reconcile({ sessionID, operationID })
++    await sync.session.sync(sessionID)
++    await wait(() => (sync.data.message[sessionID]?.length ?? 0) > 0)
++
++    const rows = sync.data.message[sessionID] ?? []
++    expect(rows).toHaveLength(1)
++    const completed = compactionOf(rows)
++    expect(completed?.state).toBe("completed")
++    expect(completed?.summary).toBe("## Objective\nThe accepted work.")
++    expect(completed?.operationID).toBe(operationID)
++  } finally {
++    app.renderer.destroy()
++  }
++})
++
++test("the conclusion of the receipt arrives with the summary of the boundary", async () => {
++  await using tmp = await tmpdir()
++  await Bun.write(tmp.path + "/kv.json", "{}")
++  const boundary = {
++    id: messageID,
++    type: "compaction",
++    reason: "manual",
++    summary: "## Objective\nThe accepted work.",
++    recent: "the tail",
++    time: { created: 3 },
++  }
++  const release = Promise.withResolvers<void>()
++  const { app, sync } = await mount((url) => {
++    if (url.pathname === "/session/" + sessionID) return json(session)
++    if (url.pathname === "/api/session/" + sessionID + "/message/" + messageID)
++      return release.promise.then(() => json({ data: boundary }))
++    if (url.pathname === "/api/session/" + sessionID + "/operation/" + operationID)
++      return receipt({
++        sessionID,
++        operationID,
++        kind: "compact",
++        state: "completed",
++        messageID,
++        time: { created: 1, updated: 2, completed: 2 },
++      })
++    return undefined
++  }, tmp.path)
++  try {
++    sync.session.compaction.intent({ sessionID, operationID })
++    const reading = sync.session.compaction.reconcile({ sessionID, operationID })
++    // The line waits for the boundary that carries the summary, so the
++    // transcript never shows a conclusion without the text that concluded it.
++    await Bun.sleep(50)
++    expect(compactionOf(sync.data.message[sessionID])?.state).toBe("intent")
++
++    release.resolve()
++    const outcome = await reading
++    expect(outcome.type).toBe("completed")
++    const rows = sync.data.message[sessionID] ?? []
++    expect(rows).toHaveLength(1)
++    const completed = compactionOf(rows)
++    expect(completed?.state).toBe("completed")
++    expect(completed?.summary).toBe("## Objective\nThe accepted work.")
++    expect(completed?.recent).toBe("the tail")
++    expect(completed?.messageID).toBe(messageID)
++  } finally {
++    app.renderer.destroy()
++  }
++})
++
++test("a duplicate update is ignored and a gap is noticed", () => {
++  const current = line({ state: "running", revision: 2, offset: 10, draft: "## Objective\n" })
++
++  const duplicate = compactionProgress(current, { revision: 2, offset: 10, text: "## Objective\n" })
++  expect(duplicate.applied).toBe(false)
++  expect(duplicate.gap).toBe(false)
++  expect(duplicate.row.draft).toBe("## Objective\n")
++
++  const next = compactionProgress(current, { revision: 3, offset: 14, text: "The work." })
++  expect(next.applied).toBe(true)
++  expect(next.gap).toBe(false)
++  expect(next.row.draft).toBe("## Objective\nThe work.")
++
++  const gap = compactionProgress(current, { revision: 5, offset: 30, text: "The work." })
++  expect(gap.applied).toBe(false)
++  expect(gap.gap).toBe(true)
++  expect(gap.row.draft).toBe("## Objective\n")
++})
++
++test("a terminal line keeps its outcome when a late start arrives", () => {
++  const completed = line({ state: "completed", summary: "the accepted summary", time: { created: 1, updated: 2, completed: 2 } })
++
++  const late = mergeCompaction(completed, line({ state: "running", time: { created: 1, updated: 3 } }))
++
++  expect(late.state).toBe("completed")
++  expect(late.summary).toBe("the accepted summary")
++  expect(late.draft).toBeUndefined()
++})
++
++test("the classification of a receipt names the outcome", () => {
++  expect(CompactionReconcile.classify({ status: 200, receipt: { state: "completed", messageID } })).toEqual({
++    type: "completed",
++    messageID,
++  })
++  expect(CompactionReconcile.classify({ status: 200, receipt: { state: "failed", cause: "busy" } })).toEqual({
++    type: "failed",
++    cause: "busy",
++  })
++  expect(CompactionReconcile.classify({ status: 200, receipt: { state: "cancelled" } })).toEqual({
++    type: "cancelled",
++    cause: "canceled",
++  })
++  expect(CompactionReconcile.classify({ status: 200, receipt: { state: "running" } })).toEqual({ type: "running" })
++  expect(
++    CompactionReconcile.classify({
++      status: 404,
++      error: { _tag: "OperationNotFoundError" },
++    }),
++  ).toEqual({ type: "absent" })
++  expect(
++    CompactionReconcile.classify({
++      status: 404,
++      error: { _tag: "SessionNotFoundError" },
++    }),
++  ).toEqual({ type: "session-gone" })
++  expect(CompactionReconcile.classify({ status: 404 })).toEqual({ type: "unknown" })
++  expect(CompactionReconcile.classify({ status: 500 })).toEqual({ type: "unknown" })
++})
++
++test("a gap in the progress makes the client ask the authority for the whole text", async () => {
++  await using tmp = await tmpdir()
++  await Bun.write(tmp.path + "/kv.json", "{}")
++  let reads = 0
++  const { app, emit, sync } = await mount((url) => {
++    if (url.pathname === "/session/" + sessionID) return json(session)
++    if (url.pathname === "/api/session/" + sessionID + "/operation/" + operationID) {
++      reads += 1
++      return receipt({
++        sessionID,
++        operationID,
++        kind: "compact",
++        state: "running",
++        progress: { revision: 3, offset: 20, text: "the whole draft" },
++        time: { created: 1, updated: 2 },
++      })
++    }
++    return undefined
++  }, tmp.path)
++  try {
++    emit({
++      directory: "/tmp",
++      project: "proj_test",
++      payload: {
++        id: "evt_compaction_started_0032",
++        type: "session.next.compaction.started",
++        properties: { timestamp: 10, sessionID, messageID, reason: "manual", operation },
++      },
++    })
++    await wait(() => compactionOf(sync.data.message[sessionID])?.state === "running")
++
++    // The second update of the run never reached the client, so the draft of
++    // the line lost one and the client asks the authority for the whole text.
++    emit({
++      directory: "/tmp",
++      project: "proj_test",
++      payload: {
++        id: "evt_compaction_delta_0032",
++        type: "session.next.compaction.delta",
++        properties: { timestamp: 11, sessionID, messageID, text: "## Objective\n", revision: 2, offset: 12, operation },
++      },
++    })
++    await wait(() => compactionOf(sync.data.message[sessionID])?.draft === "the whole draft")
++
++    expect(reads).toBe(1)
++    const running = compactionOf(sync.data.message[sessionID])
++    expect(running?.state).toBe("running")
++    expect(running?.revision).toBe(3)
++    expect(running?.offset).toBe(20)
++  } finally {
++    app.renderer.destroy()
++  }
++})
++
++test("a terminal outcome prevails over the events that arrive late", async () => {
++  await using tmp = await tmpdir()
++  await Bun.write(tmp.path + "/kv.json", "{}")
++  const { app, emit, sync } = await mount((url) => {
++    if (url.pathname === "/session/" + sessionID) return json(session)
++    return undefined
++  }, tmp.path)
++  try {
++    emit({
++      directory: "/tmp",
++      project: "proj_test",
++      payload: {
++        id: "evt_compaction_ended_0032",
++        type: "session.next.compaction.ended",
++        properties: {
++          timestamp: 12,
++          sessionID,
++          messageID,
++          reason: "manual",
++          text: "## Objective\nThe accepted work.",
++          recent: "the tail",
++          operation,
++        },
++      },
++    })
++    await wait(() => compactionOf(sync.data.message[sessionID])?.state === "completed")
++
++    // The progress of the run and the start of it arrive after the outcome.
++    emit({
++      directory: "/tmp",
++      project: "proj_test",
++      payload: {
++        id: "evt_compaction_delta_late_0032",
++        type: "session.next.compaction.delta",
++        properties: { timestamp: 13, sessionID, messageID, text: "## Objective\n", revision: 1, offset: 12, operation },
++      },
++    })
++    emit({
++      directory: "/tmp",
++      project: "proj_test",
++      payload: {
++        id: "evt_compaction_started_late_0032",
++        type: "session.next.compaction.started",
++        properties: { timestamp: 14, sessionID, messageID, reason: "manual", operation },
++      },
++    })
++    await wait(() => compactionOf(sync.data.message[sessionID])?.time.updated === 12)
++
++    const rows = sync.data.message[sessionID] ?? []
++    expect(rows).toHaveLength(1)
++    const completed = compactionOf(rows)
++    expect(completed?.state).toBe("completed")
++    expect(completed?.summary).toBe("## Objective\nThe accepted work.")
++    expect(completed?.draft).toBeUndefined()
++  } finally {
++    app.renderer.destroy()
++  }
++})
++
++test("the receipt of a completion keeps the summary the event brought", async () => {
++  await using tmp = await tmpdir()
++  await Bun.write(tmp.path + "/kv.json", "{}")
++  const { app, emit, sync } = await mount((url) => {
++    if (url.pathname === "/session/" + sessionID) return json(session)
++    if (url.pathname === "/api/session/" + sessionID + "/operation/" + operationID)
++      return receipt({
++        sessionID,
++        operationID,
++        kind: "compact",
++        state: "completed",
++        messageID,
++        time: { created: 1, updated: 2, completed: 2 },
++      })
++    return undefined
++  }, tmp.path)
++  try {
++    emit({
++      directory: "/tmp",
++      project: "proj_test",
++      payload: {
++        id: "evt_compaction_ended_0032",
++        type: "session.next.compaction.ended",
++        properties: {
++          timestamp: 12,
++          sessionID,
++          messageID,
++          reason: "manual",
++          text: "## Objective\nThe accepted work.",
++          recent: "the tail",
++          operation,
++        },
++      },
++    })
++    await wait(() => compactionOf(sync.data.message[sessionID])?.state === "completed")
++    expect(compactionOf(sync.data.message[sessionID])?.summary).toBe("## Objective\nThe accepted work.")
++
++    // The receipt names the outcome and the boundary, and it keeps the
++    // summary the event brought.
++    await sync.session.compaction.reconcile({ sessionID, operationID })
++    const rows = sync.data.message[sessionID] ?? []
++    expect(rows).toHaveLength(1)
++    expect(compactionOf(rows)?.summary).toBe("## Objective\nThe accepted work.")
++  } finally {
++    app.renderer.destroy()
 +  }
 +})
 diff --git c/packages/tui/test/routes/session-operation-0032.test.ts i/packages/tui/test/routes/session-operation-0032.test.ts

@@ -1243,6 +1243,22 @@ export type GlobalEvent = {
           sessionID: string
           messageID: string
           text: string
+          revision?: number
+          offset?: number
+          operation?: {
+            id: string
+            params: {
+              reason: "manual" | "auto"
+              model?: string
+            }
+            authority: {
+              directory: string
+              workspaceID?: string
+              selection: "global" | "project"
+              projectKey?: string
+            }
+            owner: string
+          }
         }
       }
     | {
@@ -7544,6 +7560,22 @@ export type SessionNextCompactionDelta = {
     sessionID: string
     messageID: string
     text: string
+    revision?: number
+    offset?: number
+    operation?: {
+      id: string
+      params: {
+        reason: "manual" | "auto"
+        model?: string
+      }
+      authority: {
+        directory: string
+        workspaceID?: string
+        selection: "global" | "project"
+        projectKey?: string
+      }
+      owner: string
+    }
   }
 }
 
@@ -9047,6 +9079,22 @@ export type EventSessionNextCompactionDelta = {
     sessionID: string
     messageID: string
     text: string
+    revision?: number
+    offset?: number
+    operation?: {
+      id: string
+      params: {
+        reason: "manual" | "auto"
+        model?: string
+      }
+      authority: {
+        directory: string
+        workspaceID?: string
+        selection: "global" | "project"
+        projectKey?: string
+      }
+      owner: string
+    }
   }
 }
 
@@ -21378,6 +21426,11 @@ export type V2SessionOperationResponses = {
       state: "running" | "completed" | "failed" | "cancelled"
       cause?: "busy" | "empty" | "unavailable" | "ambiguous" | "delegated" | "failed" | "canceled" | "lost" | "invalid"
       messageID?: string
+      progress?: {
+        revision: number
+        offset: number
+        text: string
+      }
       time: {
         created: number
         updated: number

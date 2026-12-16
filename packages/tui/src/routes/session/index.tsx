@@ -235,6 +235,30 @@ export function Session() {
   const readingParts = createMemo(() => new Map(reading()?.map((row) => [row.info.id, row.parts])))
   const messages = createMemo(() => reading()?.map((row) => row.info) ?? liveMessages())
   const partsFor = (id: string) => readingParts().get(id) ?? sync.data.part[id] ?? []
+  // The intent of the operator outlives the response that was lost and the
+  // connection that was dropped. The client asks the authority for the
+  // receipt of that intent whenever the connection comes back, and it never
+  // resends the request on its own.
+  createEffect(
+    on(
+      () => sdk.connection(),
+      (connection) => {
+        if (connection !== "connected") return
+        const intent = kv.get(SessionOperation.key(route.sessionID)) as SessionOperation.Intent | undefined
+        if (!intent) return
+        void sync.session.compaction
+          .reconcile({ sessionID: route.sessionID, operationID: intent.operationID })
+          .then((outcome) => {
+            if (outcome.type === "absent") {
+              kv.set(SessionOperation.key(route.sessionID), { ...intent, retryable: true })
+              return
+            }
+            if (outcome.type === "completed" || outcome.type === "failed" || outcome.type === "cancelled" || outcome.type === "session-gone")
+              kv.set(SessionOperation.key(route.sessionID), undefined)
+          })
+      },
+    ),
+  )
   let changingRevert = false
   const executionTarget = () => ({
     sessionID: route.sessionID,
@@ -832,58 +856,101 @@ export function Session() {
           toast.show({ variant, message, duration: variant === "error" ? 6000 : 3000 })
         // /compact, /summarize and the shortcut share this flow. A session the
         // V2 route knows is summarized there. The legacy route is only used
-        // when that session does not exist, which is the confirmed V1 case.
+        // after the session is confirmed to be a V1 one.
         //
         // The intent identity is created and kept before the request leaves
-        // the client, with the session and the authority that receives it.
-        const intent = SessionOperation.create(sessionID, sdk.url)
+        // the client, with the session and the authority that receives it. An
+        // intent the authority never admitted is retried with the same
+        // identity, because the reservation of the authority keeps the retry
+        // from admitting a second execution.
+        const stored = kv.get(SessionOperation.key(sessionID)) as SessionOperation.Intent | undefined
+        const intent = stored?.retryable ? stored : SessionOperation.create(sessionID, sdk.url)
         kv.set(SessionOperation.key(sessionID), intent)
         // The line of the operation appears with the intent, before the
         // authority admits it.
         sync.session.compaction.intent({ sessionID, operationID: intent.operationID })
         try {
           const result = await sdk.client.v2.session.compact({ sessionID, operationID: intent.operationID })
-          // The authority answered, so the intent is no longer pending.
-          kv.set(SessionOperation.key(sessionID), undefined)
           if (result.response.status === 404) {
             // The V2 route does not know this session. The legacy route owns
-            // the summary of a V1 session.
+            // the summary of a V1 session, and only a session the legacy
+            // route knows is one.
             sync.session.compaction.remove({ sessionID, operationID: intent.operationID })
+            kv.set(SessionOperation.key(sessionID), undefined)
+            const legacy = await sdk.client.session.get({ sessionID })
+            if (legacy.response.status === 404) {
+              show("This session is unknown to the authority", "error")
+              return
+            }
             if (!selectedModel) {
               show("Connect a provider to summarize this session", "warning")
-            } else {
-              await sdk.client.session
-                .summarize(
-                  { sessionID, modelID: selectedModel.modelID, providerID: selectedModel.providerID },
-                  { throwOnError: true },
-                )
-                .catch((error) => show(errorMessage(error)))
+              return
             }
-          } else if (result.error) {
+            await sdk.client.session
+              .summarize(
+                { sessionID, modelID: selectedModel.modelID, providerID: selectedModel.providerID },
+                { throwOnError: true },
+              )
+              .catch((error) => show(errorMessage(error)))
+            return
+          }
+          if (result.error) {
             const kind = "kind" in result.error ? result.error.kind : undefined
             if (result.response.status === 409 && kind === "running") {
               // The operation is already in progress. The line follows the
-              // attempt that owns the identity.
+              // attempt that owns the identity, and the intent stays pending
+              // because the attempt did not reach an outcome.
               sync.session.compaction.outcome({ sessionID, operationID: intent.operationID, state: "running" })
               show("This compaction is already running. The line follows it.", "info")
-            } else {
-              const cause = compactionCauseOf({ status: result.response.status, kind })
-              sync.session.compaction.outcome({
-                sessionID,
-                operationID: intent.operationID,
-                state: "failed",
-                cause: cause ?? "failed",
-              })
-              show(cause ? compactionCauseMessage(cause) : errorMessage(result.error))
+              return
             }
+            // The attempt reached a refusal, so the identity is spent. The
+            // next execution needs a new action and a new identity.
+            kv.set(SessionOperation.key(sessionID), undefined)
+            const cause = compactionCauseOf({ status: result.response.status, kind })
+            sync.session.compaction.outcome({
+              sessionID,
+              operationID: intent.operationID,
+              state: "failed",
+              cause: cause ?? "failed",
+            })
+            show(cause ? compactionCauseMessage(cause) : errorMessage(result.error))
+            return
           }
+          // The authority answered, so the intent is no longer pending.
+          kv.set(SessionOperation.key(sessionID), undefined)
         } catch (error) {
           // The transport lost the response. The authority may have admitted
-          // the operation, so the line waits for the reconciliation instead of
-          // claiming an outcome.
-          sync.session.compaction.outcome({ sessionID, operationID: intent.operationID, state: "pending" })
+          // the operation, so the client asks the same authority for the
+          // receipt of the intent instead of claiming an outcome, and it
+          // never resends the request on its own.
+          const outcome = await sync.session.compaction.reconcile({
+            sessionID,
+            operationID: intent.operationID,
+          })
+          if (outcome.type === "completed" || outcome.type === "failed" || outcome.type === "cancelled") {
+            kv.set(SessionOperation.key(sessionID), undefined)
+            show("The compaction reached its outcome. The line shows the result.", "info")
+            return
+          }
+          if (outcome.type === "absent") {
+            // The authority holds no record of the intent, so the same
+            // identity can be retried by an explicit action.
+            kv.set(SessionOperation.key(sessionID), { ...intent, retryable: true })
+            show("The authority has no record of this compaction. Run the compaction again to retry it.", "warning")
+            return
+          }
+          if (outcome.type === "running") {
+            show("The compaction is still running. The line follows it.", "info")
+            return
+          }
+          if (outcome.type === "session-gone") {
+            kv.set(SessionOperation.key(sessionID), undefined)
+            show("This session is unknown to the authority", "error")
+            return
+          }
           show(
-            `The response of the compaction was lost. The result is pending reconciliation: ${errorMessage(error)}`,
+            `The response of the compaction was lost and its result is pending reconciliation: ${errorMessage(error)}`,
             "warning",
           )
         }

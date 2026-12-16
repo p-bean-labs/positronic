@@ -485,6 +485,12 @@ export namespace Compaction {
       ...Base,
       messageID: SessionMessage.ID,
       text: Schema.String,
+      /** The revision of this update. Absent when the authority does not number its updates. */
+      revision: Schema.Finite.pipe(optional),
+      /** The number of characters the authority published up to this update. */
+      offset: Schema.Finite.pipe(optional),
+      /** The admission of the operator intent. Absent when the compaction carries no operator intent. */
+      operation: SessionOperation.Admission.pipe(optional),
     },
   })
   export type Delta = typeof Delta.Type

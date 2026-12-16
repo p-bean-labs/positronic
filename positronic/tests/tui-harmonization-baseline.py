@@ -209,6 +209,24 @@ class Proxy:
         self.readers = set()
         self.lock = threading.Lock()
 
+    def take(self, faults, path):
+        """Takes the fault of one route. A key that ends with * matches a prefix."""
+        for key in list(faults):
+            if key.endswith("*") and path.startswith(key[:-1]):
+                return faults.pop(key)
+            if key == path:
+                return faults.pop(key)
+        return None
+
+    def fixture(self, path):
+        """The fixture response of one route. A key that ends with * matches a prefix."""
+        for key, fixture in self.responses.items():
+            if key.endswith("*") and path.startswith(key[:-1]):
+                return fixture
+            if key == path:
+                return fixture
+        return None
+
     def disconnect(self):
         assert self.stream is not None, "fixture did not establish SSE"
         self.stream.shutdown(socket.SHUT_WR)
@@ -225,9 +243,9 @@ class Proxy:
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 record = {"method": self.command, "route": path.path, "query": path.query, "time": time.monotonic()}
                 proxy.calls.append(record)
-                fault = proxy.faults.pop(path.path, None) if self.command == "POST" else None
+                fault = proxy.take(proxy.faults, path.path) if self.command == "POST" else None
                 if self.command == "GET":
-                    fault = proxy.read_faults.pop(path.path, None)
+                    fault = proxy.take(proxy.read_faults, path.path)
                     gate = proxy.catalog_gate
                     if gate and path.path == "/api/model" and parse_qs(path.query).get("location[directory]") == [gate["directory"]]:
                         fault = gate
@@ -241,7 +259,7 @@ class Proxy:
                     self.wfile.write(payload)
                     return
                 if self.command == "GET":
-                    fixture = proxy.responses.get(path.path)
+                    fixture = proxy.fixture(path.path)
                     if fixture and fixture["match"] in path.query and fixture["payloads"]:
                         entry = fixture["payloads"].pop(0)
                         status = entry.get("status", 200) if isinstance(entry, dict) else 200

@@ -12,6 +12,14 @@ export type Intent = {
   readonly operationID: string
   readonly authority: string
   readonly time: number
+  /**
+   * Whether the authority confirmed that it never admitted the intent.
+   *
+   * A retry of such an intent keeps the same identity, because the
+   * reservation of the authority keeps the retry from admitting a second
+   * execution even when the first request still reaches it.
+   */
+  readonly retryable?: boolean
 }
 
 /** The key that holds the pending intent of one session. */
