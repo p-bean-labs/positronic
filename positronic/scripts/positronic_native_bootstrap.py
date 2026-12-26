@@ -161,7 +161,13 @@ def run_bootstrap(args, options, operation, release_identity, packages, target, 
                 raise DiagnosticError(text(
                     f"Local package was not found: {package['name']}",
                     f"O pacote local não foi encontrado: {package['name']}"))
-            shutil.copyfile(args.archive, archive)
+            try:
+                shutil.copyfile(args.archive, archive)
+            except OSError:
+                log.next_action = text(
+                    "Free space in the temporary directory and rerun the installer.",
+                    "Libere espaço no diretório temporário e execute o instalador de novo.")
+                raise
         else:
             try:
                 download_archive(url, archive, log, 60)

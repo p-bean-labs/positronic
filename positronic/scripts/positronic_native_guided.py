@@ -149,12 +149,12 @@ def ensure_port(port, *, previous, target, guided):
             "Choose an unprivileged loopback port between 1024 and 65535.",
             "Escolha uma porta local sem privilégio entre 1024 e 65535.")
         if not guided:
-            message += " Set --port to another port and retry." if target != "windows-x64" else " Set -Port and retry."
+            message += text(" Set --port to another port and retry.", " Defina --port com outra porta e tente de novo.") if target != "windows-x64" else text(" Set -Port and retry.", " Defina -Port e tente de novo.")
         raise DiagnosticError(message)
     if not port_free(port):
         message = port_refusal(port, previous=previous, target=target)
         if not guided and not previous:
-            message += " Set --port to another port and retry." if target != "windows-x64" else " Set -Port and retry."
+            message += text(" Set --port to another port and retry.", " Defina --port com outra porta e tente de novo.") if target != "windows-x64" else text(" Set -Port and retry.", " Defina -Port e tente de novo.")
         raise DiagnosticError(message)
     return int(port)
 
@@ -205,9 +205,8 @@ def menu(default, allowed):
             if accepted[answer] == "cancel":
                 raise KeyboardInterrupt
             return accepted[answer]
-        print(text(
-            "Enter " + ", ".join(dict.fromkeys(allowed)) + ", or Cancel.",
-            "Digite " + ", ".join(dict.fromkeys(allowed)) + " ou Cancelar."), file=sys.stderr)
+        names = ", ".join(labels[key] for key in dict.fromkeys(allowed))
+        print(text(f"Enter {names}.", f"Digite {names}."), file=sys.stderr)
 
 
 def choose_path(label, default, validate, *, guided, flag):
@@ -511,5 +510,7 @@ def preflight(target, version, commit, package, options, log):
             starts=start, login=service_login, linger=service_linger, preserve_startup=preserve_startup),
         profile=profile, port=port)
     if previous is not None:
-        log.emit("INFO", "Reusing the recorded installation settings.")
+        log.emit("INFO", text(
+            "Reusing the recorded installation settings.",
+            "Reutilizando os ajustes de instalação registrados."))
     return result

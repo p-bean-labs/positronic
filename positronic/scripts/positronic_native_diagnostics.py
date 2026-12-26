@@ -294,36 +294,60 @@ def posix_launcher_guidance(log, launcher, *, ssh=False):
             f"Aliases and functions in your shell are not visible to this check. Confirm with {lookup} in your terminal.",
             f"Aliases e funções do seu shell não aparecem nesta verificação. Confira com {lookup} no seu terminal."))
         if ssh:
-            log.emit("INFO", f"The current PATH finds the installed launcher. In a new SSH login, verify with {lookup}")
+            log.emit("INFO", text(
+                f"The current PATH finds the installed launcher. In a new SSH login, verify with {lookup}",
+                f"O PATH atual encontra o launcher instalado. Num novo login SSH, confira com {lookup}"))
         return "positronic"
 
     if resolved:
-        log.emit("WARNING", f"The current PATH finds {Path(resolved).absolute()} before the installed launcher.")
+        log.emit("WARNING", text(
+            f"The current PATH finds {Path(resolved).absolute()} before the installed launcher.",
+            f"O PATH atual encontra {Path(resolved).absolute()} antes do launcher instalado."))
     else:
-        log.emit("WARNING", "The installed launcher is missing from the current PATH.")
-    log.emit("INFO", f"Check with {lookup} in your terminal. Remove or rename a conflicting alias or function, "
-             "or put the launcher directory before a conflicting executable in PATH.")
+        log.emit("WARNING", text(
+            "The installed launcher is missing from the current PATH.",
+            "O launcher instalado não está no PATH atual."))
+    log.emit("INFO", text(
+        f"Check with {lookup} in your terminal. Remove or rename a conflicting alias or function, "
+        "or put the launcher directory before a conflicting executable in PATH.",
+        f"Confira com {lookup} no seu terminal. Remova ou renomeie um alias ou uma função em conflito, "
+        "ou coloque o diretório do launcher antes de um executável em conflito no PATH."))
 
     # Fish single quotes also interpret backslashes. POSIX quoting is different.
     def quote(value):
         return "'" + str(value).replace("\\", "\\\\").replace("'", "\\'") + "'" if fish else shlex.quote(str(value))
 
-    next_login = "a new SSH login" if ssh else "a new login terminal"
+    next_login = text("a new SSH login" if ssh else "a new login terminal",
+                      "um novo login SSH" if ssh else "um novo terminal de login")
     if os.pathsep not in str(launcher.parent):
         directory = quote(launcher.parent)
         if fish:
-            log.emit("INFO", f"For this terminal, run set -gx PATH {directory} $PATH")
-            log.emit("INFO", "For future Fish sessions, put the directory first with fish_add_path --move " + directory)
+            log.emit("INFO", text(
+                f"For this terminal, run set -gx PATH {directory} $PATH",
+                f"Neste terminal, execute set -gx PATH {directory} $PATH"))
+            log.emit("INFO", text(
+                "For future Fish sessions, put the directory first with fish_add_path --move " + directory,
+                "Nas próximas sessões do Fish, coloque o diretório primeiro com fish_add_path --move " + directory))
         elif shell in ("bash", "zsh", "sh", "dash", "ksh"):
-            log.emit("INFO", f'For this terminal, run export PATH={directory}:"$PATH"')
+            log.emit("INFO", text(
+                f'For this terminal, run export PATH={directory}:"$PATH"',
+                f'Neste terminal, execute export PATH={directory}:"$PATH"'))
             profile = {"bash": "the first Bash login file that exists (~/.bash_profile, ~/.bash_login, ~/.profile)",
                        "zsh": "${ZDOTDIR:-$HOME}/.zprofile"}.get(shell, "~/.profile")
-            log.emit("INFO", f"For future logins, add or reorder the directory in {profile} if needed, "
-                     f"then open {next_login}.")
+            log.emit("INFO", text(
+                f"For future logins, add or reorder the directory in {profile} if needed, "
+                f"then open {next_login}.",
+                f"Nos próximos logins, acrescente ou reordene o diretório em {profile} se precisar, "
+                f"e abra {next_login}."))
         else:
-            log.emit("INFO", f"Put {directory} first in your account shell's PATH and open {next_login}.")
+            log.emit("INFO", text(
+                f"Put {directory} first in your account shell's PATH and open {next_login}.",
+                f"Coloque {directory} primeiro no PATH do shell desta conta e abra "
+                f"{next_login}."))
     else:
-        log.emit("INFO", "The launcher directory contains the PATH separator. Use its absolute path.")
+        log.emit("INFO", text(
+            "The launcher directory contains the PATH separator. Use its absolute path.",
+            "O diretório do launcher contém o separador do PATH. Use o caminho absoluto."))
     fallback = quote(launcher)
     log.emit("INFO", text(
         f"The summary uses the absolute command {fallback}. "
@@ -406,8 +430,12 @@ class Diagnostics:
         if visible:
             if self.compact:
                 line_text = message if display is None else escape(display)
-                label = {"START": self.stage, "WARNING": "Warning", "ERROR": self.stage + " failed",
-                         "CANCELLED": "Cancelled"}.get(status)
+                label = {
+                    "START": self.stage,
+                    "WARNING": text("Warning", "Aviso"),
+                    "ERROR": self.stage + " " + text("failed", "falhou"),
+                    "CANCELLED": text("Cancelled", "Cancelado"),
+                }.get(status)
                 if label:
                     if self.styled:
                         label = f"\x1b[1m{label}\x1b[0m"
@@ -445,9 +473,9 @@ class Diagnostics:
         """Describe the account before the operation changes it."""
         extra = ""
         if profile:
-            extra += f" Profile: {profile}."
+            extra += text(f" Profile: {profile}.", f" Perfil: {profile}.")
         if port is not None:
-            extra += f" Loopback port: {port}."
+            extra += text(f" Loopback port: {port}.", f" Porta local: {port}.")
         self.emit("INFO", installation_paths(state, projects) + extra, visible=visible)
         self.emit("INFO", f"Preserved: {preserved}", visible=visible and not self.compact)
         self.emit("INFO", f"Removed: {removed}", visible=visible and not self.compact)

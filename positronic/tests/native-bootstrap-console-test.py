@@ -145,6 +145,20 @@ class InstallationPaths(unittest.TestCase):
         self.assertIn("Free space in the temporary directory", text)
         self.assertNotIn("Network is unavailable", text)
         self.assertIn("No space left on device", text)
+        present = self.account / "local-package.tar.gz"
+        present.write_bytes(b"package")
+        local = types.SimpleNamespace(describe=False, verify_only=False, archive=present)
+        with redirect_stderr(io.StringIO()) as output:
+            log = Diagnostics("Install", target, persist=False, compact=True, show_opening=False)
+            with patch.object(positronic_native_bootstrap.shutil, "copyfile", side_effect=OSError(28, "No space left on device")):
+                with self.assertRaises(OSError):
+                    positronic_native_bootstrap.run_bootstrap(
+                        local, ["--", "--port", self.port, "--defer-start"], "install", self.release,
+                        {target: self.package}, target, log)
+            self.assertEqual(log.fail(OSError(28, "No space left on device")), 1)
+        copied = output.getvalue()
+        self.assertIn("Free space in the temporary directory", copied)
+        self.assertNotIn("Network is unavailable", copied)
 
     @unittest.skipUnless(os.name == "posix", "POSIX fresh state can be an existing private directory")
     def test_guided_retries_and_flags_take_the_parent(self):
@@ -328,7 +342,15 @@ class InstallationPaths(unittest.TestCase):
         self.assertIn("Operação interrompida.", cancelled)
         self.assertIn("Nenhuma alteração foi aplicada na instalação.", cancelled)
         self.assertIn("Execute o instalador de novo quando quiser continuar.", cancelled)
+        self.assertIn("Cancelado:", cancelled)
         self.assertNotIn("Correct the reported issue", cancelled)
+        with patch.dict(os.environ, {"POSITRONIC_LANGUAGE": "pt", "NO_COLOR": "1", "TERM": "dumb"}):
+            with redirect_stderr(Terminal()) as console, patch.object(sys, "stdin", Terminal("nope\ncancelar\n")):
+                log = Diagnostics("Install", "linux-x86_64", persist=False)
+                with self.assertRaises(KeyboardInterrupt):
+                    positronic_native_guided.preflight(
+                        "linux-x86_64", self.release["version"], self.release["commit"], self.package, [], log)
+        self.assertIn("Digite Instalar, Personalizar, Cancelar.", console.getvalue())
 
     def test_profile_accepts_either_letter_case(self):
         answers = "customize\n\n\nDock\nStandalone\n" + self.port + "\nno\nno\nno\n\n"

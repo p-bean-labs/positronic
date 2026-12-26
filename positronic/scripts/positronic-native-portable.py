@@ -1137,30 +1137,59 @@ def windows_launcher_guidance(log, path):
             "if ($app.Path) { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); "
             "[Console]::WriteLine($app.Path) }", timeout=10).decode("utf-8")
     except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-        log.emit("WARNING", "Could not check command resolution in PowerShell with the current environment.")
+        log.emit("WARNING", text(
+            "Could not check command resolution in PowerShell with the current environment.",
+            "Não foi possível conferir a resolução do comando no PowerShell com o ambiente atual."))
     else:
         if resolved and os.path.normcase(os.path.realpath(resolved)) == os.path.normcase(os.path.realpath(path)):
+            log.emit("INFO", text(
+                "Aliases and functions in your PowerShell are not visible to this check. "
+                "Confirm with Get-Command positronic -All.",
+                "Aliases e funções do seu PowerShell não aparecem nesta verificação. "
+                "Confira com Get-Command positronic -All."))
             return
         if resolved:
-            log.emit("WARNING", f"PowerShell finds {resolved} before the installed launcher with the current PATH.")
+            log.emit("WARNING", text(
+                f"PowerShell finds {resolved} before the installed launcher with the current PATH.",
+                f"O PowerShell encontra {resolved} antes do launcher instalado com o PATH atual."))
         else:
-            log.emit("WARNING", "PowerShell cannot find the installed launcher with the current PATH and PATHEXT.")
-    log.emit("INFO", "Check with Get-Command positronic -All in your PowerShell session. Remove or rename a "
-             "conflicting alias or function, or put the launcher directory before a conflicting executable in Path.")
+            log.emit("WARNING", text(
+                "PowerShell cannot find the installed launcher with the current PATH and PATHEXT.",
+                "O PowerShell não encontra o launcher instalado com o PATH e o PATHEXT atuais."))
+    log.emit("INFO", text(
+        "Check with Get-Command positronic -All in your PowerShell session. Remove or rename a "
+        "conflicting alias or function, or put the launcher directory before a conflicting executable in Path.",
+        "Confira com Get-Command positronic -All na sua sessão do PowerShell. Remova ou renomeie um "
+        "alias ou uma função em conflito, ou coloque o diretório do launcher antes de um executável em conflito no Path."))
     if os.pathsep not in str(path.parent):
         directory = ps_literal(path.parent)
-        log.emit("INFO", f"For this PowerShell session, run $env:Path = {directory} + ';' + $env:Path")
-        log.emit("INFO", f"For future sessions, add or reorder {directory} in your user Path in Environment Variables, "
-                 "then close and reopen your terminal application.")
-        log.emit("INFO", "If the conflict is in the system Path, prepend the launcher directory in your PowerShell profile.")
+        log.emit("INFO", text(
+            f"For this PowerShell session, run $env:Path = {directory} + ';' + $env:Path",
+            f"Nesta sessão do PowerShell, execute $env:Path = {directory} + ';' + $env:Path"))
+        log.emit("INFO", text(
+            f"For future sessions, add or reorder {directory} in your user Path in Environment Variables, "
+            "then close and reopen your terminal application.",
+            f"Nas próximas sessões, acrescente ou reordene {directory} no Path do usuário em Variáveis de Ambiente, "
+            "e feche e abra de novo o terminal."))
+        log.emit("INFO", text(
+            "If the conflict is in the system Path, prepend the launcher directory in your PowerShell profile.",
+            "Se o conflito estiver no Path do sistema, coloque o diretório do launcher primeiro no perfil do PowerShell."))
     else:
-        log.emit("INFO", "The launcher directory contains the Path separator. Use its absolute path.")
+        log.emit("INFO", text(
+            "The launcher directory contains the Path separator. Use its absolute path.",
+            "O diretório do launcher contém o separador do Path. Use o caminho absoluto."))
     if ".CMD" not in os.environ.get("PATHEXT", "").upper().split(os.pathsep):
-        log.emit("INFO", "Use a PATHEXT containing .CMD and keep the existing executable extensions.")
+        log.emit("INFO", text(
+            "Use a PATHEXT containing .CMD and keep the existing executable extensions.",
+            "Use um PATHEXT que contenha .CMD e mantenha as extensões de executável já existentes."))
     fallback = f"& {ps_literal(path)}"
-    log.emit("INFO", f"The summary uses the absolute command {fallback}. "
-             "In a new session, put that directory first and keep the rest of Path. "
-             "The short command is then positronic.")
+    log.emit("INFO", text(
+        f"The summary uses the absolute command {fallback}. "
+        "In a new session, put that directory first and keep the rest of Path. "
+        "The short command is then positronic.",
+        f"O resumo usa o comando absoluto {fallback}. "
+        "Numa sessão nova, coloque esse diretório primeiro e mantenha o restante do Path. "
+        "O comando curto passa a ser positronic."))
     return fallback
 
 

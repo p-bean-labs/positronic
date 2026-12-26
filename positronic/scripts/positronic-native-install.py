@@ -293,12 +293,15 @@ def install(args, account, root, log):
             probe.bind(("127.0.0.1", port))
         except OSError:
             if previous:
-                raise DiagnosticError(
+                raise DiagnosticError(text(
                     f"Loopback port {port} is unavailable. Identify the registered service using it and stop that "
-                    f"service before retrying. Check with: systemctl --user status {UNIT}") from None
-            raise DiagnosticError(
-                f"Loopback port {port} is unavailable. Free it or choose another port and rerun the installer."
-            ) from None
+                    f"service before retrying. Check with: systemctl --user status {UNIT}",
+                    f"A porta local {port} está indisponível. Identifique o serviço registrado que a usa e pare "
+                    f"esse serviço antes de tentar de novo. Confira com: systemctl --user status {UNIT}")) from None
+            raise DiagnosticError(text(
+                f"Loopback port {port} is unavailable. Free it or choose another port and rerun the installer.",
+                f"A porta local {port} está indisponível. Libere essa porta ou escolha outra e execute o instalador de novo."
+            )) from None
 
 
     if record["architecture"] != "linux-x86_64" or os.uname().machine != "x86_64":
