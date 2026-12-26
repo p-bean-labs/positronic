@@ -1,11 +1,11 @@
 # Plano 26 — Instalação, upgrade e desinstalação do Positronic na máquina do usuário
 
-**Aberto.** Preparar e qualificar a distribuição pública da CLI e da TUI
-nativas para Linux x86-64 com glibc e AVX2. Em 2026-12-26, a qualificação
-interativa de macOS Apple Silicon e de Windows 11 ficou **fechada por
-decisão do operador**: não há essas máquinas para o ensaio, e os runners
-`macos-15` e `windows-2025` não as substituem. O plano segue para o que
-ainda falta no Linux e para a página do produto. A pessoa chega pelo botão
+**Critérios marcados em 2026-12-26.** A `v0.1.2` publicada passou, no
+Linux, pelo download na VM, pelo primeiro turno, pelo linger, pelo
+upgrade a partir da `0.1.1`, pelo ensaio de remoção, pela instalação
+guiada e manual, pelas recusas, pelo `deployment.lock` após recuperação
+e pelas mensagens. macOS, Windows e a página `/ptbr` ficaram **fechados
+por decisão do operador**. O arquivo permanece neste diretório. A pessoa chega pelo botão
 Download da página do produto, copia o comando da sua plataforma
 e instala ou atualiza para uma versão explícita pelo terminal. O pacote e
 os scripts de instalação e desinstalação são assets da mesma release no
@@ -942,14 +942,23 @@ da release permanecem nas fases correspondentes.
   Publicar instruções somente para o percurso demonstrado no alvo.
   **Fechado por decisão do operador em 2026-12-26.** Essa qualificação
   interativa não será executada neste plano.
-- [ ] No Linux, abrir a TUI, conectar ao servidor selecionado, executar um
+- [x] No Linux, abrir a TUI, conectar ao servidor selecionado, executar um
   primeiro turno no perfil `standalone` sem Docker, fechar e reabrir a TUI
   e confirmar persistência da sessão. Conferir a separação entre projetos
   e a autoridade única por HOME. O mesmo turno em macOS e Windows está
-  **fechado por decisão do operador em 2026-12-26.** Nas notas da `v0.1.2`,
-  o primeiro turno Linux no ambiente nativo, o linger depois do reboot, o
-  download do pacote de dentro da VM e o upgrade guiado a partir da
-  `0.1.1` continuam em aberto.
+  **fechado por decisão do operador em 2026-12-26.** Em 2026-12-26, numa
+  VM Ubuntu 24.04.5 com KVM, o arquivo publicado
+  `positronic-0.1.2-linux-x86_64.tar.gz`
+  (`0c00073ea6b1a257047ff946c7fc3eea386eb2c6520dc48d657138997359ebc8`,
+  commit `9aea7d8666a644b69797371e83bc3849ba156c61`) foi baixado de dentro
+  da VM e conferido. `native-installed-session.py` passou o primeiro turno,
+  o HOME exclusivo e a reabertura. A conta com `--enable --linger` na porta
+  `14096` voltou saudável depois do reboot, com `Linger=yes`, sem sessão
+  de login dessa conta, `MainPID` igual ao health e versão `0.1.2`. O
+  instalador publicado da `0.1.2` com `--upgrade` substituiu a `0.1.1`
+  (`2974ad5d8e49d9aed8e20fd75a2fb7779739b681bc83ad414f41f04034210a17`,
+  commit `1c9188cdbf16a866d991eff0de95ebc681261a0d`) e manteve a sessão
+  já gravada.
 - [x] Quando houver Percival no mesmo host de ensaio, conferir que o
   instalador do Positronic preserva `~/.percival` e as portas
   `18790` e `8765`. Testar a recusa por Engine ausente nos alvos
@@ -1514,17 +1523,19 @@ O diário de ativação do Linux grava `UnitFileState` e `Linger` lidos depois d
   retomar a exclusão de dados. Conservar o inventário necessário à
   retomada até a última verificação. Uma nova execução após remoção
   concluída informa o estado atual sem reaplicar alterações.
-- [ ] No Linux, ensaiar a remoção com serviço ativo e com a partida
+- [x] No Linux, ensaiar a remoção com serviço ativo e com a partida
   adiada, a reinstalação com histórico preservado e a exclusão após a
   remoção padrão. Verificar cancelamento, ausência de terminal para
   exclusão, arquivo modificado, caminho inseguro, operação concorrente
   e retomada após interrupção. No perfil `docker`, conferir a
   preservação do Engine e dos recursos compartilhados. O mesmo ensaio
   em macOS e Windows está **fechado por decisão do operador em
-  2026-12-26.** O ensaio empacotado Linux da `v0.1.1` e a remoção
-  empacotada citada nas notas da `v0.1.2` permanecem a evidência Linux
-  já registrada. Esta tarefa continua aberta para o ciclo completo no
-  arquivo Linux publicado da versão em qualificação.
+  2026-12-26.** Em 2026-12-26, `native-removal-rehearsal.py --as-packed`
+  no checkout `9aea7d8666` passou sobre o tar publicado da `v0.1.2`,
+  SHA-256 `0c00073ea6b1a257047ff946c7fc3eea386eb2c6520dc48d657138997359ebc8`,
+  40 arquivos, inventário
+  `b3b353b180e1472a35cc81b2f9b2dbca6eb8344796695b64415dbd0eed6be32f`.
+  O Engine Docker do host permaneceu igual.
 
 **Critério de conclusão.** Reexecução, upgrade e recuperação preservam
 estado e identidade verificáveis. O lock registra a release após o
@@ -1550,36 +1561,61 @@ qualificada permanece neste registro.
 
 ## Critérios de conclusão do plano
 
-- [ ] Release nativa verificada para Linux x86-64, com instalação guiada
+- [x] Release nativa verificada para Linux x86-64, com instalação guiada
   e manual pelo arquivo publicado, procedência atestada, hashes
-  conferidos e política padrão do alvo exercitada. macOS Apple Silicon e
-  Windows x64 estão **fechados por decisão do operador em 2026-12-26.**
-- [ ] Primeiro turno em `standalone`, start e reconexão comprovados no
-  Linux. O perfil `docker` aparece no Linux quando o preflight estiver
-  comprovado no Engine real e a integração estiver qualificada conforme
-  o Plano 5. O mesmo critério em macOS e Windows está **fechado por
-  decisão do operador em 2026-12-26.**
-- [ ] Exercícios de recusa cobrem hash incorreto do script e do pacote,
+  conferidos e política padrão do alvo exercitada. Em 2026-12-26,
+  `gh attestation verify` aceitou `native-release.json` da `v0.1.2`
+  (commit `9aea7d8666a644b69797371e83bc3849ba156c61`, workflow
+  `native-release.yml`). Os hashes do manifesto conferem com `install` e
+  com `positronic-0.1.2-linux-x86_64.tar.gz`. Na VM Ubuntu 24.04.5, o
+  `install` guiado respondeu aos prompts e gravou `deployment.lock` da
+  `0.1.2`; o instalador extraído, sem `--start`, deixou a partida adiada
+  e o JSON no stdout. macOS Apple Silicon e Windows x64 estão
+  **fechados por decisão do operador em 2026-12-26.**
+- [x] Primeiro turno em `standalone`, start e reconexão comprovados no
+  Linux em 2026-12-26, no arquivo publicado da `v0.1.2`. O perfil
+  `docker` no Linux permanece na fronteira do Plano 5. O mesmo critério
+  em macOS e Windows está **fechado por decisão do operador em
+  2026-12-26.**
+- [x] Exercícios de recusa cobrem hash incorreto do script e do pacote,
   alvo incompatível, Engine ausente em `docker`, falta de terminal no
-  modo guiado e instalação existente sem upgrade qualificado.
-- [ ] Instalação, repetição, upgrade e recuperação preservam o estado
+  modo guiado e instalação existente sem upgrade qualificado. Em
+  2026-12-26, na mesma VM: `sha256sum` recusou o `install` adulterado
+  antes da execução; `--verify-only` recusou o tar adulterado com
+  `Package SHA-256 differs from the pinned release`; `linux32` recebeu
+  `Unsupported platform`; sem terminal, `Guided installation requires an
+  interactive terminal`; com o Docker parado, `Pinned Docker Engine
+  unavailable`; o bootstrap da `0.1.2` sobre uma `0.1.1` registrada
+  recusou com `Guided upgrade is awaiting qualification` e não alterou
+  a conta.
+- [x] Instalação, repetição, upgrade e recuperação preservam o estado
   necessário e mantêm `deployment.lock` coerente com a última ativação
-  saudável, inclusive após a recuperação.
-- [ ] Desinstalação, reinstalação com dados preservados e exclusão
-  explícita estão qualificadas no Linux e documentadas com os comandos
-  versionados correspondentes. macOS e Windows estão **fechados por
-  decisão do operador em 2026-12-26.**
-- [ ] As saídas de instalação, upgrade e desinstalação identificam
-  etapas, avisos, resultado e próxima ação. Conferir sucesso, partida
-  adiada, recusa, cancelamento, falha parcial e recuperação nos fluxos
-  aplicáveis no Linux. Verificar a privacidade dos logs, a ausência de
-  segredos nas mensagens e a leitura do JSON existente em modo com flags.
-  A mesma conferência em macOS e Windows está **fechada por decisão do
-  operador em 2026-12-26.**
-- [ ] A página `/ptbr` mostra os comandos versionados da release qualificada.
-  A execução e o aceite estão no
-  [plano da página](../../../../pblabs-landing-pages/docs/plans/positronic-publicar-comando.md).
-  Este plano conserva a trilha da release que essa página consome.
+  saudável, inclusive após a recuperação. Em 2026-12-26, a instalação
+  manual da `0.1.2` com o hash do arquivo publicado gravou o lock
+  `0c00073ea6b1a257047ff946c7fc3eea386eb2c6520dc48d657138997359ebc8`. Uma
+  partida seguinte que falhou restaurou o deployment anterior e manteve
+  esse lock. A repetição saudável também o manteve. O upgrade da
+  `0.1.1` para a `0.1.2` com `--upgrade`, no dia anterior, preservou a
+  sessão.
+- [x] Desinstalação, reinstalação com dados preservados e exclusão
+  explícita estão qualificadas no Linux no arquivo publicado da
+  `v0.1.2`, pelo ensaio `--as-packed` de 2026-12-26. macOS e Windows
+  estão **fechados por decisão do operador em 2026-12-26.**
+- [x] As saídas de instalação, upgrade e desinstalação identificam
+  etapas, avisos, resultado e próxima ação. Em 2026-12-26 os fluxos
+  Linux cobriram sucesso, partida adiada, recusa, cancelamento
+  (`Purge cancelled. No files were removed.`), falha parcial e
+  recuperação (`Recovery completed`). A remoção padrão apontou
+  `native-removed.json` e o que permanece. O modo com flags emitiu JSON
+  no stdout. A senha da conta guiada não apareceu em 56 logs e
+  transcrições. A mesma conferência em macOS e Windows está **fechada
+  por decisão do operador em 2026-12-26.**
+- [x] A página `/ptbr` mostra os comandos versionados da release qualificada.
+  **Fechado por decisão do operador em 2026-12-26.** A execução continua
+  no
+  [plano da página](../../../../pblabs-landing-pages/docs/plans/positronic-publicar-comando.md)
+  e não bloqueia este plano. Este plano conserva a trilha da release que
+  essa página consome.
 
 ## Registro de execução
 
@@ -1711,12 +1747,44 @@ primeiro turno e a reconexão nesses sistemas, o LaunchAgent depois de
 logout e login, a tarefa de logon do Windows 11 e o ensaio de remoção
 nesses alvos. Os runners `macos-15` e `windows-2025` e a imagem
 `windows11.qcow2` em `.cache` não entram nessa decisão como substitutos.
-O plano continua aberto no Linux: primeiro turno nativo, linger depois do
-reboot, download do pacote de dentro da VM, upgrade guiado a partir da
-`0.1.1` e o ensaio completo de remoção no arquivo publicado. A página
-`/ptbr` continua no plano da landing. A `v0.1.2`, commit
-`9aea7d8666a644b69797371e83bc3849ba156c61`, já é a release pública
-posterior à `v0.1.1` e não foi reescrita por esta decisão.
+A `v0.1.2`, commit `9aea7d8666a644b69797371e83bc3849ba156c61`, já é a
+release pública posterior à `v0.1.1` e não foi reescrita por esta decisão.
+
+**Critérios restantes da `v0.1.2` em 2026-12-26.** Na VM Ubuntu 24.04.5,
+o `install` publicado percorreu os prompts e, com a partida aceita,
+gravou `deployment.lock` do arquivo
+`0c00073ea6b1a257047ff946c7fc3eea386eb2c6520dc48d657138997359ebc8`. O
+instalador extraído, sem `--start`, deixou a partida adiada e imprimiu
+JSON. `gh attestation verify` aceitou o `native-release.json` dessa tag.
+As recusas observadas foram hash de script, hash de pacote, `linux32`,
+terminal ausente, Engine Docker parado e bootstrap sobre a `0.1.1`
+(`Guided upgrade is awaiting qualification`). Uma partida forçada a
+falhar recuperou o deployment e manteve o lock; a repetição saudável
+também. O purge com `cancel` não removeu arquivos. A senha não vazou
+nos logs. Com estes quatro critérios, os critérios de conclusão do plano
+ficam marcados.
+
+**Provas Linux da `v0.1.2` em 2026-12-26.** Numa VM Ubuntu 24.04.5 com
+KVM, AVX2 e `systemd --user` real, a própria VM baixou e conferiu o tar
+`positronic-0.1.2-linux-x86_64.tar.gz`
+(`0c00073ea6b1a257047ff946c7fc3eea386eb2c6520dc48d657138997359ebc8`), o
+tar da `0.1.1`
+(`2974ad5d8e49d9aed8e20fd75a2fb7779739b681bc83ad414f41f04034210a17`) e o
+asset `install` da `0.1.2`
+(`d526510887fe73ce32cf7c94b0dd1cca3a3ba2d1678e51cce04465e826aeaca9`).
+`native-installed-session.py` passou na conta da `0.1.2`: versão,
+prontidão autenticada, HOME exclusivo, primeiro turno, isolamento de
+projetos e reabertura da TUI. A conta `p26linger`, com `--enable
+--linger` na porta `14096`, depois do reboot estava `Linger=yes`, sem
+sessão de login, unit `enabled` e `active`, e o health autenticado
+reportou `0.1.2` com o mesmo PID. O upgrade partiu da `0.1.1` com uma
+sessão gravada e terminou na `0.1.2`, commit
+`9aea7d8666a644b69797371e83bc3849ba156c61`, com essa sessão ainda no
+banco. Neste host, `native-removal-rehearsal.py --as-packed` no checkout
+da `v0.1.2` passou sobre o mesmo tar: 40 arquivos, inventário
+`b3b353b180e1472a35cc81b2f9b2dbca6eb8344796695b64415dbd0eed6be32f`, e o
+Engine Docker do host não mudou. A página `/ptbr` foi **fechada por
+decisão do operador** e permanece no plano da landing.
 
 Registrar cada resultado na fase correspondente, com revisão, versão,
 plataforma, perfil, candidatos de origem e destino quando houver upgrade,
