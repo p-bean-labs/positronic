@@ -285,7 +285,7 @@ dos diagnósticos e do resultado usado por scripts.
 
 ## Etapa 4 — Entregar um comando que funcione e guiar a primeira conversa
 
-- [ ] Usar o resultado da verificação de `PATH` para montar o resumo único
+- [x] Usar o resultado da verificação de `PATH` para montar o resumo único
   com a versão, o estado do serviço e a próxima ação. Quando a resolução
   encontrar a instalação esperada, apresentar `positronic`. Quando o comando
   curto estiver ausente, sombreado ou com resolução incerta, pôr o launcher
@@ -293,20 +293,33 @@ dos diagnósticos e do resultado usado por scripts.
   o shell. Em caso de alias ou função invisível ao processo filho, orientar a
   conferência no terminal da pessoa. Explicar abaixo como usar o comando
   curto em uma nova sessão, preservando o restante do PATH.
-- [ ] Se o serviço tiver partida adiada, pôr o comando de início antes do
+  **Feito em 2026-12-26.** O bloco de abertura usa `positronic` quando a
+  resolução encontra o launcher instalado. Caso contrário usa o caminho
+  absoluto com a citação do shell. A nota abaixo explica o comando curto
+  numa sessão nova.
+- [x] Se o serviço tiver partida adiada, pôr o comando de início antes do
   comando de abertura. No Linux, usar a unidade de usuário registrada. Em
   macOS e Windows, usar o launcher confirmado ou o caminho absoluto com
   `start`. Após uma partida imediata, declarar prontidão somente depois da
   verificação de saúde e identidade do servidor já existente.
-- [ ] Explicar que `/connect` é digitado dentro do Positronic. Orientar a
+  **Feito em 2026-12-26.** No Linux o início adiado usa a unidade de usuário.
+  Em macOS e Windows o mesmo comando de abertura recebe `start`. A prontidão
+  Linux também compara a versão informada pelo servidor.
+- [x] Explicar que `/connect` é digitado dentro do Positronic. Orientar a
   seleção em `/models` quando for necessária e sugerir uma mensagem curta,
   como «Explique em uma frase o que você pode fazer». Usar os fluxos já
   presentes na TUI. A configuração do provedor é feita dentro do agente.
-- [ ] Preparar a atualização dos guias públicos em inglês. Colocar o comando
+  **Feito em 2026-12-26.** O resumo diz para digitar `/connect` dentro do
+  Positronic, usar `/models` quando precisar e enviar uma mensagem curta.
+- [x] Preparar a atualização dos guias públicos em inglês. Colocar o comando
   verificado por plataforma, os pré-requisitos pertinentes e os passos até
   a primeira resposta no caminho principal. Deixar hashes, atestação e
   instruções de recuperação em seções localizáveis. Identificar a candidata
   e publicar os exemplos correspondentes junto da versão que os entrega.
+  **Feito em 2026-12-26.** Os guias em inglês descrevem o comando do resumo
+  e o percurso até a primeira mensagem. Os hashes e a atestação da v0.1.2
+  permanecem nas seções já existentes. Os exemplos absolutos do bloco de
+  abertura saem com a candidata deste checkout, não com a v0.1.2 publicada.
 
 **Saída da etapa.** Copiar o primeiro comando de ação do resumo inicia ou abre
 a instalação esperada, inclusive com `PATH` incompleto, homônimo ou partida
@@ -386,6 +399,19 @@ respeito à distribuição ou ao ciclo de vida da instalação.
 - **2026-12-26 — macOS e Windows.** A qualificação nesses sistemas foi
   concluída por decisão do operador. Não há acesso a Mac Apple Silicon nem
   a Windows 11. O piloto Linux via SSH permanece aberto.
+- **2026-12-26 — Etapa 4.** O resumo usa `positronic` quando o PATH encontra
+  o launcher instalado e o caminho absoluto citado quando o nome está
+  ausente, sombreado ou a verificação é incerta. Aliases e funções do shell
+  da pessoa continuam fora dessa verificação e o texto pede `command -V` ou
+  `Get-Command` no terminal dela. A nota de baixo explica o comando curto
+  numa sessão nova sem apagar o restante do PATH. Partida adiada mostra o
+  início antes da abertura: unidade de usuário no Linux e o launcher
+  confirmado com `start` em macOS e Windows. A prontidão Linux exige saúde
+  e a mesma versão do servidor. A primeira conversa aponta `/connect` dentro
+  do Positronic, `/models` e uma mensagem curta. Os guias públicos em inglês
+  seguem esse percurso. Os hashes da v0.1.2 não mudaram. Evidência do
+  checkout: `native-messages-test.py` e `native-bootstrap-console-test.py`.
+  Não houve ensaio na conta `plan31`.
 - **2026-12-26 — Etapa 3.** O progresso compacto reúne requisitos, download,
   integridade, serviço e prontidão. O download lento informa bytes e, quando
   o tamanho é conhecido, o percentual, sem mover o cursor. Português do

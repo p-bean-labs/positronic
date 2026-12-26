@@ -248,9 +248,12 @@ def posix_launcher_guidance(log, launcher, *, ssh=False):
               else "command -V positronic")
     resolved = shutil.which("positronic", path=os.environ.get("PATH", os.defpath) or os.curdir)
     if resolved and os.path.realpath(resolved) == os.path.realpath(launcher):
+        log.emit("INFO", text(
+            f"Aliases and functions in your shell are not visible to this check. Confirm with {lookup} in your terminal.",
+            f"Aliases e funções do seu shell não aparecem nesta verificação. Confira com {lookup} no seu terminal."))
         if ssh:
             log.emit("INFO", f"The current PATH finds the installed launcher. In a new SSH login, verify with {lookup}")
-        return
+        return "positronic"
 
     if resolved:
         log.emit("WARNING", f"The current PATH finds {Path(resolved).absolute()} before the installed launcher.")
@@ -280,20 +283,29 @@ def posix_launcher_guidance(log, launcher, *, ssh=False):
     else:
         log.emit("INFO", "The launcher directory contains the PATH separator. Use its absolute path.")
     fallback = quote(launcher)
-    log.emit("INFO", f"Absolute fallback for opening the TUI is {fallback}")
+    log.emit("INFO", text(
+        f"The summary uses the absolute command {fallback}. "
+        "In a new session, put that directory first and keep the rest of PATH. The short command is then positronic.",
+        f"O resumo usa o comando absoluto {fallback}. "
+        "Numa sessão nova, coloque esse diretório primeiro e mantenha o restante do PATH. O comando curto passa a ser positronic."))
     return fallback
 
 
-def tui_commands(log, *, first, start=None):
+def tui_commands(log, *, first, start=None, open_command="positronic"):
     if start:
-        log.emit("INFO", "Start the service")
+        log.emit("INFO", text("Start the service", "Inicie o serviço"))
         log.emit("INFO", f"  {start}")
         log.emit("INFO", "")
     log.emit("INFO", text("Open Positronic", "Abra o Positronic"))
-    log.emit("INFO", "  positronic")
+    log.emit("INFO", f"  {open_command}")
     if first:
-        log.emit("INFO", text("Use /connect to configure your provider.",
-                              "Use /connect para configurar seu provedor."))
+        log.emit("INFO", text("Use /connect to configure your provider. Type it inside Positronic.",
+                              "Use /connect para configurar seu provedor. Digite isso dentro do Positronic."))
+        log.emit("INFO", text("If you need to choose a model, enter /models.",
+                              "Se precisar escolher um modelo, use /models."))
+        log.emit("INFO", text(
+            "Then send a short message, such as: Explain in one sentence what you can do.",
+            "Depois envie uma mensagem curta, como: Explique em uma frase o que você pode fazer."))
 
 
 class Diagnostics:

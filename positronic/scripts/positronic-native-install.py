@@ -530,7 +530,8 @@ def install(args, account, root, log):
                           compact_message=text("Checking whether Positronic is ready.",
                                               "Verificando se o Positronic está pronto."))
                 health = json.loads(run("/usr/bin/python3", destination / "positronic-serve-native.py", config_path, "health"))
-                if str(health["pid"]) != run(*SYSTEMCTL, "show", UNIT, "-p", "MainPID", "--value"):
+                if (health.get("version") != record["version"] or
+                        str(health["pid"]) != run(*SYSTEMCTL, "show", UNIT, "-p", "MainPID", "--value")):
                     raise DiagnosticError("Healthy authority does not match the native unit")
                 log.done("Service is ready.")
         except (OSError, ValueError, KeyError, sqlite3.Error, subprocess.SubprocessError, KeyboardInterrupt):
@@ -589,11 +590,12 @@ def install(args, account, root, log):
     if args.bootstrap_mode != "guided" or not sys.stdout.isatty():
         print(json.dumps(dict(release=str(destination), package=package, sha256=record["sha256"],
                               backup=str(backup), unit=str(unit), database=str(database)), indent=2), flush=True)
-    posix_launcher_guidance(log, launcher, ssh=True)
+    open_command = posix_launcher_guidance(log, launcher, ssh=True) or "positronic"
     log.install_result(record["version"], home, projects, running=bool(started_now),
                        login={"enabled": True, "disabled": False}.get(recorded_boot),
                        linger={"yes": True, "no": False}.get(recorded_linger))
-    tui_commands(log, first=not previous, start=None if started_now else f"systemctl --user start {UNIT}")
+    tui_commands(log, first=not previous, open_command=open_command,
+                 start=None if started_now else f"systemctl --user start {UNIT}")
 
 
 def read_policy(log, *command):

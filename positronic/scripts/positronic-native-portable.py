@@ -1118,14 +1118,13 @@ def install_summary(root, settings, deferred, first, log):
     path = launcher(root)
     if WINDOWS:
         log.begin("Launcher", "Checking the positronic command in PowerShell.")
-        fallback = windows_launcher_guidance(log, path)
+        open_command = windows_launcher_guidance(log, path) or "positronic"
     else:
-        fallback = posix_launcher_guidance(log, path)
-    if deferred and fallback:
-        log.emit("INFO", f"To start the service with the absolute path, run {fallback} start")
+        open_command = posix_launcher_guidance(log, path) or "positronic"
     log.install_result(settings["version"], settings["home"], settings["projects"],
                        running=not deferred, login=settings["login"])
-    tui_commands(log, first=first, start="positronic start" if deferred else None)
+    tui_commands(log, first=first, open_command=open_command,
+                 start=f"{open_command} start" if deferred else None)
 
 
 def windows_launcher_guidance(log, path):
@@ -1159,7 +1158,9 @@ def windows_launcher_guidance(log, path):
     if ".CMD" not in os.environ.get("PATHEXT", "").upper().split(os.pathsep):
         log.emit("INFO", "Use a PATHEXT containing .CMD and keep the existing executable extensions.")
     fallback = f"& {ps_literal(path)}"
-    log.emit("INFO", f"Absolute fallback for opening the TUI is {fallback}")
+    log.emit("INFO", f"The summary uses the absolute command {fallback}. "
+             "In a new session, put that directory first and keep the rest of Path. "
+             "The short command is then positronic.")
     return fallback
 
 

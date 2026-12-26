@@ -193,7 +193,8 @@ def guided_output(release, archive, archive_sha, fixture, env, port):
                 pass
             output = console.output.decode().replace("\r", "")
             check_output(output, "ready", healthy=True)
-            assert '"release":' not in output and output.rstrip().endswith("Use /connect to configure your provider.")
+            assert '"release":' not in output and "Use /connect to configure your provider." in output
+            assert output.rstrip().endswith("Explain in one sentence what you can do.")
     finally:
         if (account / "pid").exists():
             subprocess.run(["systemctl", "--user", "stop", UNIT], env=env, check=True)

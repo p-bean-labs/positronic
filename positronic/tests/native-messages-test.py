@@ -102,14 +102,32 @@ class NativeMessagesTest(unittest.TestCase):
                 executable.parent.mkdir()
                 executable.touch(mode=0o700)
 
+            found = {}
+
             def report(_):
-                posix_launcher_guidance(Diagnostics("Install", "linux-x86_64", persist=False), launcher, ssh=True)
+                found["open"] = posix_launcher_guidance(
+                    Diagnostics("Install", "linux-x86_64", persist=False), launcher, ssh=True)
 
             with patch.dict(os.environ, SHELL="/bin/bash", PATH=f"{shadow.parent}:{launcher.parent}"):
                 log = self.capture(None, report)
                 self.assertIn(f"finds {shadow} before the installed launcher", log)
                 self.assertIn("command -V positronic", log)
                 self.assertIn(f'export PATH={launcher.parent}:"$PATH"', log)
+                self.assertIn("keep the rest of PATH", log)
+                quoted = found["open"]
+                self.assertIn(str(launcher), quoted)
+                self.assertNotIn(str(shadow), quoted)
+
+                def show(_):
+                    tui_commands(Diagnostics("Install", "linux-x86_64", persist=False, compact=True,
+                                             show_opening=False),
+                                 first=True, start=f"systemctl --user start positronic-broker-native.service",
+                                 open_command=quoted)
+
+                summary = self.capture(None, show)
+                self.assertLess(summary.index("systemctl --user start"), summary.index(quoted))
+                self.assertLess(summary.index(quoted), summary.index("/connect"))
+                self.assertIn("/models", summary)
             with patch.dict(os.environ, SHELL="/bin/bash", PATH=f"{launcher.parent}:{shadow.parent}"):
                 log = self.capture(None, report)
                 self.assertIn("The current PATH finds the installed launcher. In a new SSH login", log)
@@ -165,7 +183,8 @@ class NativeMessagesTest(unittest.TestCase):
         self.assertRegex(output, r"Automatic startup +Enabled")
         self.assertNotIn("After SSH disconnect", output)
         self.assertNotIn("Running and healthy", output)
-        self.assertTrue(output.endswith("Open Positronic\n  positronic\nUse /connect to configure your provider.\n"))
+        self.assertIn("Open Positronic\n  positronic\nUse /connect to configure your provider.", output)
+        self.assertTrue(output.rstrip().endswith("Explain in one sentence what you can do."))
 
     def test_launcher_failure_keeps_authored_text_and_hides_os_errors(self):
         self.assertEqual(public_failure(DiagnosticError("Server port is still in use")),
