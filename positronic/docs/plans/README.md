@@ -6,8 +6,8 @@ A [ADR 0057](../decisions/0057-native-agent-runtime.md) estabelece execução na
 
 | Plano | Escopo e estado |
 |---|---|
-| [5 — F6 catálogo e gestão MCP](05-POSITRONIC_F6_0_EXECUTION_PLAN.md) | Catálogo local pinado e gestão MCP. A qualificação nativa e as lacunas de integração têm evidências e limites nos planos arquivados. |
-| [6 — Skill Docker/MCP](06-POSITRONIC_CAPABILITY_MCP_DOCKER_WORKFLOW_SKILL_PLAN.md) | Atualizar e distribuir orientação operacional depois da qualificação dos fluxos que ela descreve. |
+| [5 — F6 catálogo e gestão MCP](05-POSITRONIC_F6_0_EXECUTION_PLAN.md) | Catálogo local pinado e gestão MCP. Releitura em 2026-12-26: índice em `e485319` ainda sem entrada elegível; Discover segue placeholder. |
+| [6 — Skill Docker/MCP](06-POSITRONIC_CAPABILITY_MCP_DOCKER_WORKFLOW_SKILL_PLAN.md) | Fonte e asset já alinhados. Releitura em 2026-12-26: faltam `mcp-readiness`, a seção de índice e a atualização do HOME pelo Workshop. |
 | [31 — Execução das melhorias no instalador](31-POSITRONIC_INSTALLER_UX_EXECUTION_PLAN.md) | Proposto em 2026-12-15. Executar a revisão do Plano 27 desde a configuração recomendada até a primeira resposta, com piloto Linux via SSH. A qualificação em macOS e Windows foi concluída por decisão do operador em 2026-12-26. |
 
 A numeração expressa precedência recomendada quando há dependência; trabalho independente pode avançar. O escopo e as dependências efetivas estão em cada plano. A existência de uma build ou instalador não prova qualificação geral ou estado de um deployment.
