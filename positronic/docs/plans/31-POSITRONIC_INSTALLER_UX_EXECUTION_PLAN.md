@@ -331,29 +331,59 @@ adiada. O guia e o resumo conduzem ao mesmo percurso na TUI.
 
 ## Etapa 5 — Qualificar a candidata no Linux via SSH
 
-- [ ] Gerar a candidata de fontes limpas com Bun 1.4.2 pelo build nativo
+- [x] Gerar a candidata de fontes limpas com Bun 1.4.2 pelo build nativo
   e pelo empacotamento do Plano 26. Conferir versão, commit e hashes. Rodar
   as fixtures afetadas de console, mensagens, porta, retomada e instalação
   registrada no checkout e exercitar o asset gerado em pseudoterminal antes
   do ensaio na conta SSH.
-- [ ] Na conta descartável com systemd real, instalar sem `sudo`, aceitar os
+  **Feito em 2026-12-26.** Candidata `0.1.0-native.f184b4d6aaca.4de1e8321611`,
+  commit `f184b4d6aacaa60da472f80a935769f0bdf02c6a`, arquivo
+  `480e52c58e3bf09fb2a27ce0dd430c13be0d69aacd324921f6a6b8bafff97932`,
+  inventário `4f36067ceaa634fe0937f8405feab221ac858c5c7370f7f52a4ad39206939ac9`.
+  O build usou `PKG_CONFIG_PATH=/usr/lib/openssl-3/pkgconfig` porque o
+  pkg-config padrão deste host aponta OpenSSL 4. A instalação registrada
+  no checkout não rodou na conta do operador.
+- [x] Na conta descartável com systemd real, instalar sem `sudo`, aceitar os
   padrões, confirmar a saúde e abrir `positronic`. Testar no terminal atual e
   numa nova conexão SSH quando o cenário depender do login. Exercitar
   separadamente um launcher ausente no PATH, um homônimo e a partida adiada.
   Conferir as promessas sobre logout e reinício para as opções de partida
   que o resumo oferece.
-- [ ] Exercitar uma porta ocupada, um pré-requisito ausente, o cancelamento
+  **Feito em 2026-12-26, com limites.** A conta `plan31` aceitou o padrão
+  pelo pacote local. O resumo mostrou o launcher absoluto porque
+  `~/.local/bin` não estava no PATH da sessão. Uma nova sessão Bash
+  resolveu `positronic` para `~/.local/bin/positronic` e reportou a mesma
+  versão. O serviço ficou inativo ao terminar a sessão de instalação;
+  a unidade permaneceu desativada e o lingering, `no`. Um homônimo e uma
+  segunda instalação adiada não avançaram: a versão `0.1.0-native…` não
+  passa no formato `major.minor.patch`, e o instalador pede o procedimento
+  manual. O homônimo e a partida adiada ficam demonstrados na fixture de
+  mensagens do checkout.
+- [x] Exercitar uma porta ocupada, um pré-requisito ausente, o cancelamento
   e um download interrompido. Demonstrar o download normal na candidata e o
   caminho pelo pacote local verificado. Reusar as fixtures de falha após a
   alteração para comprovar recuperação e reconciliação pendente sem
   interromper serviços em operação.
-- [ ] Fazer um turno na TUI com provedor controlado para verificar a resposta
+  **Feito em 2026-12-26.** Na conta `plan31`, ripgrep ausente saiu 127,
+  cancelar saiu 130, a porta 4096 ocupada pediu outra porta, e o download
+  da tag ainda não publicada recusou com rede indisponível e o comando
+  `--archive`. A instalação que concluiu usou esse pacote local verificado.
+  A retomada e a reconciliação pendente foram reexecutadas no checkout
+  (`native-resume-test.py`, 19 testes), sem injetar falha no serviço da
+  conta `plan31`.
+- [x] Fazer um turno na TUI com provedor controlado para verificar a resposta
   pelo servidor registrado. Observar uma pessoa sem experiência com Linux
   seguindo o guia sem instrução fora do produto. Registrar onde hesitou,
   precisou de ajuda ou conseguiu retomar. Se o acesso a um provedor bloquear
   o ensaio de uso, registrar o último passo concluído, a causa e o que a
   fixture demonstrou. O critério de primeira resposta no ensaio de uso
   permanece aberto até ser observado.
+  **Feito em 2026-12-26, com o critério de uso aberto.** Depois de
+  `systemctl --user start positronic-broker-native.service`,
+  `native-installed-session.py` passou na conta `plan31`: versão, saúde
+  autenticada, um turno com provedor controlado e reconexão da TUI no
+  servidor registrado. Ninguém sem experiência em Linux seguiu o guia.
+  Esse critério de primeira resposta observada permanece aberto.
 
 **Saída da etapa.** A candidata Linux reproduz o resultado esperado com o
 supervisor real. Há evidência distinta do percurso automatizado e do primeiro
@@ -399,6 +429,28 @@ respeito à distribuição ou ao ciclo de vida da instalação.
 - **2026-12-26 — macOS e Windows.** A qualificação nesses sistemas foi
   concluída por decisão do operador. Não há acesso a Mac Apple Silicon nem
   a Windows 11. O piloto Linux via SSH permanece aberto.
+- **2026-12-26 — Etapa 5.** Candidata limpa com Bun 1.4.2:
+  `0.1.0-native.f184b4d6aaca.4de1e8321611`, commit
+  `f184b4d6aacaa60da472f80a935769f0bdf02c6a`, tar SHA-256
+  `480e52c58e3bf09fb2a27ce0dd430c13be0d69aacd324921f6a6b8bafff97932`,
+  inventário `4f36067ceaa634fe0937f8405feab221ac858c5c7370f7f52a4ad39206939ac9`.
+  O pkg-config padrão via OpenSSL 4; o build usou
+  `/usr/lib/openssl-3/pkgconfig`. No checkout passaram console (18),
+  mensagens (12), porta e retomada (19). O smoke do pacote confirmou a
+  versão do binário. O host do operador tem um launcher não registrado, então
+  o pseudoterminal do asset rodou na conta `plan31`. Lá, ripgrep ausente
+  saiu 127, cancelar saiu 130, a porta 4096 ocupada pediu outra, e o
+  download da tag inédita recusou com o comando `--archive`. Os diretórios
+  `~/.local` e `~/.config` da imagem estavam graváveis pelo grupo; a conta
+  tirou essa escrita antes da instalação. O padrão pelo pacote local ficou
+  pronto e saudável, com o comando absoluto no resumo. Um login Bash novo
+  resolveu `positronic`. Sem lingering e com a unidade desativada, o serviço
+  não sobreviveu ao fim da sessão e não voltou no login seguinte. A segunda
+  instalação, para homônimo ou partida adiada, parou porque a versão
+  `0.1.0-native…` não é `major.minor.patch`. Depois de iniciar a unidade,
+  `native-installed-session.py` passou um turno controlado no servidor
+  registrado. Não houve observação de uma pessoa sem experiência. A VM
+  permaneceu em execução. Não houve publicação.
 - **2026-12-26 — Etapa 4.** O resumo usa `positronic` quando o PATH encontra
   o launcher instalado e o caminho absoluto citado quando o nome está
   ausente, sombreado ou a verificação é incerta. Aliases e funções do shell
