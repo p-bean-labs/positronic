@@ -8,7 +8,7 @@ A migração pode começar independentemente da qualificação pendente dos Plan
 
 ## Implementação por fases
 
-Executar as fases 1 a 5 em ordem. Registrar a baseline antes de alterar as dependências, verificar a resolução antes de adaptar a TUI e confirmar a paridade no checkout antes de compilar a candidata. Usar a mesma fixture na comparação. Iniciar o [Plano 20, Fase 1](../21-POSITRONIC_TUI_IMPROVEMENTS_PLAN.md#fase-1--rascunho-e-histórico) após concluir a Fase 5.
+Executar as fases 1 a 5 em ordem. Registrar a baseline antes de alterar as dependências, verificar a resolução antes de adaptar a TUI e confirmar a paridade no checkout antes de compilar a candidata. Usar a mesma fixture na comparação. Iniciar o [Plano 20, Fase 1](21-POSITRONIC_TUI_IMPROVEMENTS_PLAN.md#fase-1--rascunho-e-histórico) após concluir a Fase 5.
 
 ### Fase 1 — Baseline e compatibilidade do Solid
 

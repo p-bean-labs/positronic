@@ -4925,6 +4925,7 @@
     "packages/tui/test/prompt/persistence.test.ts",
     "packages/tui/test/prompt/traits.test.ts",
     "packages/tui/test/routes/home-connect-0051.test.tsx",
+    "packages/tui/test/routes/prompt-payload.test.tsx",
     "packages/tui/test/routes/session-compaction-0032.test.tsx",
     "packages/tui/test/routes/session-compaction-line-0032.test.tsx",
     "packages/tui/test/routes/session-compaction-reconcile-0032.test.tsx",
@@ -10868,7 +10869,7 @@
       "adr": "positronic/docs/decisions/0040-tui-capabilities.md",
       "kind": "owned",
       "path": "patches/0040-tui-capabilities-owned.patch",
-      "sha256": "a73487edca1e0db2ecd18cad5613eae31c58e36b1e6b882d34c1d81fa251f069",
+      "sha256": "24f0a6977d35177a33af57fdfb0a628983b3f819cdfe1cc93473b49c673eb04f",
       "files": [
         {
           "path": "packages/tui/src/component/prompt/commands.ts",
@@ -12350,6 +12351,12 @@
           "path": "packages/tui/test/routes/home-connect-0051.test.tsx",
           "status": "A",
           "sha256": "03498ac148446eec754026bac86628ef96810794a5fda07d8feba090dafb6cb3",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/tui/test/routes/prompt-payload.test.tsx",
+          "status": "A",
+          "sha256": "54f0116f62a5002e0190bab091d5f2d8e0e3e8a856545729406ac236b001dda3",
           "mode": "100644"
         },
         {

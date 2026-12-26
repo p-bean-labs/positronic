@@ -30,17 +30,15 @@ O relatório de 25 de novembro registra a avaliação que deu origem aos Planos 
 
 ### Planos da TUI
 
-| Plano | Primeira entrega e dependências |
-| --- | --- |
-| [21 — Correções de uso diário da TUI](21-POSITRONIC_TUI_IMPROVEMENTS_PLAN.md) | Fases 1–9 registradas no checkout. O critério da Fase 2 continua aberto: falta observar, em fixture integrada, a requisição efetiva do compositor com anexo e menção. |
+Os Planos 20, 21, 22, 23, 24 e 29 estão arquivados em [closed/](closed/).
 
 ### Ordem de execução e integração
 
 Executar um plano por vez e, dentro dele, uma fase por vez. Os números identificam os planos e preservam as referências existentes. A ordem de execução da TUI é:
 
 1. **Plano 20.** Registrar a baseline, resolver Solid e OpenTUI, adaptar a TUI, verificar a paridade no checkout e qualificar a candidata nativa.
-2. **Plano 21.** Começar pelo rascunho e histórico na base qualificada, seguir a ordem das fases e concluir a verificação integrada.
-3. **Planos 22, 23 e 24.** Concluídos no checkout e arquivados. O Plano 21 ainda tem o critério de payload da Fase 2 aberto.
+2. **Plano 21.** Concluído no checkout e arquivado. A fixture do compositor observa o `POST` com anexo, menção e colagem expandida.
+3. **Planos 22, 23 e 24.** Concluídos no checkout e arquivados.
 4. **Plano 29.** Reusar a qualificação dos Planos 20–24, corrigir os fluxos de execução e reconexão, estabilizar histórico e compositor e então ensaiar o renderer e qualificar a candidata. Arquivado em 2026-12-13.
 
 ### Contratos e verificações em comum
@@ -55,6 +53,7 @@ Executar um plano por vez e, dentro dele, uma fase por vez. Os números identifi
 
 ## Encerramentos e limites
 
+- [Plano 21 — Correções de uso diário da TUI](closed/21-POSITRONIC_TUI_IMPROVEMENTS_PLAN.md): fases 1 a 9 concluídas no checkout. Em 2026-12-26 a fixture do compositor leu o `POST /api/session/:id/prompt` com anexo, menção e o texto colado expandido; um marcador editado sai do envio. A release instalada e duas TUIs reais continuam fora do plano.
 - [Plano 19 — Subagentes V2](closed/19-POSITRONIC_V2_BACKGROUND_SUBAGENTS_PLAN.md): etapas 1 a 7 concluídas no checkout. O piloto de 2026-12-26 usa um `opencode serve` com provider controlado: o pai chama `task`, observa o handle com `task_wait` e cancela outra filha pela rota da sessão. A operação geral na TUI continua fora deste plano.
 - [Plano 18 — Comandos fixos agendados](closed/18-POSITRONIC_SCHEDULE_FIXED_SHELL_PLAN.md): etapas 1 a 7 concluídas no checkout. O desligamento do `opencode serve` chama `ShellSupervisor.stop` pelo escopo do listener. A prova de 2026-12-26 usa dois processos no mesmo `POSITRONIC_HOME`: o filho morre, o recibo fica `cancelled`/`shutdown` ou `uncertain`, e o segundo processo não cria outro recibo.
 - [Plano 15 — Agenda e destinos V2](closed/15-POSITRONIC_SCHEDULE_V2_TARGETS_PLAN.md): fases 1 a 6 concluídas no checkout. A sessão escolhida é o pai de uma filha por ocorrência. A matriz de restart foi provada em 2026-12-26 com um segundo `opencode serve` sobre estado durável.
