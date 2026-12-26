@@ -130,6 +130,22 @@ class InstallationPaths(unittest.TestCase):
         self.assertIn(f"sh install --archive {self.package['name']}", text)
         self.assertIn("No deployment changes were applied", text)
 
+    def test_download_write_error_is_not_reported_as_a_network_failure(self):
+        target = "linux-x86_64"
+        args = types.SimpleNamespace(describe=False, verify_only=False, archive=None)
+        with redirect_stderr(io.StringIO()) as output:
+            log = Diagnostics("Install", target, persist=False, compact=True, show_opening=False)
+            with patch.object(positronic_native_bootstrap, "urlopen", side_effect=OSError(28, "No space left on device")):
+                with self.assertRaises(OSError):
+                    positronic_native_bootstrap.run_bootstrap(
+                        args, ["--", "--port", self.port, "--defer-start"], "install", self.release,
+                        {target: self.package}, target, log)
+            self.assertEqual(log.fail(OSError(28, "No space left on device")), 1)
+        text = output.getvalue()
+        self.assertIn("Free space in the temporary directory", text)
+        self.assertNotIn("Network is unavailable", text)
+        self.assertIn("No space left on device", text)
+
     @unittest.skipUnless(os.name == "posix", "POSIX fresh state can be an existing private directory")
     def test_guided_retries_and_flags_take_the_parent(self):
         default = self.account / ".positronic"
@@ -299,8 +315,27 @@ class InstallationPaths(unittest.TestCase):
             portuguese, shown = self.preflight([], "\n")
         self.assertIn("Escolha [Instalar]:", shown)
         self.assertIn("Pressione Enter para instalar com a configuração recomendada.", shown)
+        self.assertIn("Depois que o último login terminar: Pode parar quando o último login terminar.", shown)
+        self.assertIn("Depois de reiniciar: Inicie manualmente.", shown)
+        self.assertNotIn("May stop after your last login ends", shown)
         self.assertNotIn("\x1b[", shown)
         self.assertEqual(portuguese["--home"], str(self.account / ".positronic"))
+        with patch.dict(os.environ, {"POSITRONIC_LANGUAGE": "pt", "NO_COLOR": "1", "TERM": "dumb"}):
+            with redirect_stderr(io.StringIO()) as output:
+                log = Diagnostics("Install", "linux-x86_64", persist=False, compact=True, show_opening=False)
+                self.assertEqual(log.fail(KeyboardInterrupt()), 130)
+        cancelled = output.getvalue()
+        self.assertIn("Operação interrompida.", cancelled)
+        self.assertIn("Nenhuma alteração foi aplicada na instalação.", cancelled)
+        self.assertIn("Execute o instalador de novo quando quiser continuar.", cancelled)
+        self.assertNotIn("Correct the reported issue", cancelled)
+
+    def test_profile_accepts_either_letter_case(self):
+        answers = "customize\n\n\nDock\nStandalone\n" + self.port + "\nno\nno\nno\n\n"
+        args, console = self.preflight([], answers)
+        self.assertEqual(args["--profile"], "standalone")
+        self.assertIn("Enter standalone or docker.", console)
+        self.assertNotIn("--start", args.values())
 
     def test_download_progress_uses_length_without_cursor_motion(self):
         target = "linux-x86_64"

@@ -10,11 +10,14 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$UiLanguage = [cultureinfo]::CurrentUICulture.Name
-if ($UiLanguage -like 'pt*') { $env:POSITRONIC_LANGUAGE = 'pt' } else { $env:POSITRONIC_LANGUAGE = 'en' }
+# An explicit POSITRONIC_LANGUAGE wins, including pt-BR. Otherwise follow the interface language.
+$UiLanguage = if ($env:POSITRONIC_LANGUAGE) { $env:POSITRONIC_LANGUAGE } else { [cultureinfo]::CurrentUICulture.Name }
+if (-not $env:POSITRONIC_LANGUAGE) {
+    if ($UiLanguage -like 'pt*') { $env:POSITRONIC_LANGUAGE = 'pt' } else { $env:POSITRONIC_LANGUAGE = 'en' }
+}
 foreach ($tool in @('py.exe', 'git', 'rg')) {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
-        if ($env:POSITRONIC_LANGUAGE -eq 'pt') {
+        if ($UiLanguage -like 'pt*') {
             $detail = "$tool é necessário. Instale e confira com: Get-Command $tool"
         } else {
             $detail = "$tool is required. Install it and check with: Get-Command $tool"
@@ -25,7 +28,7 @@ foreach ($tool in @('py.exe', 'git', 'rg')) {
 }
 & py.exe -3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)'
 if ($LASTEXITCODE -ne 0) {
-    if ($env:POSITRONIC_LANGUAGE -eq 'pt') {
+    if ($UiLanguage -like 'pt*') {
         $detail = 'O Python 3.11 ou mais novo é necessário. Confira com: py.exe -3 --version'
     } else {
         $detail = 'Python 3.11 or newer is required. Check with: py.exe -3 --version'

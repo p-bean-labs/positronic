@@ -4,12 +4,17 @@ refuse() {
     echo "[Positronic] [Preflight] ERROR $1" >&2
     exit 127
 }
-positronic_locale="${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}"
+# An explicit POSITRONIC_LANGUAGE wins, including pt-BR. Otherwise follow the locale.
+positronic_locale="${POSITRONIC_LANGUAGE:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}}"
 case "$positronic_locale" in
-    pt*|PT*) export POSITRONIC_LANGUAGE=pt ;;
-    *) export POSITRONIC_LANGUAGE=en ;;
+    pt*|PT*) positronic_messages=pt ;;
+    *) positronic_messages=en ;;
 esac
-if [ "$POSITRONIC_LANGUAGE" = pt ]; then
+if [ -z "${POSITRONIC_LANGUAGE:-}" ]; then
+    POSITRONIC_LANGUAGE=$positronic_messages
+    export POSITRONIC_LANGUAGE
+fi
+if [ "$positronic_messages" = pt ]; then
     python_missing='O Python 3.11 ou mais novo é necessário. Instale e confira com: python3 --version'
     git_missing='O Git é necessário. Instale e confira com: git --version'
     rg_missing='O ripgrep é necessário. Instale e confira com: rg --version'

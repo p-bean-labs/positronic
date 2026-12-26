@@ -11,6 +11,7 @@ import sys
 import time
 import tarfile
 import tempfile
+import urllib.error
 import zipfile
 from urllib.request import urlopen
 
@@ -165,6 +166,11 @@ def run_bootstrap(args, options, operation, release_identity, packages, target, 
             try:
                 download_archive(url, archive, log, 60)
             except OSError as error:
+                if not isinstance(error, (TimeoutError, urllib.error.URLError, ConnectionError)):
+                    log.next_action = text(
+                        "Free space in the temporary directory and rerun the installer.",
+                        "Libere espaço no diretório temporário e execute o instalador de novo.")
+                    raise
                 raise DiagnosticError(text(
                     f"Network is unavailable. The package {package['name']} was not downloaded.",
                     f"A rede está indisponível. O pacote {package['name']} não foi baixado.")) from error

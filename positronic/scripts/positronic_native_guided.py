@@ -14,7 +14,7 @@ import sys
 from positronic_native_choices import new_state_path, projects_path, record_bytes, recorded_deployment, record_token
 from positronic_native_diagnostics import (
     PRESERVED_INSTALL, REMOVED_INSTALL, ROOT_INSTALL, DiagnosticError, DiagnosticParser, install_service,
-    installation_paths, linux_startup_rows, text,
+    installation_paths, linux_startup_rows, localized, text,
 )
 from positronic_native_docker import require_no_mcp_state, resolve_engine
 
@@ -127,8 +127,12 @@ def port_free(port):
 
 def port_refusal(port, *, previous, target):
     if previous:
-        check = (f" Check with: systemctl --user status {UNIT}"
-                 if target == "linux-x86_64" else " Check the registered service before retrying.")
+        if target == "linux-x86_64":
+            check = text(f" Check with: systemctl --user status {UNIT}",
+                         f" Confira com: systemctl --user status {UNIT}")
+        else:
+            check = text(" Check the registered service before retrying.",
+                         " Confira o serviço registrado antes de tentar de novo.")
         return text(
             f"Loopback port {port} is unavailable. Identify the registered service using it "
             f"and stop that service before retrying.{check}",
@@ -167,8 +171,19 @@ def choose_port(default, *, previous, target):
             say(f"{error}")
 
 
-def say(text):
-    print(text, file=sys.stderr)
+def say(message):
+    print(message, file=sys.stderr)
+
+
+def choose_profile():
+    """Accept the two Linux profiles without requiring a particular letter case."""
+    while True:
+        profile = prompt(text(
+            "Run on this machine without Docker, or use Docker? (standalone/docker)",
+            "Rodar nesta máquina sem Docker, ou usar Docker? (standalone/docker)"), "standalone").lower()
+        if profile in ("standalone", "docker"):
+            return profile
+        say(text("Enter standalone or docker.", "Digite standalone ou docker."))
 
 
 def menu(default, allowed):
@@ -342,9 +357,9 @@ def preflight(target, version, commit, package, options, log):
         if linux:
             effect = dict(linux_startup_rows(running=True, login=False, linger=linger_on))
             say(text(f"After your last login ends: {effect['After SSH disconnect']}.",
-                     f"Depois que o último login terminar: {effect['After SSH disconnect']}."))
+                     f"Depois que o último login terminar: {localized(effect['After SSH disconnect'])}."))
             say(text(f"After reboot: {effect['After reboot']}.",
-                     f"Depois de reiniciar: {effect['After reboot']}."))
+                     f"Depois de reiniciar: {localized(effect['After reboot'])}."))
             if linger_on:
                 say(text("Lingering is already enabled for this account and will stay on.",
                          "O lingering já está ativado nesta conta e vai continuar ativado."))
@@ -389,9 +404,7 @@ def preflight(target, version, commit, package, options, log):
                 lambda value: projects_path(value, home, root, destination=True),
                 guided=True, flag="-Projects" if windows else "--projects")
             if linux:
-                profile = prompt(text(
-                    "Run on this machine without Docker, or use Docker? (standalone/docker)",
-                    "Rodar nesta máquina sem Docker, ou usar Docker? (standalone/docker)"), "standalone")
+                profile = choose_profile()
             else:
                 profile = "standalone"
             port = choose_port("4096", previous=previous, target=target)
@@ -453,12 +466,14 @@ def preflight(target, version, commit, package, options, log):
                 if not (guided and eligible):
                     raise
                 say(f"{error}")
-                if not yes_no(text(
-                        "Docker is unavailable. Go back to the choices and run without Docker",
-                        "O Docker está indisponível. Voltar às escolhas e rodar sem Docker"), True):
+                say(text(
+                    "Docker is unavailable. The other choices can still install without Docker.",
+                    "O Docker está indisponível. As outras escolhas ainda podem instalar sem Docker."))
+                if not yes_no(text("Continue without Docker", "Continuar sem Docker"), True):
                     raise
                 profile = "standalone"
                 result[result.index("--profile") + 1] = profile
+                say(text("Profile: standalone.", "Perfil: standalone."))
             else:
                 if previous and previous.get("dockerHost") not in (None, endpoint):
                     raise DiagnosticError("The selected endpoint differs from the recorded Docker endpoint")

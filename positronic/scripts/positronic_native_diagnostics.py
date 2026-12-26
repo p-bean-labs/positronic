@@ -54,6 +54,48 @@ def text(english, portuguese):
     return portuguese if preferred_language() == "pt" else english
 
 
+_PT = {
+    "Enabled": "Ativado",
+    "Disabled": "Desativado",
+    "Check effective policy": "Confira a política efetiva",
+    "Service": "Serviço",
+    "Running and healthy": "Em execução e saudável",
+    "Start deferred": "Partida adiada",
+    "Automatic startup": "Início automático",
+    "Lingering": "Lingering",
+    "After SSH disconnect": "Depois de encerrar o SSH",
+    "After reboot": "Depois de reiniciar",
+    "Keeps running": "Continua em execução",
+    "May stop after your last login ends": "Pode parar quando o último login terminar",
+    "Keeps running once started": "Continua em execução depois de iniciado",
+    "Once started, may stop after your last login ends":
+        "Depois de iniciado, pode parar quando o último login terminar",
+    "Check the account's lingering policy with loginctl":
+        "Confira o lingering da conta com loginctl",
+    "Check the user unit and lingering policy":
+        "Confira a unidade de usuário e o lingering",
+    "Start manually": "Inicie manualmente",
+    "Starts at boot": "Inicia no boot",
+    "Starts when the user manager starts, usually at next login":
+        "Inicia quando o gerenciador de usuário iniciar, em geral no próximo login",
+    "State": "Dados",
+    "Projects directory": "Diretório de projetos",
+}
+
+
+def localized(english):
+    """Return the Portuguese phrase when that language is active."""
+    if preferred_language() != "pt":
+        return english
+    return _PT.get(english, english)
+
+
+def unchanged_state():
+    return text(
+        "No deployment changes were applied.",
+        "Nenhuma alteração foi aplicada na instalação.")
+
+
 def public_failure(error):
     """Return a terminal line that does not include an exception payload.
 
@@ -313,8 +355,10 @@ class Diagnostics:
         self.operation = operation
         self.target = target
         self.stage = "Preflight"
-        self.state = "No deployment changes were applied."
-        self.next_action = "Correct the reported issue and rerun the same command."
+        self.state = unchanged_state()
+        self.next_action = text(
+            "Correct the reported issue and rerun the same command.",
+            "Corrija o problema indicado e execute o mesmo comando de novo.")
         self.log = None
         self.bootstrap_log = None
         self.compact = compact
@@ -428,40 +472,16 @@ class Diagnostics:
         self.emit("INFO", text(
             f"Positronic {display_version(version)} is {ready}",
             f"O Positronic {display_version(version)} {'está pronto' if running else 'foi preparado'}"))
-        policy = {"Enabled": "Ativado", "Disabled": "Desativado",
-                  "Check effective policy": "Confira a política efetiva"}
         rows = [
-            (text("Service", "Serviço"),
-             text("Running and healthy" if running else "Start deferred",
-                  "Em execução e saudável" if running else "Partida adiada")),
-            (text("Automatic startup", "Início automático"),
-             text(startup_label(login), policy[startup_label(login)])),
+            (localized("Service"), localized("Running and healthy" if running else "Start deferred")),
+            (localized("Automatic startup"), localized(startup_label(login))),
         ]
         if self.target == "linux-x86_64":
-            translated = {
-                "Lingering": "Lingering",
-                "After SSH disconnect": "Depois de encerrar o SSH",
-                "After reboot": "Depois de reiniciar",
-                "Keeps running": "Continua em execução",
-                "May stop after your last login ends": "Pode parar quando o último login terminar",
-                "Keeps running once started": "Continua em execução depois de iniciado",
-                "Once started, may stop after your last login ends":
-                    "Depois de iniciado, pode parar quando o último login terminar",
-                "Check the account's lingering policy with loginctl":
-                    "Confira o lingering da conta com loginctl",
-                "Check the user unit and lingering policy":
-                    "Confira a unidade de usuário e o lingering",
-                "Start manually": "Inicie manualmente",
-                "Starts at boot": "Inicia no boot",
-                "Starts when the user manager starts, usually at next login":
-                    "Inicia quando o gerenciador de usuário iniciar, em geral no próximo login",
-            }
             for label, value in linux_startup_rows(running=running, login=login, linger=linger):
-                shown = policy.get(value, translated.get(value, value))
-                rows.append((text(label, translated.get(label, label)), text(value, shown)))
+                rows.append((localized(label), localized(value)))
         rows.extend((
-            (text("State", "Dados"), state),
-            (text("Projects directory", "Diretório de projetos"), Path(projects) / "Projects"),
+            (localized("State"), state),
+            (localized("Projects directory"), Path(projects) / "Projects"),
         ))
         for label, value in rows:
             self.emit("INFO", f"  {label:22} {value}")
@@ -471,7 +491,13 @@ class Diagnostics:
 
     def fail(self, error):
         if isinstance(error, KeyboardInterrupt):
-            self.emit("CANCELLED", f"Operation interrupted. {self.state} {self.next_action}")
+            if self.stage == "Preflight" and self.state == unchanged_state():
+                self.next_action = text(
+                    "Run the installer again when you want to continue.",
+                    "Execute o instalador de novo quando quiser continuar.")
+            self.emit("CANCELLED", text(
+                f"Operation interrupted. {self.state} {self.next_action}",
+                f"Operação interrompida. {self.state} {self.next_action}"))
             if self.compact:
                 self.log_paths()
             return 130
