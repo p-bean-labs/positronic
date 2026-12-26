@@ -365,7 +365,7 @@ nem publicado.
 
 - [x] Seleção em 2026-12-10, horário de Brasília. Bill pediu a promoção da
   `0.1.2` para testar a instalação pelo GitHub em Ubuntu. A versão inclui
-  as três etapas do [Plano 27](../27-POSITRONIC_INSTALLATION_UX_PLAN.md).
+  as três etapas do [Plano 27](../closed/27-POSITRONIC_INSTALLATION_UX_PLAN.md).
   O commit selecionado é `9aea7d8666a644b69797371e83bc3849ba156c61`,
   confirmado em `origin/main`. A tag estava livre e a `v0.1.1` imutável.
 - [x] Contrato lido nesse commit. O bootstrap exige Python 3.11. O tar

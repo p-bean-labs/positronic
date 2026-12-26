@@ -8,9 +8,8 @@ A [ADR 0057](../decisions/0057-native-agent-runtime.md) estabelece execução na
 |---|---|
 | [5 — F6 catálogo e gestão MCP](05-POSITRONIC_F6_0_EXECUTION_PLAN.md) | Catálogo local pinado e gestão MCP. A qualificação nativa e as lacunas de integração têm evidências e limites nos planos arquivados. |
 | [6 — Skill Docker/MCP](06-POSITRONIC_CAPABILITY_MCP_DOCKER_WORKFLOW_SKILL_PLAN.md) | Atualizar e distribuir orientação operacional depois da qualificação dos fluxos que ela descreve. |
-| [27 — Experiência de instalação e primeiro uso](27-POSITRONIC_INSTALLATION_UX_PLAN.md) | Aberto. A [revisão da v0.1.2](27-POSITRONIC_INSTALLATION_UX_PLAN.md#revisão-da-experiência-da-v012-em-2026-12-15) propõe simplificar as escolhas, orientar a recuperação e guiar até a primeira conversa. |
 | [30 — Compactação, permissões e inicialização da TUI](30-POSITRONIC_ISSUES_0049_0052_PLAN.md) | Revisado em 2026-12-14. Execução pendente. Prioriza a contenção da 0049 e a recuperação da 0050. O orçamento V2 da 0052 precede a compactação manual definitiva. A 0051 pode avançar de forma independente após sua reprodução. |
-| [31 — Execução das melhorias no instalador](31-POSITRONIC_INSTALLER_UX_EXECUTION_PLAN.md) | Proposto em 2026-12-15. Executar a revisão do Plano 27 desde a configuração recomendada até a primeira resposta, com piloto Linux via SSH e qualificação em macOS e Windows. |
+| [31 — Execução das melhorias no instalador](31-POSITRONIC_INSTALLER_UX_EXECUTION_PLAN.md) | Proposto em 2026-12-15. Executar a revisão do Plano 27 desde a configuração recomendada até a primeira resposta, com piloto Linux via SSH. A qualificação em macOS e Windows foi concluída por decisão do operador em 2026-12-26. |
 
 A numeração expressa precedência recomendada quando há dependência; trabalho independente pode avançar. O escopo e as dependências efetivas estão em cada plano. A existência de uma build ou instalador não prova qualificação geral ou estado de um deployment.
 
@@ -52,6 +51,7 @@ Executar um plano por vez e, dentro dele, uma fase por vez. Os números identifi
 
 ## Encerramentos e limites
 
+- [Plano 27 — Experiência de instalação e primeiro uso](closed/27-POSITRONIC_INSTALLATION_UX_PLAN.md): fechado em 2026-12-26. O ensaio guiado da `v0.1.2` publicada, via SSH numa conta Ubuntu 24.04.5 descartável, aceitou os padrões, gravou `~/.positronic` e `~/Projects`, e abriu a TUI com `positronic` num login novo. macOS e Windows foram concluídos por decisão do operador. A revisão de escolhas e da primeira resposta segue no Plano 31.
 - [Plano 26 — Instalação nativa](closed/26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md): critérios marcados em 2026-12-26 na `v0.1.2` publicada. Instalação guiada e manual, recusas, `deployment.lock` após recuperação e mensagens no Linux. macOS, Windows e a página `/ptbr` foram fechados por decisão do operador.
 - [Plano 21 — Correções de uso diário da TUI](closed/21-POSITRONIC_TUI_IMPROVEMENTS_PLAN.md): fases 1 a 9 concluídas no checkout. Em 2026-12-26 a fixture do compositor leu o `POST /api/session/:id/prompt` com anexo, menção e o texto colado expandido; um marcador editado sai do envio. A release instalada e duas TUIs reais continuam fora do plano.
 - [Plano 19 — Subagentes V2](closed/19-POSITRONIC_V2_BACKGROUND_SUBAGENTS_PLAN.md): etapas 1 a 7 concluídas no checkout. O piloto de 2026-12-26 usa um `opencode serve` com provider controlado: o pai chama `task`, observa o handle com `task_wait` e cancela outra filha pela rota da sessão. A operação geral na TUI continua fora deste plano.

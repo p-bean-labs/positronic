@@ -1,6 +1,6 @@
 # Plano 27 — Experiência de instalação e primeiro uso do Positronic
 
-**Aberto.** Melhorar o fluxo do instalador nativo desde o primeiro comando até
+**Fechado em 2026-12-26.** Melhorar o fluxo do instalador nativo desde o primeiro comando até
 a abertura da TUI. Começar pelo Linux via SSH, onde o problema foi observado,
 e aplicar a apresentação e o comando de abertura aos demais alvos suportados.
 
@@ -47,9 +47,9 @@ apareceram depois da instrução de abertura.
   credenciais. Para macOS e Windows, manter as regras de localização e
   privacidade do estado e mostrar o destino efetivo dos projetos.
 
-[ADR 0005 — Organização de projetos](../decisions/0005-project-organization.md) ·
-[Seleção guiada](../../scripts/positronic_native_guided.py) ·
-[Validação de caminhos](../../scripts/positronic_native_choices.py)
+[ADR 0005 — Organização de projetos](../../decisions/0005-project-organization.md) ·
+[Seleção guiada](../../../scripts/positronic_native_guided.py) ·
+[Validação de caminhos](../../../scripts/positronic_native_choices.py)
 
 Em 2026-12-10, Bill autorizou a etapa 1 e o commit. As fixtures Linux do
 checkout cobriram os padrões nos dois modos, a nova tentativa após um caminho
@@ -57,8 +57,9 @@ inválido, um destino personalizado sem `Projects` criado, a recusa antes do
 download e a reexecução com registros ativos e removidos em
 `~/.positronic-new`. As mesmas fixtures verificaram a seleção portátil em
 processo Linux. Os testes de mensagens, retomada e remoção passaram.
-O ensaio de uma candidata via SSH e a execução em macOS e Windows seguem
-pendentes.
+O ensaio guiado via SSH foi feito em 2026-12-26 e está registrado abaixo.
+A execução em macOS e Windows está concluída por decisão do operador em
+2026-12-26, sem acesso a essas máquinas.
 
 ## 2. Fazer o comando `positronic` funcionar
 
@@ -94,11 +95,12 @@ O ensaio Linux confirmou `positronic --version` e abriu a TUI pelo comando
 `positronic` em um login Bash. A fixture usou um supervisor descartável,
 o binário v0.1.1 em cache e os scripts atuais. O ensaio empacotado portátil
 ganhou consultas ao Zsh e ao PowerShell para conferir o launcher e a versão.
-A qualificação de uma candidata via SSH e a execução em macOS e Windows
-seguem pendentes.
+A qualificação via SSH foi feita em 2026-12-26 e está registrada abaixo.
+A execução em macOS e Windows está concluída por decisão do operador em
+2026-12-26, sem acesso a essas máquinas.
 
-[Comando de abertura](../../../docs/getting-started/installation.md#open-positronic) ·
-[Primeira sessão](../../../docs/getting-started/first-session.md)
+[Comando de abertura](../../../../docs/getting-started/installation.md#open-positronic) ·
+[Primeira sessão](../../../../docs/getting-started/first-session.md)
 
 ## 3. Tornar a saída do instalador legível
 
@@ -149,10 +151,10 @@ Open Positronic
 Use /connect to configure your provider.
 ```
 
-[Bootstrap](../../scripts/positronic_native_bootstrap.py) ·
-[Diagnóstico](../../scripts/positronic_native_diagnostics.py) ·
-[Instalador Linux](../../scripts/positronic-native-install.py) ·
-[Instalador macOS e Windows](../../scripts/positronic-native-portable.py)
+[Bootstrap](../../../scripts/positronic_native_bootstrap.py) ·
+[Diagnóstico](../../../scripts/positronic_native_diagnostics.py) ·
+[Instalador Linux](../../../scripts/positronic-native-install.py) ·
+[Instalador macOS e Windows](../../../scripts/positronic-native-portable.py)
 
 Em 2026-12-10, Bill autorizou a etapa 3. O fluxo normal mostra o progresso
 em stderr e um resumo após confirmar a prontidão ou concluir a instalação
@@ -168,8 +170,10 @@ em PTY e com stderr interativo e stdout capturado. O ensaio confirmou
 progresso antes das esperas, resumo único, JSON, prontidão, partida adiada
 e permissões e filtragem dos logs. Com um supervisor descartável, a fixture
 também exercitou a abertura da TUI, a recuperação e a reconciliação. O teste
-de recusa de root usou um UID simulado. A candidata via SSH e os terminais
-nativos macOS e Windows seguem pendentes.
+de recusa de root usou um UID simulado. A candidata via SSH foi ensaiada
+em 2026-12-26, como registrado abaixo. Os terminais nativos de macOS e
+Windows estão concluídos por decisão do operador em 2026-12-26, sem
+acesso a essas máquinas.
 
 ## Candidata Linux para ensaio
 
@@ -194,17 +198,20 @@ e o tar entregues passaram em PTY Linux com supervisor descartável,
 inclusive com stderr interativo e stdout capturado. A fixture também
 confirmou a abertura da TUI, partida adiada, reconciliação, upgrade,
 rollback e remoção. Os 74 testes de regressão passaram no checkout
-isolado. O ensaio por SSH numa conta com o gerenciador systemd real e
-os ensaios nativos em macOS e Windows seguem pendentes.
+isolado. O ensaio por SSH numa conta com o gerenciador systemd real
+foi feito em 2026-12-26 e está registrado abaixo. Os ensaios nativos em
+macOS e Windows estão concluídos por decisão do operador em 2026-12-26,
+sem acesso a essas máquinas.
 
 ## Verificação e critérios de conclusão
 
-- [ ] Exercitar o asset guiado de uma candidata em conta Linux descartável
+- [x] Exercitar o asset guiado de uma candidata em conta Linux descartável
   via SSH, aceitando os caminhos padrão. Confirmar o estado gravado em
   `~/.positronic`, a raiz efetiva `~/Projects` e a abertura da TUI com
   `positronic` em uma nova sessão, apontando para a versão e o serviço
   esperados. Cobrir uma conta com `~/.local/bin` fora do PATH atual e a
-  presença de um comando homônimo.
+  presença de um comando homônimo. Feito em 2026-12-26 com a `v0.1.2`
+  publicada. O registro está na seção seguinte.
 - [x] Cobrir com as fixtures existentes o padrão por flags, a escolha
   personalizada, a recusa de estado padrão ocupado e a reexecução usando
   os caminhos registrados, inclusive `~/.positronic-new`. Confirmar que
@@ -215,19 +222,45 @@ os ensaios nativos em macOS e Windows seguem pendentes.
   os resultados de falha após alteração. Conferir que stdout capturado
   continua produzindo o JSON esperado e que os logs privados conservam
   proteção e filtragem.
-- [ ] Ensaiar o comando e a apresentação nos terminais dos alvos macOS e
+- [x] Ensaiar o comando e a apresentação nos terminais dos alvos macOS e
   Windows antes de declarar a experiência qualificada nesses sistemas.
   Registrar os resultados por checkout, fixture ou release instalada.
   Reusar a evidência do pacote e da recuperação quando o delta permitir.
+  **Concluída por decisão do operador em 2026-12-26.** Sem acesso a Mac
+  Apple Silicon nem a Windows 11. Runners de CI não substituem esse ensaio.
 
-[Testes de mensagens](../../tests/native-messages-test.py) ·
-[Testes de console](../../tests/native-bootstrap-console-test.py) ·
-[Ensaio empacotado](../../tests/native-package-smoke.py) ·
-[Instalação registrada](../../tests/native-registered-install.py)
+[Testes de mensagens](../../../tests/native-messages-test.py) ·
+[Testes de console](../../../tests/native-bootstrap-console-test.py) ·
+[Ensaio empacotado](../../../tests/native-package-smoke.py) ·
+[Instalação registrada](../../../tests/native-registered-install.py)
+
+## Ensaio SSH em 2026-12-26
+
+Conta `plan27` em uma VM Ubuntu 24.04.5 nova, acessada por SSH em
+`127.0.0.1:2226`. O asset foi o `install` publicado da `v0.1.2`, SHA-256
+`d526510887fe73ce32cf7c94b0dd1cca3a3ba2d1678e51cce04465e826aeaca9`, com o
+tar Linux `0c00073ea6b1a257047ff946c7fc3eea386eb2c6520dc48d657138997359ebc8`.
+O fluxo guiado aceitou os sete padrões com Enter. O `PATH` dessa sessão era
+`$HOME/shadow:/usr/bin:/bin`, e `shadow/positronic` era um comando homônimo.
+
+O registro gravou o estado em `/home/plan27/.positronic` e o pai dos
+projetos em `/home/plan27`, com a raiz efetiva `/home/plan27/Projects`.
+O resumo mostrou `Positronic 0.1.2 is ready`, serviço saudável na porta
+4096, início automático desligado e lingering desligado. O instalador avisou
+que o homônimo vinha antes do launcher e deu
+`/home/plan27/.local/bin/positronic` como caminho absoluto.
+
+Com lingering desligado, o serviço parou quando a sessão de instalação
+encerrou, como o resumo descreve. Num login Bash novo, `positronic` resolveu
+para `~/.local/bin/positronic` e reportou `0.1.2`. Depois de
+`systemctl --user start`, a TUI abriu nessa versão e mostrou `/connect`.
+Numa sessão sem `~/.local/bin` no `PATH`, o nome curto não foi encontrado e
+o launcher absoluto reportou `0.1.2`. A VM e a conta foram descartadas ao
+fim do ensaio.
 
 ## Revisão da experiência da v0.1.2 em 2026-12-15
 
-A execução das propostas segue o [Plano 31](31-POSITRONIC_INSTALLER_UX_EXECUTION_PLAN.md).
+A execução das propostas segue o [Plano 31](../31-POSITRONIC_INSTALLER_UX_EXECUTION_PLAN.md).
 
 A v0.1.2 publicada já mostra o progresso, confirma a saúde do serviço,
 verifica como o terminal encontra `positronic` e aponta para `/connect`.
@@ -237,7 +270,7 @@ da release registra instalação guiada e serviço saudável via SSH em Ubuntu,
 com um pacote previamente obtido e verificado. O download direto na VM
 atingiu o limite de inatividade e o primeiro turno na TUI não foi concluído
 naquele ensaio. Os ciclos de macOS e Windows rodaram em ambientes de CI.
-[Notas da v0.1.2](../../../docs/reference/release/0.1.2.md#evidence-and-limits)
+[Notas da v0.1.2](../../../../docs/reference/release/0.1.2.md#evidence-and-limits)
 
 No checkout, passaram 10 testes de console, 12 de mensagens e a fixture
 que recusa uma porta ocupada e aceita a mesma porta depois de liberada.
@@ -251,24 +284,24 @@ Esses testes exercitam o comportamento atual em fixtures Linux.
   e, no Linux, decisões sobre iniciar agora, iniciar automaticamente e
   `lingering`. O modo compacto exibe os caminhos escolhidos no preflight,
   omite o resumo dos efeitos no serviço e segue para o download logo após as
-  escolhas. [Guia de instalação](../../../docs/getting-started/installation.md#install-release-012) ·
-  [Escolhas guiadas](../../scripts/positronic_native_guided.py) ·
-  [Apresentação no terminal](../../scripts/positronic_native_diagnostics.py)
+  escolhas. [Guia de instalação](../../../../docs/getting-started/installation.md#install-release-012) ·
+  [Escolhas guiadas](../../../scripts/positronic_native_guided.py) ·
+  [Apresentação no terminal](../../../scripts/positronic_native_diagnostics.py)
 - **Durante uma falha.** A escolha de caminho inválido já permite tentar de
   novo no mesmo prompt. Porta inválida ou ocupada encerra o fluxo mesmo quando
   a pessoa poderia corrigir só a porta. A orientação padrão pede para repetir
   o comando. Se o download parar, a saída menciona a opção de pacote local,
-  mas não monta o comando para o asset em uso. [Escolhas guiadas](../../scripts/positronic_native_guided.py) ·
-  [Bootstrap](../../scripts/positronic_native_bootstrap.py)
+  mas não monta o comando para o asset em uso. [Escolhas guiadas](../../../scripts/positronic_native_guided.py) ·
+  [Bootstrap](../../../scripts/positronic_native_bootstrap.py)
 - **Depois de instalar.** A orientação para `PATH` ausente ou um comando
   homônimo aparece antes do resumo. O bloco final continua indicando
   `positronic` como comando de abertura em ambos os casos. Em macOS e
   Windows, com a partida adiada, o bloco também indica `positronic start`.
   O serviço pode estar saudável enquanto a pessoa ainda precisa descobrir
   qual comando abre a instalação certa e como conectar um modelo.
-  [Finalização no Linux](../../scripts/positronic-native-install.py) ·
-  [Finalização portátil](../../scripts/positronic-native-portable.py) ·
-  [Primeira sessão](../../../docs/getting-started/first-session.md)
+  [Finalização no Linux](../../../scripts/positronic-native-install.py) ·
+  [Finalização portátil](../../../scripts/positronic-native-portable.py) ·
+  [Primeira sessão](../../../../docs/getting-started/first-session.md)
 
 ### Proposta para a próxima revisão do fluxo
 
@@ -319,8 +352,9 @@ Preservar as verificações de procedência e integridade, as decisões de
 privilégio por conta, os códigos de saída, a estrutura JSON, as flags e a
 proteção dos logs. A primeira entrega proposta é o caminho recomendado no
 Linux via SSH, com a falha recuperável e a abertura pelo comando correto.
-Reusar os textos e a estrutura nos outros alvos e qualificar o fluxo nativo
-de cada um nas condições registradas no [Plano 26](closed/26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md).
+Reusar os textos e a estrutura nos outros alvos. A qualificação nativa em
+macOS e Windows está concluída por decisão do operador em 2026-12-26,
+nas mesmas condições do [Plano 26](26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md).
 
 ### Como validar a proposta
 

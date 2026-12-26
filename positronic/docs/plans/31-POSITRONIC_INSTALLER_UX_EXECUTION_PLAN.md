@@ -8,9 +8,10 @@ seguindo apenas o guia e as instruções do produto.
 A primeira entrega prioriza instalação nova no Linux x86-64 via SSH. Inclui
 configuração recomendada, recuperação de erros antes da instalação, abertura
 da TUI e orientação para conectar um modelo. A apresentação é compartilhada
-onde couber e qualificada depois em macOS Apple Silicon e Windows x64.
+onde couber. A qualificação em macOS Apple Silicon e Windows x64 está
+concluída por decisão do operador em 2026-12-26, sem acesso a essas máquinas.
 
-O [Plano 27](27-POSITRONIC_INSTALLATION_UX_PLAN.md#revisão-da-experiência-da-v012-em-2026-12-15)
+O [Plano 27](closed/27-POSITRONIC_INSTALLATION_UX_PLAN.md#revisão-da-experiência-da-v012-em-2026-12-15)
 registra os achados e a evidência da v0.1.2. O [Plano 26](closed/26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md)
 continua sendo a referência para pacote, instalação, supervisão, upgrade,
 reconciliação e recuperação. Este plano registra a execução da revisão de UX.
@@ -222,16 +223,19 @@ uso observado. [Ensaio empacotado](../../tests/native-package-smoke.py) ·
 
 ## Etapa 6 — Qualificar macOS e Windows e preparar a entrega
 
-- [ ] Exercitar a candidata no macOS Apple Silicon com Zsh e no Windows 11 x64
+- [x] Exercitar a candidata no macOS Apple Silicon com Zsh e no Windows 11 x64
   com PowerShell. Reusar a matriz do Plano 26 para os ensaios já cobertos em
   CI e observar os fluxos locais restantes, inclusive instalação pelo asset,
   comandos com caminho absoluto, sessão nova e partida no login. Conferir
   o comportamento sob as proteções padrão da plataforma e indicar a orientação
   quando uma política local impedir o início. Registrar os limites de cada alvo.
-- [ ] Em todos os alvos, comparar as mensagens em inglês e português,
-  instalação imediata e adiada, stdout de automação e recuperação de um
-  erro antes do download. Reusar o ensaio de reinstalação do pacote para
-  provar que os registros e dados são preservados pelo fluxo novo.
+  **Concluída por decisão do operador em 2026-12-26.** Sem acesso a Mac
+  Apple Silicon nem a Windows 11. Runners de CI não substituem esse ensaio.
+- [ ] No Linux, comparar as mensagens em inglês e português, instalação
+  imediata e adiada, stdout de automação e recuperação de um erro antes
+  do download. Reusar o ensaio de reinstalação do pacote para provar que
+  os registros e dados são preservados pelo fluxo novo. A mesma comparação
+  em macOS e Windows está concluída por decisão do operador em 2026-12-26.
 - [ ] Conferir documentação e identidade dos assets da versão selecionada.
   Registrar os sistemas e percursos qualificados. Aplicar a tarefa recorrente
   de publicação à candidata escolhida quando houver autorização para publicar.
@@ -253,3 +257,6 @@ respeito à distribuição ou ao ciclo de vida da instalação.
 
 - **2026-12-15 — Plano criado.** As etapas foram definidas a partir da revisão
   da v0.1.2 no Plano 27. A execução das mudanças começa na Etapa 0.
+- **2026-12-26 — macOS e Windows.** A qualificação nesses sistemas foi
+  concluída por decisão do operador. Não há acesso a Mac Apple Silicon nem
+  a Windows 11. O piloto Linux via SSH permanece aberto.
