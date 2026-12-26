@@ -1,7 +1,7 @@
 # Tarefa recorrente — Publicar uma release nativa
 
 **Modelo de execução.** Rodar uma vez para cada versão pública nova. O
-[Plano 26](../26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md) construiu
+[Plano 26](../closed/26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md) construiu
 o instalador, a matriz e o contrato. Esta tarefa repete, no commit
 escolhido, a matriz, a qualificação, a publicação imutável e a
 documentação. Não reimplementa o instalador e não reescreve uma release

@@ -65,9 +65,9 @@ item abaixo. A checagem foi executada por prefixo de caminho.
 | Caminho | Tamanho | Motivo da proteção | Evidência |
 | --- | ---: | --- | --- |
 | `~/.local/share/positronic/native/74ef50dd…c1` | 291 MB | Release em execução | `positronic-broker-native.service` ativo; `native.json`; launcher |
-| `~/.local/share/positronic/native/619dc04e…251` | 292 MB | Ensaio de upgrade do Plano 26 | [Plano 26](../26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md) linha 148 |
+| `~/.local/share/positronic/native/619dc04e…251` | 292 MB | Ensaio de upgrade do Plano 26 | [Plano 26](26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md) linha 148 |
 | `~/.local/share/positronic/native/ffb24ff0…c75` | 293 MB | Release anterior, preservada pelo instalador | [native-broker.md](../../guides/native-broker.md) linha 62; [installation.md](../../../../docs/getting-started/installation.md) linha 252 |
-| `~/.local/share/positronic/native/.install.lock` | 0 | Lock do instalador | [Plano 26](../26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md) linha 1193 |
+| `~/.local/share/positronic/native/.install.lock` | 0 | Lock do instalador | [Plano 26](26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md) linha 1193 |
 | `~/.local/share/positronic/docker-candidate/real-c97b2ffa6d3a` | 175 MB | Executor, bridge e policy authority em execução | Unit `positronic-docker-executor.service` ativo + 3 drop-ins |
 | `~/.local/share/positronic/docker-candidate/real-93f40474252a` | 194 MB | Alvo de rollback do update-controller | `host.json`: `composeFile`, `projectDirectory`, `candidateDirectory`, `restoreTargets`, `previousSources` |
 | `~/.local/share/positronic/docker-candidate/real-fa4c69797ff0` (exceto candidatos) | 207 MB | `host.json`, `lockDirectory`, `snapshotDirectory`, `vcs-state/owner.lock` retido | Unit `positronic-update-controller.service`; processo `flock` vivo |
@@ -491,5 +491,5 @@ cada troca de release e preserva o anterior, mas nada expira.
 
 [ADR 0057 — Runtime nativo do agente](../../decisions/0057-native-agent-runtime.md) ·
 [ADR 0055 — Acesso Docker do host confiável](../../decisions/0055-trusted-host-docker-access.md) ·
-[Plano 26 — Instalação nativa](../26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md) ·
+[Plano 26 — Instalação nativa](26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md) ·
 [Plano 22 — Histórico agrupado](22-POSITRONIC_TUI_GROUPED_HISTORY_PLAN.md)

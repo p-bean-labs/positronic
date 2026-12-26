@@ -12,4 +12,4 @@ entrada do instalador local.
 O alvo Windows x64 usa a variante `baseline` para manter o requisito de
 CPU do Windows 11 x64. O alvo Linux continua com glibc, AVX2 e OpenSSL 3.
 O executável macOS arm64 pode ser compilado em outro alvo. A montagem do
-`.pkg` usa `pkgbuild` no macOS. [Contrato e evidência por alvo](../plans/26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md#fase-1--fechar-o-contrato-do-arquivo-por-alvo)
+`.pkg` usa `pkgbuild` no macOS. [Contrato e evidência por alvo](../plans/closed/26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md#fase-1--fechar-o-contrato-do-arquivo-por-alvo)

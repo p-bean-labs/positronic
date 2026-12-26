@@ -320,7 +320,7 @@ privilégio por conta, os códigos de saída, a estrutura JSON, as flags e a
 proteção dos logs. A primeira entrega proposta é o caminho recomendado no
 Linux via SSH, com a falha recuperável e a abertura pelo comando correto.
 Reusar os textos e a estrutura nos outros alvos e qualificar o fluxo nativo
-de cada um nas condições registradas no [Plano 26](26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md).
+de cada um nas condições registradas no [Plano 26](closed/26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md).
 
 ### Como validar a proposta
 

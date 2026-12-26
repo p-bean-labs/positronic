@@ -11,7 +11,7 @@ da TUI e orientação para conectar um modelo. A apresentação é compartilhada
 onde couber e qualificada depois em macOS Apple Silicon e Windows x64.
 
 O [Plano 27](27-POSITRONIC_INSTALLATION_UX_PLAN.md#revisão-da-experiência-da-v012-em-2026-12-15)
-registra os achados e a evidência da v0.1.2. O [Plano 26](26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md)
+registra os achados e a evidência da v0.1.2. O [Plano 26](closed/26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md)
 continua sendo a referência para pacote, instalação, supervisão, upgrade,
 reconciliação e recuperação. Este plano registra a execução da revisão de UX.
 Novos alvos, upgrade guiado entre releases, mudanças no formato do pacote ou
@@ -239,7 +239,7 @@ uso observado. [Ensaio empacotado](../../tests/native-package-smoke.py) ·
 **Saída da etapa.** A evidência identifica o que foi demonstrado em cada
 sistema e permite usar o guia correto para a candidata correspondente.
 [Matriz de release](../../../.github/workflows/native-release.yml) ·
-[Qualificação e recuperação](26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md)
+[Qualificação e recuperação](closed/26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md)
 
 ## Registro de execução
 
