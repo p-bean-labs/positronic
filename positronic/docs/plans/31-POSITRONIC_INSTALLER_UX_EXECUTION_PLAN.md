@@ -400,14 +400,29 @@ uso observado. [Ensaio empacotado](../../tests/native-package-smoke.py) ·
   quando uma política local impedir o início. Registrar os limites de cada alvo.
   **Concluída por decisão do operador em 2026-12-26.** Sem acesso a Mac
   Apple Silicon nem a Windows 11. Runners de CI não substituem esse ensaio.
-- [ ] No Linux, comparar as mensagens em inglês e português, instalação
+- [x] No Linux, comparar as mensagens em inglês e português, instalação
   imediata e adiada, stdout de automação e recuperação de um erro antes
   do download. Reusar o ensaio de reinstalação do pacote para provar que
   os registros e dados são preservados pelo fluxo novo. A mesma comparação
   em macOS e Windows está concluída por decisão do operador em 2026-12-26.
-- [ ] Conferir documentação e identidade dos assets da versão selecionada.
+  **Feito em 2026-12-26, com limites.** Num `HOME` temporário da conta
+  `plan31`, inglês e português mostraram a mesma tela recomendada e saíram
+  130. O erro de rede antes do download saiu em português, com `--archive`.
+  Personalizar e responder não à partida mostrou `Service start is deferred`
+  e cancelou sem gravar estado. `install --describe` deixou o stdout vazio
+  e a identidade no stderr. A reinstalação não rodou: a versão
+  `0.1.0-native…` não é `major.minor.patch`. O banco da primeira instalação
+  continua íntegro, com uma sessão, e o `archiveSha256` registrado coincide
+  com o tar. Efeitos de logout e reinício na tela em português ainda saem
+  em inglês. O cancelamento compacto também. macOS e Windows seguem fechados
+  por decisão do operador.
+- [x] Conferir documentação e identidade dos assets da versão selecionada.
   Registrar os sistemas e percursos qualificados. Aplicar a tarefa recorrente
   de publicação à candidata escolhida quando houver autorização para publicar.
+  **Feito em 2026-12-26.** A versão selecionada para o ensaio é a candidata
+  local, não uma release publicada. Os guias públicos continuam na v0.1.2,
+  commit `9aea7d8666a644b69797371e83bc3849ba156c61`. Não houve autorização
+  para publicar, então a tarefa recorrente não foi disparada.
 
 **Saída da etapa.** A evidência identifica o que foi demonstrado em cada
 sistema e permite usar o guia correto para a candidata correspondente.
@@ -429,6 +444,24 @@ respeito à distribuição ou ao ciclo de vida da instalação.
 - **2026-12-26 — macOS e Windows.** A qualificação nesses sistemas foi
   concluída por decisão do operador. Não há acesso a Mac Apple Silicon nem
   a Windows 11. O piloto Linux via SSH permanece aberto.
+- **2026-12-26 — Etapa 6.** Comparação na conta `plan31`, com `HOME`
+  temporário para não mexer na instalação já feita. Inglês e português
+  percorrem a tela recomendada e cancelam com 130. O download da tag inédita
+  em português diz que a rede está indisponível e mostra `--archive`.
+  A personalização com partida recusada mostra a partida adiada e cancela
+  antes de gravar estado. `install --describe` não escreve no stdout.
+  A reinstalação do pacote não foi repetida porque `0.1.0-native…` não cabe
+  em `major.minor.patch`. O banco em
+  `~/.positronic/runtime/data/opencode/opencode-positronic-oci.db` passou
+  `PRAGMA integrity_check` e conserva uma sessão; o `archiveSha256`
+  registrado é o do tar da candidata. Na tela em português, as frases de
+  logout e reinício e a linha `Cancelled:` continuam em inglês. Qualificado
+  no Linux: instalação guiada padrão, pacote local, PATH ausente, login
+  novo, parada ao fim da sessão, turno com provedor controlado, recusas
+  antes do download. Não qualificado: homônimo e partida adiada no
+  supervisor real, reinstalação preservando dados, observação de uma pessoa
+  sem experiência, macOS e Windows. Os documentos públicos seguem na
+  v0.1.2. Sem autorização, a publicação não foi executada.
 - **2026-12-26 — Etapa 5.** Candidata limpa com Bun 1.4.2:
   `0.1.0-native.f184b4d6aaca.4de1e8321611`, commit
   `f184b4d6aacaa60da472f80a935769f0bdf02c6a`, tar SHA-256
