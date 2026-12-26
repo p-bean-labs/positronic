@@ -56,7 +56,12 @@ if ($Login) { $InstallerOptions += '--login' }
 if ($DeferStart) { $InstallerOptions += '--defer-start' }
 if ($InstallerOptions.Count -gt 0) { $Options += @('--') + $InstallerOptions }
 
-# Keep the Python source intact through Windows PowerShell's native argument handling.
-$Encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Bootstrap))
-& py.exe -3 -I -c 'import base64,sys; exec(base64.b64decode(sys.argv.pop(1)))' $Encoded @Options
-exit $LASTEXITCODE
+# The bootstrap is larger than the Windows command-line limit, so run it from a file.
+$Temp = Join-Path ([IO.Path]::GetTempPath()) ("positronic-" + [guid]::NewGuid().ToString("n") + ".py")
+try {
+    [IO.File]::WriteAllText($Temp, $Bootstrap, [Text.UTF8Encoding]::new($false))
+    & py.exe -3 -I $Temp @Options
+    exit $LASTEXITCODE
+} finally {
+    Remove-Item -LiteralPath $Temp -Force -ErrorAction SilentlyContinue
+}

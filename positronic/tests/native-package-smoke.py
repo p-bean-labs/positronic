@@ -446,6 +446,8 @@ def terminal_responses(command, responses, environment=None, *, final=None):
     with terminal(command, env=environment) as client:
         for prompt, response in responses:
             client.expect(prompt)
+            if isinstance(response, bytes):
+                response = response.decode()
             client.write(response + "\r")
         if final:
             client.expect(final, seconds=130)
