@@ -62,7 +62,7 @@ storage, política, defaults opt-in ou migração de HOME.
 
 ## Adendo — regressões das issues 0049 a 0052 (2026-12-14)
 
-A [Fase 0 do Plano 30](../plans/30-POSITRONIC_ISSUES_0049_0052_PLAN.md)
+A [Fase 0 do Plano 30](../plans/closed/30-POSITRONIC_ISSUES_0049_0052_PLAN.md)
 prepara as regressões que reproduzem o mecanismo de cada issue aberta. A
 família `session-context` recebe
 `packages/core/test/session-runner-permission-0050.test.ts`, que liga o
@@ -326,7 +326,7 @@ ficar sem material resumível e não houver resumo anterior, prompt de plugin ou
 contexto injetado, a operação recusa: não chama o modelo, não publica resumo e
 remove o marcador temporário para que ele não componha uma fronteira concluída.
 A última compactação válida permanece a fronteira da sessão. A decisão e os
-limites estão na [Fase 1 do plano 30](../plans/30-POSITRONIC_ISSUES_0049_0052_PLAN.md).
+limites estão na [Fase 1 do plano 30](../plans/closed/30-POSITRONIC_ISSUES_0049_0052_PLAN.md).
 
 ## Adendo — desfecho terminal das permissões canceladas (2026-12-14)
 
@@ -345,7 +345,7 @@ reconciliar. Quando a publicação de um evento terminal falha, o pedido continu
 removido da lista autoritativa e o cliente reconcilia por leitura, sem
 ressuscitar a pendência.
 
-A evidência e os limites estão na [Fase 2 do plano 30](../plans/30-POSITRONIC_ISSUES_0049_0052_PLAN.md).
+A evidência e os limites estão na [Fase 2 do plano 30](../plans/closed/30-POSITRONIC_ISSUES_0049_0052_PLAN.md).
 
 ## Adendo — validação da saída do resumidor manual (2026-12-15)
 

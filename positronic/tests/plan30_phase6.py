@@ -21,7 +21,34 @@ def shown(client, text, offset=0):
     return text.encode() in ANSI.sub(b"", bytes(client.output[offset:]))
 
 
-SUMMARY = "plan30-boundary-summary"
+def summary(marker):
+    """A provider answer that follows the summary template the Core validates."""
+    return "\n".join([
+        "## Objective",
+        f"- Continue the work recorded by {marker}",
+        "",
+        "## Important Details",
+        f"- {marker}",
+        "",
+        "## Work State",
+        "### Completed",
+        f"- {marker}",
+        "",
+        "### Active",
+        "- (none)",
+        "",
+        "### Blocked",
+        "- (none)",
+        "",
+        "## Next Move",
+        "1. (none)",
+        "",
+        "## Relevant Files",
+        "- (none)",
+    ])
+
+
+SUMMARY = summary("plan30-boundary-summary")
 
 
 def stream(name, text):
@@ -98,7 +125,7 @@ def qualify(root, project, other_note, request, attach, record, proxy, database,
     window = [body for body in provider_bodies(summary_at + 1) if "plan30-next-turn" in body]
     assert window, "next turn did not reach the provider"
     (root / "next-turn.json").write_text(window[0])
-    assert SUMMARY in window[0] and "conversation-checkpoint" in window[0], "next turn dropped the stored summary"
+    assert json.dumps(SUMMARY)[1:-1] in window[0] and "conversation-checkpoint" in window[0], "next turn dropped the stored summary"
     assert "newer-answer" in window[0], "next turn dropped the retained tail"
     assert "baseline-v2-001" not in window[0], "next turn kept the summarized head"
     record("0049-manual", {
@@ -204,6 +231,57 @@ def permission(root, project, other_note, request, attach, record, proxy):
     assert client.visible("plan30-reconciled-prompt", seconds=45)
     record("0050-omitted-event", {"session": session, "lateReply": 404, "secondPrompt": True})
 
+    # One session keeps a second request that the settlement timeout does not own.
+    # After the tool request is canceled, reconnecting must restore only the
+    # request that is still on the authoritative list.
+    session = request("/api/session", {"location": {"directory": str(project)}, "model": chat_model()})[0]["data"]["id"]
+    client = attach(None, session, "permission-reconnect")
+    asked = expire_permission(client, proxy, other_note, hold="pending")
+    kept = request(
+        f"/api/session/{session}/permission",
+        {
+            "id": "per_plan30keep",
+            "action": "external_directory",
+            "resources": [str(other_note) + "-keep"],
+            "metadata": {"parentDir": "plan30-still-valid"},
+        },
+    )[0]["data"]
+    assert kept["effect"] == "ask" and kept["id"] == "per_plan30keep", kept
+    def pending_ids():
+        return [item["id"] for item in request(f"/api/session/{session}/permission")[0]["data"]]
+    both = pending_ids()
+    assert "per_plan30keep" in both and len(both) == 2, both
+    assert client.visible("Tool execution timed out", seconds=25), "permission wait did not expire beside the other request"
+    listed = pending_ids()
+    assert listed == ["per_plan30keep"], listed
+    connections = sum(call["route"] == "/global/event" for call in proxy.calls)
+    proxy.disconnect()
+    wait_for(
+        lambda: sum(call["route"] == "/global/event" for call in proxy.calls) > connections,
+        "reconnect did not open a new event stream",
+        20,
+    )
+    painted = client.redraw()
+    assert client.visible("plan30-still-valid", painted, seconds=15), "reconnect dropped the still-valid permission"
+    listed = request(f"/api/session/{session}/permission")[0]["data"]
+    assert [item["id"] for item in listed] == ["per_plan30keep"], listed
+    client.send(b"\r")
+    wait_for(
+        lambda: request(f"/api/session/{session}/permission")[0]["data"] == [],
+        "the still-valid permission was not answered",
+        15,
+    )
+    chat.Llm.next_scenario = stream("after-reconnect", "plan30-after-reconnect")
+    client.submit("plan30-after-reconnect")
+    assert client.visible("plan30-after-reconnect", seconds=45), "prompt after the last permission did not run"
+    record("0050-reconnect", {
+        "session": session,
+        "asked": asked,
+        "kept": "per_plan30keep",
+        "reconnected": True,
+        "secondPrompt": True,
+    })
+
 
 def expire_permission(client, proxy, other_note, hold):
     chat.Llm.next_scenario = {
@@ -217,6 +295,8 @@ def expire_permission(client, proxy, other_note, hold):
     offset = len(client.output)
     client.submit("plan30-read-outside")
     assert client.visible("Permission required", offset, seconds=30), "permission dialog missing"
+    if hold == "pending":
+        return True
     if hold:
         # Keep the stream moving and omit only the terminal permission event,
         # so the dialog stays while the server settles the wait.
@@ -281,7 +361,7 @@ def budget(project, request, record, database):
 
 
 def capture_turn(request, session, prompt, follow):
-    chat.Llm.next_scenario = stream("summary-over", "plan30-summary-over") if follow is not None else stream(prompt[:24], "plan30-under-answer")
+    chat.Llm.next_scenario = stream("summary-over", summary("plan30-summary-over")) if follow is not None else stream(prompt[:24], "plan30-under-answer")
     start = len(chat.Llm.calls)
     request(f"/api/session/{session}/prompt", {"prompt": {"text": prompt}}, timeout=180)
     wait_for(lambda: len(chat.Llm.calls) > start, "provider was not called", 90)

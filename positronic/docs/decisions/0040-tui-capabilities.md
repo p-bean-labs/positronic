@@ -75,7 +75,7 @@ storage, política, defaults opt-in ou migração de HOME.
 
 ## Adendo — regressões das issues 0049 a 0052 (2026-12-14)
 
-A [Fase 0 do Plano 30](../plans/30-POSITRONIC_ISSUES_0049_0052_PLAN.md)
+A [Fase 0 do Plano 30](../plans/closed/30-POSITRONIC_ISSUES_0049_0052_PLAN.md)
 prepara as regressões que reproduzem o mecanismo de cada issue aberta. A
 família `tui-capabilities` recebe
 `packages/tui/test/fixture/tui-home.tsx` e
@@ -505,4 +505,4 @@ nova reconciliação continua possível, inclusive ao reconectar. A confirmaçã
 fecha somente quando o pedido removido é o que ela exibia; outros pedidos, e as
 perguntas válidas, permanecem, e a visibilidade do compositor é recalculada.
 
-A evidência e os limites estão na [Fase 2 do plano 30](../plans/30-POSITRONIC_ISSUES_0049_0052_PLAN.md).
+A evidência e os limites estão na [Fase 2 do plano 30](../plans/closed/30-POSITRONIC_ISSUES_0049_0052_PLAN.md).
