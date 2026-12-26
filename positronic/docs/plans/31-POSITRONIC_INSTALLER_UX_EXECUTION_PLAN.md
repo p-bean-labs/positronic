@@ -38,21 +38,123 @@ assinatura e promoção na página do produto seguem os planos aplicáveis.
   release segue a [tarefa recorrente](recurring-tasks/PUBLICAR_RELEASE_NATIVA.md)
   quando autorizada.
 
-## Etapa 0 — Fixar os percursos e a referência da v0.1.2
-
-- [ ] Confirmar o commit atual e os scripts gerados que entram em cada
+- [x] Confirmar o commit atual e os scripts gerados que entram em cada
   plataforma. Reusar a revisão de `9aea7d86` e a evidência equivalente do
   Plano 27. Capturar só os trechos necessários para comparar o percurso
   padrão, porta ocupada, falha de download e launcher ausente ou homônimo.
-- [ ] Identificar as fronteiras entre o script de entrada, o preflight, o
+  **Feito em 2026-12-26.** Registro abaixo.
+- [x] Identificar as fronteiras entre o script de entrada, o preflight, o
   instalador do pacote e o resumo. Conferir onde as opções são interpretadas,
   onde começam os efeitos na implantação e onde são emitidos JSON e códigos
   de saída. Registrar os testes que cobrem cada contrato e as regressões a
   acrescentar às fixtures existentes.
-- [ ] Preparar uma conta Linux comum com systemd de usuário e acesso SSH para
+  **Feito em 2026-12-26.** Registro abaixo.
+- [x] Preparar uma conta Linux comum com systemd de usuário e acesso SSH para
   o ensaio integrado. Reservar um ambiente nativo capaz de executar a TUI e
   um provedor de teste para o primeiro turno. Um ciclo com supervisor simulado
   continua adequado às regressões de console e recuperação.
+  **Feito em 2026-12-26.** A conta `plan31` está no registro abaixo. O
+  primeiro turno na TUI não foi executado nesta etapa.
+
+### Referência fixada em 2026-12-26
+
+O checkout está em `12df518d971a93cafe3e8edb6004b21ae303e573`. Os arquivos do
+fluxo revisado no Plano 27 não diferem de `9aea7d8666a644b69797371e83bc3849ba156c61`
+(`v0.1.2`): `install.in`, `install.ps1.in`, `positronic-native-release.py`,
+`positronic_native_bootstrap.py`, `positronic_native_guided.py`,
+`positronic-native-install.py`, `positronic-native-portable.py` e as fixtures
+de console, mensagens e porta. A revisão de 2026-12-15 e o ensaio SSH da
+`v0.1.2` no Plano 27 continuam descrevendo o código atual.
+
+O gerador embute o bootstrap e emite quatro scripts. `install` e `uninstall`
+carregam os pacotes `linux-x86_64` e `macos-arm64`. `install.ps1` e
+`uninstall.ps1` carregam `windows-x64`. O script POSIX sai com 127 se `python3` faltar. O PowerShell sai com 127 se
+`py.exe` faltar. A recusa de Python anterior a 3.11 fica no bootstrap
+embutido. O bootstrap escolhe o alvo por `sys.platform` e `platform.machine()`.
+
+Trechos que a Etapa 1 em diante vai comparar:
+
+- Percurso padrão, Linux, instalação nova e guiada. O estado sugerido é
+  `~/.positronic`, a pergunta de projetos usa `~/Projects` e exige esse nome,
+  o perfil sugerido é `standalone` e a porta sugerida é `4096`. Iniciar agora
+  vem marcado. Início automático e lingering vêm desmarcados, salvo lingering
+  já ativo. São sete confirmações antes do download.
+  `positronic_native_guided.py`, `preflight`.
+- Porta ocupada. O caminho inválido repete o mesmo prompt. A porta inválida
+  ou ocupada levanta `DiagnosticError` e encerra. A ação padrão pede repetir
+  o comando. `choose_path` e o `probe.bind` em `preflight`.
+- Falha de download. A próxima ação cita `--archive` ou `-Archive` e não
+  monta o comando com o nome do pacote. `positronic_native_bootstrap.py`,
+  estágio `Download`.
+- Launcher ausente ou homônimo. O aviso e o caminho absoluto saem antes do
+  resumo. O bloco de abertura continua imprimindo `positronic`.
+  `posix_launcher_guidance` e `tui_commands`.
+
+### Fronteiras e contratos
+
+| Trecho | O que faz | Efeito na implantação |
+| --- | --- | --- |
+| `install.in` / `install.ps1.in` | Recusa Python ausente ou antigo e executa o bootstrap embutido. | Nenhum. |
+| Bootstrap, `DiagnosticParser` | Lê `--describe`, `--verify-only`, `--archive` e, na instalação, o restante depois de `--`. | `--describe` só imprime o pacote. |
+| `preflight` | Interpreta as flags do instalador ou faz as perguntas. Recusa root, terminal não interativo no modo guiado, registro incompatível e pré-requisito ausente. | Não baixa e não grava o registro. A sondagem de porta só faz `bind` e solta o socket. |
+| Bootstrap, estágios `Download` e `Integrity` | Copia o arquivo local ou baixa, confere SHA-256, extrai e confere o inventário. | Arquivo temporário. A conta ainda não muda. |
+| Instalador empacotado | `positronic-native-install.py` no Linux. `positronic-native-portable.py install` no macOS e no Windows. Relê as flags já resolvidas, inclusive `--home`, `--projects`, `--port` e `--bootstrap-mode`. | Aqui começam os efeitos: diretórios, lock, pendência, publicação e serviço. |
+| Resumo | Depois da publicação. No Linux, `posix_launcher_guidance`, `install_result` e `tui_commands`. | Não altera a implantação. |
+
+JSON e códigos de saída a preservar:
+
+- O texto guiado vai para stderr. O JSON sai em stdout só quando o modo não é
+  guiado ou stdout não é um terminal. Os campos Linux são `release`,
+  `package`, `sha256`, `backup`, `unit` e `database`.
+- `0` conclui. `1` é falha de diagnóstico, rede, integridade ou instalador.
+  `130` é interrupção. `127` é o script POSIX sem `python3`. O status do
+  processo empacotado é repassado quando é positivo. `--describe` e
+  `--verify-only` continuam sem o resumo de implantação.
+
+Testes que já cobrem esses contratos, no checkout:
+
+- `tests/native-bootstrap-console-test.py`, 10 métodos. Padrão Linux igual
+  nos dois modos, root antes das checagens do host, progresso antes do
+  download, repetição de caminho, parada antes do download, reexecução com
+  caminhos registrados e status de saída.
+- `tests/native-messages-test.py`, 12 métodos. PATH no próximo login,
+  homônimo, partida adiada, resumo portátil e texto de falha.
+- `tests/native-port-probe-test.py`. Recusa um listener e aceita a mesma
+  porta depois que ela fecha. Cobre a sondagem portátil, não a repetição no
+  prompt guiado.
+- `tests/native-resume-test.py` e `tests/native-registered-install.py`.
+  Recuperação, reconciliação e instalação registrada. Permanecem com
+  supervisor simulado.
+
+Regressões a acrescentar nas fixtures existentes, sem mudar o comportamento
+nesta etapa:
+
+- Uma tela com configuração recomendada, personalização e cancelamento, e o
+  cancelamento sem download, serviço ou registro.
+- Porta ocupada corrigida no mesmo fluxo, com as outras escolhas mantidas.
+- Falha de download com comando copiável de `--archive` ou `-Archive`,
+  inclusive caminho com espaços.
+- Resumo que usa o launcher absoluto quando o nome curto falta ou está
+  sombreado, e o comando de início antes da abertura quando a partida é adiada.
+- Os mesmos diagnósticos e o mesmo JSON em português do Brasil e em inglês.
+
+### Conta reservada para o ensaio integrado
+
+VM QEMU/KVM nova, Ubuntu 24.04.5, glibc 2.39, AVX2 e Python 3.12.3 em
+`/usr/bin/python3`. A imagem de base é a cloud image já usada nos ensaios
+anteriores. O disco desta etapa é exclusivo:
+`.cache/positronic-plan31/overlay.qcow2`. A conta `plan31` entra por SSH em
+`127.0.0.1:2227` com a chave `.cache/positronic-plan31/id_ed25519`. Não tem
+`sudo`. Git, ripgrep, OpenSSL 3 e `libcrypto.so.3` estão no PATH. Nesta
+sessão, `systemctl --user is-system-running` respondeu `running` e o
+lingering está desligado. A VM ficou ligada para as etapas seguintes. O
+cache não entra no commit.
+
+O primeiro turno fica reservado para a fixture
+`tests/native-tui-chat-fixture.py`, que sobe um provedor HTTP local e não
+usa credencial de um serviço externo. Ela não foi executada nesta etapa.
+Regressões de console e de recuperação continuam no checkout, com supervisor
+simulado.
 
 **Saída da etapa.** A equipe consegue reproduzir os pontos de atrito que
 serão alterados e identificar os comportamentos de automação a preservar.
@@ -260,3 +362,8 @@ respeito à distribuição ou ao ciclo de vida da instalação.
 - **2026-12-26 — macOS e Windows.** A qualificação nesses sistemas foi
   concluída por decisão do operador. Não há acesso a Mac Apple Silicon nem
   a Windows 11. O piloto Linux via SSH permanece aberto.
+- **2026-12-26 — Etapa 0.** Checkout `12df518d97`. Os scripts do fluxo
+  revisado coincidem com `9aea7d86` (`v0.1.2`). A evidência veio da comparação
+  no checkout e do Plano 27. A conta `plan31` na VM Ubuntu 24.04.5 responde
+  por SSH em `127.0.0.1:2227`, com systemd de usuário real e sem `sudo`.
+  O primeiro turno na TUI continua pendente. A VM ficou em execução.
