@@ -96,6 +96,19 @@ jobs:
           python positronic/scripts/positronic-native-release.py verify \
             --version "$VERSION" --commit "$GITHUB_SHA" --directory distribution \
             --final
+      - name: Install ripgrep for the bootstrap preflight
+        shell: bash
+        run: |
+          if ! command -v rg >/dev/null 2>&1; then
+            if [[ "$RUNNER_OS" == Windows ]]; then
+              choco install ripgrep -y --no-progress
+            elif [[ "$RUNNER_OS" == macOS ]]; then
+              brew install ripgrep
+            else
+              sudo apt-get update
+              sudo apt-get install -y ripgrep
+            fi
+          fi
       - name: Verify the Unix bootstraps and their package
         if: runner.os != 'Windows'
         shell: bash
