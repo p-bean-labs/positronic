@@ -1,9 +1,12 @@
 # Plano 26 — Instalação, upgrade e desinstalação do Positronic na máquina do usuário
 
 **Aberto.** Preparar e qualificar a distribuição pública da CLI e da TUI
-nativas para Linux x86-64 com glibc e AVX2, macOS Apple Silicon e Windows 11
-x64. A pessoa chega pelo botão Download da página do produto, copia o comando
-da sua plataforma
+nativas para Linux x86-64 com glibc e AVX2. Em 2026-12-26, a qualificação
+interativa de macOS Apple Silicon e de Windows 11 ficou **fechada por
+decisão do operador**: não há essas máquinas para o ensaio, e os runners
+`macos-15` e `windows-2025` não as substituem. O plano segue para o que
+ainda falta no Linux e para a página do produto. A pessoa chega pelo botão
+Download da página do produto, copia o comando da sua plataforma
 e instala ou atualiza para uma versão explícita pelo terminal. O pacote e
 os scripts de instalação e desinstalação são assets da mesma release no
 GitHub Releases.
@@ -923,33 +926,40 @@ da release permanecem nas fases correspondentes.
 | Alvo | Supervisor | Prova específica |
 | --- | --- | --- |
 | Linux x86-64 com glibc e AVX2 | `systemd --user`, com a unit `positronic-broker-native.service` | Conferir a unit, a porta e a verificação autenticada já usada pelo instalador. Exercitar `--start`, `--enable` e `--linger` conforme as opções escolhidas. |
-| macOS Apple Silicon | Servidor por usuário sob demanda, com início no login via LaunchAgent opcional | Verificar partida, execução em segundo plano e reconexão da TUI depois de fechar e reabrir o cliente. Exercitar início no login quando selecionado. |
-| Windows 11 x64 | Servidor por usuário sob demanda, com tarefa no logon optante | Verificar partida, reconexão, tarefa quando selecionada e persistência no caminho de estado efetivo em disco. |
+| macOS Apple Silicon | Servidor por usuário sob demanda, com início no login via LaunchAgent opcional | Fechado por decisão do operador em 2026-12-26. Sem Mac Apple Silicon para Gatekeeper, download pelo navegador e LaunchAgent depois de logout e login. |
+| Windows 11 x64 | Servidor por usuário sob demanda, com tarefa no logon optante | Fechado por decisão do operador em 2026-12-26. Sem sessão interativa de Windows 11 para SmartScreen, `Zone.Identifier` e a tarefa de logon depois de sair e entrar. |
 
 - [x] Conferir a versão instalada com o registro de build e usar uma
   checagem de prontidão da autoridade, além do estado do supervisor.
   Se a pessoa adiar a partida, registrar a preparação e completar
   a ativação após o primeiro start saudável. Exercitar o caminho de
   partida adiada e a partida imediata usada no fluxo padrão.
-- [ ] Em macOS e Windows, exercer a instalação guiada e manual com
+- [x] Em macOS e Windows, exercer a instalação guiada e manual com
   downloads reais em contas limpas, sob as políticas padrão. Registrar
   avisos e bloqueios observados com Gatekeeper, SmartScreen e a política
   de execução do PowerShell. Testar a recusa sob uma política que impeça
   a instalação ou partida. Os scripts preservam as proteções do sistema.
   Publicar instruções somente para o percurso demonstrado no alvo.
-- [ ] Abrir a TUI, conectar ao servidor selecionado, executar um primeiro
-  turno no perfil `standalone` sem Docker, fechar e reabrir a TUI e
-  confirmar persistência da sessão. Conferir a separação entre projetos
-  e a autoridade única por HOME.
+  **Fechado por decisão do operador em 2026-12-26.** Essa qualificação
+  interativa não será executada neste plano.
+- [ ] No Linux, abrir a TUI, conectar ao servidor selecionado, executar um
+  primeiro turno no perfil `standalone` sem Docker, fechar e reabrir a TUI
+  e confirmar persistência da sessão. Conferir a separação entre projetos
+  e a autoridade única por HOME. O mesmo turno em macOS e Windows está
+  **fechado por decisão do operador em 2026-12-26.** Nas notas da `v0.1.2`,
+  o primeiro turno Linux no ambiente nativo, o linger depois do reboot, o
+  download do pacote de dentro da VM e o upgrade guiado a partir da
+  `0.1.1` continuam em aberto.
 - [x] Quando houver Percival no mesmo host de ensaio, conferir que o
   instalador do Positronic preserva `~/.percival` e as portas
   `18790` e `8765`. Testar a recusa por Engine ausente nos alvos
   em que o perfil `docker` estiver em qualificação ou for oferecido.
 
 **Critério de conclusão.** A instalação limpa do arquivo exato atinge
-prontidão, atende à primeira sessão e sobrevive à reabertura da TUI nos
-três sistemas. As opções de supervisão anunciadas têm prova no sistema
-correspondente.
+prontidão, atende à primeira sessão e sobrevive à reabertura da TUI no
+Linux. macOS e Windows estão fechados por decisão do operador em
+2026-12-26. As opções de supervisão anunciadas no Linux têm prova no
+sistema correspondente.
 
 #### Qualificação Linux em 2026-12-08
 
@@ -1504,12 +1514,17 @@ O diário de ativação do Linux grava `UnitFileState` e `Linger` lidos depois d
   retomar a exclusão de dados. Conservar o inventário necessário à
   retomada até a última verificação. Uma nova execução após remoção
   concluída informa o estado atual sem reaplicar alterações.
-- [ ] Ensaiar em cada alvo a remoção com serviço ativo e com a partida
+- [ ] No Linux, ensaiar a remoção com serviço ativo e com a partida
   adiada, a reinstalação com histórico preservado e a exclusão após a
   remoção padrão. Verificar cancelamento, ausência de terminal para
   exclusão, arquivo modificado, caminho inseguro, operação concorrente
   e retomada após interrupção. No perfil `docker`, conferir a
-  preservação do Engine e dos recursos compartilhados.
+  preservação do Engine e dos recursos compartilhados. O mesmo ensaio
+  em macOS e Windows está **fechado por decisão do operador em
+  2026-12-26.** O ensaio empacotado Linux da `v0.1.1` e a remoção
+  empacotada citada nas notas da `v0.1.2` permanecem a evidência Linux
+  já registrada. Esta tarefa continua aberta para o ciclo completo no
+  arquivo Linux publicado da versão em qualificação.
 
 **Critério de conclusão.** Reexecução, upgrade e recuperação preservam
 estado e identidade verificáveis. O lock registra a release após o
@@ -1527,19 +1542,23 @@ continua o aviso de pré-lançamento.
 Esse plano depende do pacote e do instalador publicados e verificados para
 o alvo, da conclusão das fases 3 a 5 nesse alvo e da autorização de Bill
 para substituir o aviso. A primeira promoção pode incluir apenas Linux.
-macOS e Windows recebem comando depois da qualificação registrada aqui. A
-trilha da release qualificada permanece neste registro.
+macOS e Windows não recebem comando por qualificação deste plano: essa
+espera foi **fechada por decisão do operador em 2026-12-26.** A primeira
+promoção continua podendo incluir apenas Linux. A trilha da release
+qualificada permanece neste registro.
 [Etapa 6 do Plano 01](../../../../positronic-bean-IaC/docs/plans/01-positronic-instalacao-maquina-usuario.md#6-publicar-o-comando-na-página)
 
 ## Critérios de conclusão do plano
 
-- [ ] Releases nativas verificadas para Linux x86-64, macOS Apple Silicon e
-  Windows x64, com instalação guiada e manual pelo arquivo publicado,
-  procedência atestada, hashes conferidos e política padrão do alvo
-  exercitada.
-- [ ] Primeiro turno em `standalone`, start e reconexão comprovados nos
-  três alvos. O perfil `docker` aparece nos alvos com preflight comprovado no Engine real e integração qualificada
-  conforme o Plano 5.
+- [ ] Release nativa verificada para Linux x86-64, com instalação guiada
+  e manual pelo arquivo publicado, procedência atestada, hashes
+  conferidos e política padrão do alvo exercitada. macOS Apple Silicon e
+  Windows x64 estão **fechados por decisão do operador em 2026-12-26.**
+- [ ] Primeiro turno em `standalone`, start e reconexão comprovados no
+  Linux. O perfil `docker` aparece no Linux quando o preflight estiver
+  comprovado no Engine real e a integração estiver qualificada conforme
+  o Plano 5. O mesmo critério em macOS e Windows está **fechado por
+  decisão do operador em 2026-12-26.**
 - [ ] Exercícios de recusa cobrem hash incorreto do script e do pacote,
   alvo incompatível, Engine ausente em `docker`, falta de terminal no
   modo guiado e instalação existente sem upgrade qualificado.
@@ -1547,13 +1566,16 @@ trilha da release qualificada permanece neste registro.
   necessário e mantêm `deployment.lock` coerente com a última ativação
   saudável, inclusive após a recuperação.
 - [ ] Desinstalação, reinstalação com dados preservados e exclusão
-  explícita estão qualificadas por alvo e documentadas com os comandos
-  versionados correspondentes.
+  explícita estão qualificadas no Linux e documentadas com os comandos
+  versionados correspondentes. macOS e Windows estão **fechados por
+  decisão do operador em 2026-12-26.**
 - [ ] As saídas de instalação, upgrade e desinstalação identificam
   etapas, avisos, resultado e próxima ação. Conferir sucesso, partida
   adiada, recusa, cancelamento, falha parcial e recuperação nos fluxos
-  aplicáveis. Verificar a privacidade dos logs, a ausência de segredos
-  nas mensagens e a leitura do JSON existente em modo com flags.
+  aplicáveis no Linux. Verificar a privacidade dos logs, a ausência de
+  segredos nas mensagens e a leitura do JSON existente em modo com flags.
+  A mesma conferência em macOS e Windows está **fechada por decisão do
+  operador em 2026-12-26.**
 - [ ] A página `/ptbr` mostra os comandos versionados da release qualificada.
   A execução e o aceite estão no
   [plano da página](../../../../pblabs-landing-pages/docs/plans/positronic-publicar-comando.md).
@@ -1680,6 +1702,21 @@ foram executadas. A release `v0.1.1` permanece no commit
 `1c9188cdbf16a866d991eff0de95ebc681261a0d`. Os checkboxes interativos da
 Fase 4, o ensaio por alvo da Fase 5 e os critérios de conclusão deste plano
 seguem abertos.
+
+**macOS e Windows fechados por decisão do operador em 2026-12-26.** Bill
+encerrou a qualificação que depende de Mac Apple Silicon ou de uma sessão
+interativa de Windows 11. Isso cobre a instalação guiada e manual sob
+Gatekeeper, SmartScreen, `Zone.Identifier` e a política do PowerShell, o
+primeiro turno e a reconexão nesses sistemas, o LaunchAgent depois de
+logout e login, a tarefa de logon do Windows 11 e o ensaio de remoção
+nesses alvos. Os runners `macos-15` e `windows-2025` e a imagem
+`windows11.qcow2` em `.cache` não entram nessa decisão como substitutos.
+O plano continua aberto no Linux: primeiro turno nativo, linger depois do
+reboot, download do pacote de dentro da VM, upgrade guiado a partir da
+`0.1.1` e o ensaio completo de remoção no arquivo publicado. A página
+`/ptbr` continua no plano da landing. A `v0.1.2`, commit
+`9aea7d8666a644b69797371e83bc3849ba156c61`, já é a release pública
+posterior à `v0.1.1` e não foi reescrita por esta decisão.
 
 Registrar cada resultado na fase correspondente, com revisão, versão,
 plataforma, perfil, candidatos de origem e destino quando houver upgrade,
