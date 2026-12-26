@@ -6545,6 +6545,340 @@ index 0000000000000000000000000000000000000000..574ac94725d12cdca98a3edceac3475d
 +    30000,
 +  )
 +})
+diff --git c/packages/opencode/test/cli/positronic-schedule-fixed-shell-shutdown.test.ts i/packages/opencode/test/cli/positronic-schedule-fixed-shell-shutdown.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..ba314dde2d96ad9d7b6d221365fa8ef5c03d9b9b
+--- /dev/null
++++ i/packages/opencode/test/cli/positronic-schedule-fixed-shell-shutdown.test.ts
+@@ -0,0 +1,112 @@
++import { Database } from "bun:sqlite"
++import { expect } from "bun:test"
++import { readdir, readFile, mkdir, writeFile } from "node:fs/promises"
++import { realpathSync } from "node:fs"
++import { join } from "node:path"
++import { Effect } from "effect"
++import { ScheduleStore } from "@positronic/schedule/store"
++import { cliIt } from "../lib/cli-process"
++
++cliIt.live(
++  "fixed shell shutdown stops the live process and does not spawn again",
++  (fixture) =>
++    Effect.gen(function* () {
++      const home = join(fixture.home, ".positronic")
++      const env = { POSITRONIC_HOME: home, POSITRONIC_PROJECTS: fixture.home }
++      yield* Effect.promise(() => mkdir(home, { recursive: true }))
++      yield* Effect.promise(() => writeFile(join(home, "policy.json"), JSON.stringify({ trust: "full" })))
++      const created = yield* fixture.opencode.spawn(
++        ["projects", "create", "fixed-shell-shutdown", "--skip-git", "--format", "json"],
++        { env, cwd: fixture.home },
++      )
++      fixture.opencode.expectExit(created, 0, "projects create")
++      const project = JSON.parse(created.stdout) as { projectKey: string; projectRoot: string }
++      const directory = realpathSync(project.projectRoot)
++      const name = "shell-shutdown"
++      const store = new ScheduleStore({ home })
++      const definition = yield* Effect.promise(() => Effect.runPromise(store.create({
++        name,
++        kind: "once",
++        runAt: Date.now() + 1_000,
++        trigger: "fixed_shell",
++        action: "shell",
++        command: "sleep 45",
++        shell: "/bin/sh",
++        projectKey: project.projectKey,
++        projectPath: directory,
++        location: directory,
++        directory,
++        deadlineMs: 60_000,
++      })))
++      yield* Effect.promise(() => Effect.runPromise(store.approveShell(name, definition.schedule)))
++
++      const server = yield* fixture.opencode.serve({ port: 0, env, cwd: directory })
++      const running = yield* pollRun(home, (run) => run.status === "running")
++      const receipt = yield* readReceipt(home, running.id)
++      expect(receipt.state).toBe("running")
++      expect(receipt.pid).toBeGreaterThan(0)
++      expect(alive(receipt.pid!)).toBe(true)
++
++      server.kill()
++      yield* Effect.promise(() => server.exited)
++      expect(alive(receipt.pid!)).toBe(false)
++      const stopped = yield* readReceipt(home, running.id)
++      expect(stopped.state === "cancelled" || stopped.state === "uncertain").toBe(true)
++      if (stopped.state === "cancelled") expect(stopped.reason).toBe("shutdown")
++      const before = yield* receiptIds(home)
++
++      const recovered = yield* fixture.opencode.serve({ port: 0, env, cwd: directory })
++      const settled = yield* pollRun(home, (run) => run.id === running.id && run.status !== "running")
++      const after = yield* receiptIds(home)
++      expect(after).toEqual(before)
++      const again = yield* readReceipt(home, running.id)
++      expect(again.state === "cancelled" || again.state === "uncertain").toBe(true)
++      expect(alive(receipt.pid!)).toBe(false)
++      expect(settled.status === "skipped" || settled.status === "uncertain").toBe(true)
++      expect(readRuns(home)).toHaveLength(1)
++      recovered.kill()
++      yield* Effect.promise(() => recovered.exited)
++    }),
++  180_000,
++)
++
++type RunRow = { id: string; status: string; detail: string | null }
++type ReceiptFile = { state: string; pid?: number; reason?: string }
++
++function readRuns(home: string): RunRow[] {
++  const db = new Database(join(home, "schedules", "schedules.sqlite"), { readonly: true })
++  try {
++    return db.query<RunRow, []>("SELECT id, status, detail FROM schedule_runs").all()
++  } finally {
++    db.close()
++  }
++}
++
++function pollRun(home: string, ready: (run: RunRow) => boolean) {
++  return Effect.gen(function* () {
++    for (let attempt = 0; attempt < 50; attempt++) {
++      const runs = readRuns(home)
++      const match = runs.find(ready)
++      if (match) return match
++      yield* Effect.promise(() => Bun.sleep(500))
++    }
++    throw new Error(`schedule run was not ready: ${JSON.stringify(readRuns(home))}`)
++  })
++}
++
++function readReceipt(home: string, id: string) {
++  return Effect.promise(async () => JSON.parse(await readFile(join(home, "shell-jobs", `${id}.json`), "utf8")) as ReceiptFile)
++}
++
++function receiptIds(home: string) {
++  return Effect.promise(async () => (await readdir(join(home, "shell-jobs"))).filter((name) => name.endsWith(".json")).sort())
++}
++
++function alive(pid: number) {
++  try {
++    process.kill(pid, 0)
++    return true
++  } catch {
++    return false
++  }
++}
+diff --git c/packages/opencode/test/cli/positronic-schedule-v2-restart.test.ts i/packages/opencode/test/cli/positronic-schedule-v2-restart.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..ed380fe07a8a3e02ef77f5cd1b45bc7fbbbab5b0
+--- /dev/null
++++ i/packages/opencode/test/cli/positronic-schedule-v2-restart.test.ts
+@@ -0,0 +1,210 @@
++import { Database } from "bun:sqlite"
++import { expect } from "bun:test"
++import { mkdir, writeFile } from "node:fs/promises"
++import { join } from "node:path"
++import { Effect } from "effect"
++import { cliIt, type ServeHandle } from "../lib/cli-process"
++
++type RunView = {
++  id: string
++  status: string
++  detail?: string
++  receipt?: {
++    stage: string
++    parentSessionID?: string
++    childSessionID?: string
++    sessionID?: string
++    admissionSequence?: number
++  }
++}
++
++const prompt = "Say the scheduled greeting once."
++
++cliIt.live(
++  "V2 schedule restart recovers durable stages and does not replay a missing inbox",
++  (fixture) =>
++    Effect.gen(function* () {
++      const state = join(fixture.home, ".positronic")
++      const env = {
++        POSITRONIC_HOME: state,
++        POSITRONIC_PROJECTS: fixture.home,
++      }
++      yield* Effect.promise(() => mkdir(state, { recursive: true }))
++      yield* Effect.promise(() => writeFile(join(state, "policy.json"), JSON.stringify({ trust: "full" })))
++      const created = yield* fixture.opencode.spawn(
++        ["projects", "create", "schedule-v2-restart", "--skip-git", "--format", "json"],
++        { env, cwd: fixture.home },
++      )
++      fixture.opencode.expectExit(created, 0, "projects create")
++      const project = JSON.parse(created.stdout) as { projectKey: string; projectRoot: string }
++
++      const durable = yield* prove(fixture, env, project, "intent", "intent-recorded")
++      expect(durable.stage).not.toBe("intent-recorded")
++      expect(durable.children).toBe(1)
++      expect(durable.inputs).toBe(1)
++      expect(durable.users).toBeLessThanOrEqual(1)
++
++      const child = yield* prove(fixture, env, project, "child", "intent-recorded")
++      expect(child.stage).not.toBe("intent-recorded")
++      expect(child.children).toBe(1)
++      expect(child.inputs).toBe(1)
++      expect(child.users).toBeLessThanOrEqual(1)
++
++      const admitted = yield* prove(fixture, env, project, "admitted", "admitted")
++      expect(admitted.inputs).toBe(1)
++      expect(admitted.users).toBeLessThanOrEqual(1)
++      expect(admitted.children).toBe(1)
++
++      const hidden = yield* prove(fixture, env, project, "admitted", "admitted", { hideInbox: true })
++      expect(hidden.status).toBe("uncertain")
++      expect(hidden.stage).toBe("uncertain")
++      expect(hidden.inputs).toBe(0)
++      expect(hidden.users).toBeLessThanOrEqual(1)
++      expect(hidden.children).toBe(1)
++
++      const promoted = yield* prove(fixture, env, project, "promoted", "running")
++      expect(promoted.status).toBe("uncertain")
++      expect(promoted.stage).toBe("uncertain")
++      expect(promoted.inputs).toBe(1)
++      expect(promoted.users).toBe(1)
++      expect(promoted.children).toBe(1)
++    }),
++  480_000,
++)
++
++function prove(
++  fixture: Parameters<Parameters<typeof cliIt.live>[1]>[0],
++  env: Record<string, string>,
++  project: { projectKey: string; projectRoot: string },
++  halt: "intent" | "child" | "admitted" | "promoted",
++  stage: string,
++  options?: { hideInbox?: boolean },
++) {
++  return Effect.gen(function* () {
++    const name = `${halt}-${options?.hideInbox ? "hidden" : "kept"}-${crypto.randomUUID().slice(0, 8)}`
++    const database = join(fixture.home, `${name}.db`)
++    const isolated = { ...env, OPENCODE_DB: database }
++    const server = yield* fixture.opencode.serve({
++      port: 0,
++      env: { ...isolated, POSITRONIC_SCHEDULE_V2_HALT_AFTER: halt },
++      cwd: project.projectRoot,
++    })
++    const session = yield* createSession(server, project.projectRoot)
++    const response = yield* Effect.promise(() => fetch(`${server.url}/experimental/positronic/schedule`, {
++      method: "POST",
++      headers: { "content-type": "application/json", "x-opencode-directory": project.projectRoot },
++      body: JSON.stringify({
++        name,
++        kind: "once",
++        runAt: Date.now() + 1_000,
++        trigger: "wake_session",
++        prompt,
++        target: {
++          generation: "v2",
++          sessionID: session.id,
++          projectKey: project.projectKey,
++          projectPath: project.projectRoot,
++        },
++        grants: [{ permission: "agentmail_send_email", pattern: "*" }],
++      }),
++    }))
++    expect(response.status).toBe(200)
++    const halted = yield* pollRun(server, name, (run) => run.receipt?.stage === stage && run.status === "running")
++    checkpoint(database)
++    const childID = halted.receipt?.childSessionID ?? halted.receipt?.sessionID
++    server.kill()
++    yield* Effect.promise(() => server.exited)
++    checkpoint(database)
++    if (options?.hideInbox) {
++      if (!childID) throw new Error(`${name} halted without a child`)
++      hideInbox(database, childID)
++    }
++    const restarted = yield* fixture.opencode.serve({ port: 0, env: isolated, cwd: project.projectRoot })
++    const recovered = yield* pollRun(restarted, name, (run) => options?.hideInbox || halt === "promoted"
++      ? run.status === "uncertain"
++      : (run.receipt?.stage !== "intent-recorded" && inputs(database, run.receipt?.childSessionID ?? "") === 1))
++    const id = recovered.receipt?.childSessionID ?? recovered.receipt?.sessionID
++    if (!id) throw new Error(`${name} recovered without a child`)
++    const users = userCount(database, id)
++    restarted.kill()
++    yield* Effect.promise(() => restarted.exited)
++    return {
++      status: recovered.status,
++      stage: recovered.receipt?.stage,
++      children: children(database, session.id),
++      inputs: inputs(database, id),
++      users,
++    }
++  })
++}
++
++function createSession(server: ServeHandle, directory: string) {
++  return Effect.gen(function* () {
++    const response = yield* Effect.promise(() => fetch(`${server.url}/api/session`, {
++      method: "POST",
++      headers: { "content-type": "application/json", "x-opencode-directory": directory },
++      body: JSON.stringify({
++        location: { directory },
++        agent: "build",
++        model: { id: "test-model", providerID: "test" },
++      }),
++    }))
++    expect(response.status).toBe(200)
++    const body = (yield* Effect.promise(() => response.json())) as { data?: { id: string }; id?: string }
++    const id = body.data?.id ?? body.id
++    if (!id) throw new Error("session create did not return an id")
++    return { id }
++  })
++}
++
++function pollRun(server: ServeHandle, name: string, done: (run: RunView) => boolean) {
++  return Effect.gen(function* () {
++    let last = "missing"
++    for (let attempt = 0; attempt < 80; attempt++) {
++      yield* Effect.sleep("500 millis")
++      const response = yield* Effect.promise(() =>
++        fetch(`${server.url}/experimental/positronic/schedule/${name}/runs`).catch(() => undefined),
++      )
++      if (!response?.ok) continue
++      const body = (yield* Effect.promise(() => response.json())) as { runs?: RunView[] }
++      const run = body.runs?.[0]
++      if (!run) continue
++      last = `${run.status}/${run.receipt?.stage ?? "-"} ${run.detail ?? ""}`
++      if (done(run)) return run
++    }
++    throw new Error(`${name} did not reach the expected state; last=${last}`)
++  })
++}
++
++function userCount(path: string, sessionID: string) {
++  const db = new Database(path, { readonly: true })
++  const rows = db.query<{ type: string; data: string }, [string]>("SELECT type, data FROM session_message WHERE session_id = ?").all(sessionID)
++  db.close()
++  return rows.filter((row) => row.type === "user" || row.data.includes("\"role\":\"user\"")).length
++}
++
++function checkpoint(path: string) {
++  const db = new Database(path)
++  db.exec("PRAGMA wal_checkpoint(TRUNCATE)")
++  db.close()
++}
++
++function hideInbox(path: string, sessionID: string) {
++  const db = new Database(path)
++  db.query("DELETE FROM session_input WHERE session_id = ?").run(sessionID)
++  db.close()
++}
++
++function children(path: string, parentID: string) {
++  const db = new Database(path, { readonly: true })
++  const row = db.query<{ count: number }, [string]>("SELECT COUNT(*) AS count FROM session WHERE parent_id = ?").get(parentID)
++  db.close()
++  return row?.count ?? 0
++}
++
++function inputs(path: string, sessionID: string) {
++  const db = new Database(path, { readonly: true })
++  const row = db.query<{ count: number }, [string]>("SELECT COUNT(*) AS count FROM session_input WHERE session_id = ?").get(sessionID)
++  db.close()
++  return row?.count ?? 0
++}
 diff --git c/packages/opencode/test/cli/positronic-schedule.test.ts i/packages/opencode/test/cli/positronic-schedule.test.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..291b1b06221278d5882893bad534f1b4e8b26e19
@@ -7047,6 +7381,232 @@ index 0000000000000000000000000000000000000000..c8fac6dac4dbd3d274d598fa1affc3a6
 +    }),
 +  )
 +})
+diff --git c/packages/opencode/test/cli/positronic-v2-delegation-serve.test.ts i/packages/opencode/test/cli/positronic-v2-delegation-serve.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e58c5884dcd728701d7592871e9b930d3b8c768b
+--- /dev/null
++++ i/packages/opencode/test/cli/positronic-v2-delegation-serve.test.ts
+@@ -0,0 +1,220 @@
++import { Database } from "bun:sqlite"
++import { expect } from "bun:test"
++import { mkdir, writeFile } from "node:fs/promises"
++import { join } from "node:path"
++import { Effect } from "effect"
++import { cliIt, type ServeHandle } from "../lib/cli-process"
++import { reply } from "../lib/llm-server"
++
++const parentAsk = "Open a background child and then wait for it."
++const childAsk = "Child work alpha"
++const secondAsk = "Open a second child and leave it running."
++const secondChild = "Child work beta"
++
++cliIt.live(
++  "V2 serve prompt delegates through task, waits on the handle, and cancels another child",
++  (fixture) =>
++    Effect.gen(function* () {
++      const database = join(fixture.home, "delegation.db")
++      const directory = fixture.home
++      yield* Effect.promise(() => mkdir(join(directory, ".opencode"), { recursive: true }))
++      yield* Effect.promise(() =>
++        writeFile(
++          join(directory, ".opencode", "opencode.json"),
++          JSON.stringify({
++            $schema: "https://opencode.ai/config.json",
++            providers: {
++              test: {
++                name: "Test",
++                api: { type: "aisdk", package: "@ai-sdk/openai-compatible", url: fixture.llm.url },
++                request: { body: { apiKey: "test-key" } },
++                models: {
++                  "test-model": {
++                    name: "Test Model",
++                    api: { type: "aisdk", package: "@ai-sdk/openai-compatible", id: "test-model", url: fixture.llm.url },
++                    capabilities: { tools: true, input: [], output: [] },
++                    limit: { context: 100_000, output: 10_000 },
++                  },
++                },
++              },
++            },
++          }),
++        ),
++      )
++      const server = yield* fixture.opencode.serve({
++        port: 0,
++        cwd: directory,
++        env: { OPENCODE_DB: database, OPENCODE_DISABLE_PROJECT_CONFIG: "0" },
++      })
++      const session = yield* createSession(server, directory)
++      const body = (hit: { body: Record<string, unknown> }) => JSON.stringify(hit.body)
++
++      yield* fixture.llm.textMatch(
++        (hit) => body(hit).includes(childAsk) && !body(hit).includes(parentAsk),
++        "alpha done",
++      )
++      yield* fixture.llm.toolMatch(
++        (hit) => body(hit).includes(parentAsk) && !body(hit).includes(childAsk),
++        "task",
++        { prompt: childAsk, agent: "general", timeout: 20_000 },
++      )
++
++      const prompted = yield* prompt(server, directory, session.id, parentAsk)
++      expect(prompted.status).toBe(200)
++
++      const first = yield* pollDelegation(server, directory, session.id, (row) => row.id.startsWith("del_"))
++      yield* fixture.llm.toolMatch(
++        (hit) => body(hit).includes(first.id) && body(hit).includes(parentAsk) && !body(hit).includes(secondAsk),
++        "task_wait",
++        { id: first.id, timeout: 5_000 },
++      )
++      const waited = yield* pollDelegation(
++        server,
++        directory,
++        session.id,
++        (row) => row.id === first.id && row.state === "terminal" && row.outcome === "success",
++      )
++      expect(resultID(database, waited.id)).toBe(`res_${waited.id}`)
++      expect(waited.childSessionID.startsWith("ses_")).toBe(true)
++      expect(inputs(database, waited.childSessionID)).toBe(1)
++      expect(parentInputs(database, session.id)).toBe(1)
++
++      yield* fixture.llm.pushMatch(
++        (hit) => body(hit).includes(secondChild) && !body(hit).includes(secondAsk),
++        reply().hang(),
++      )
++      yield* fixture.llm.toolMatch(
++        (hit) => body(hit).includes(secondAsk) && !body(hit).includes(secondChild),
++        "task",
++        { prompt: secondChild, agent: "general", background: true },
++      )
++      const again = yield* prompt(server, directory, session.id, secondAsk)
++      expect(again.status).toBe(200)
++      const other = yield* pollDelegation(
++        server,
++        directory,
++        session.id,
++        (row) => row.id !== first.id && row.mode === "background",
++      )
++      const cancelled = yield* Effect.promise(() =>
++        fetch(
++          `${server.url}/experimental/positronic/session/${session.id}/delegation/${other.id}/cancel`,
++          { method: "POST", headers: { "x-opencode-directory": directory } },
++        ),
++      )
++      expect(cancelled.status).toBe(200)
++      const settled = yield* pollDelegation(
++        server,
++        directory,
++        session.id,
++        (row) => row.id === other.id && row.state === "terminal",
++      )
++      expect(settled.outcome === "cancelled" || settled.outcome === "uncertain").toBe(true)
++      expect(inputs(database, settled.childSessionID)).toBe(1)
++      expect(inputs(database, waited.childSessionID)).toBe(1)
++      expect(parentInputs(database, session.id)).toBe(2)
++      expect(delegations(database)).toBe(2)
++      const calls = yield* fixture.llm.calls
++      expect(calls).toBeGreaterThanOrEqual(3)
++    }),
++  180_000,
++)
++
++type DelegationView = {
++  id: string
++  childSessionID: string
++  state: string
++  mode?: string
++  outcome?: string
++}
++
++function createSession(server: ServeHandle, directory: string) {
++  return Effect.gen(function* () {
++    const response = yield* Effect.promise(() =>
++      fetch(`${server.url}/api/session`, {
++        method: "POST",
++        headers: { "content-type": "application/json", "x-opencode-directory": directory },
++        body: JSON.stringify({
++          location: { directory },
++          agent: "build",
++          model: { id: "test-model", providerID: "test" },
++        }),
++      }),
++    )
++    expect(response.status).toBe(200)
++    const body = (yield* Effect.promise(() => response.json())) as { data?: { id: string }; id?: string }
++    const id = body.data?.id ?? body.id
++    if (!id) throw new Error("session create did not return an id")
++    return { id }
++  })
++}
++
++function prompt(server: ServeHandle, directory: string, sessionID: string, text: string) {
++  return Effect.promise(() =>
++    fetch(`${server.url}/api/session/${sessionID}/prompt`, {
++      method: "POST",
++      headers: { "content-type": "application/json", "x-opencode-directory": directory },
++      body: JSON.stringify({ prompt: { text } }),
++    }),
++  )
++}
++
++function pollDelegation(
++  server: ServeHandle,
++  directory: string,
++  sessionID: string,
++  ready: (row: DelegationView) => boolean,
++) {
++  return Effect.gen(function* () {
++    let last = "missing"
++    for (let attempt = 0; attempt < 80; attempt++) {
++      const response = yield* Effect.promise(() =>
++        fetch(`${server.url}/experimental/positronic/session/${sessionID}/activity?limit=10`, {
++          headers: { "x-opencode-directory": directory },
++        }).catch(() => undefined),
++      )
++      if (response?.ok) {
++        const body = (yield* Effect.promise(() => response.json())) as { delegations?: DelegationView[] }
++        const match = body.delegations?.find(ready)
++        last = JSON.stringify(body.delegations ?? [])
++        if (match) return match
++      }
++      yield* Effect.sleep("500 millis")
++    }
++    throw new Error(`delegation was not ready: ${last}`)
++  })
++}
++
++function inputs(path: string, sessionID: string) {
++  const db = new Database(path, { readonly: true })
++  try {
++    const row = db.query<{ count: number }, [string]>("SELECT COUNT(*) AS count FROM session_input WHERE session_id = ?").get(sessionID)
++    return row?.count ?? 0
++  } finally {
++    db.close()
++  }
++}
++
++function parentInputs(path: string, sessionID: string) {
++  return inputs(path, sessionID)
++}
++
++function resultID(path: string, id: string) {
++  const db = new Database(path, { readonly: true })
++  try {
++    const row = db.query<{ result_id: string | null }, [string]>("SELECT result_id FROM session_delegation WHERE id = ?").get(id)
++    return row?.result_id ?? undefined
++  } finally {
++    db.close()
++  }
++}
++
++function delegations(path: string) {
++  const db = new Database(path, { readonly: true })
++  try {
++    const row = db.query<{ count: number }, []>("SELECT COUNT(*) AS count FROM session_delegation").get()
++    return row?.count ?? 0
++  } finally {
++    db.close()
++  }
++}
 diff --git c/packages/opencode/test/cli/positronic-vcs.test.ts i/packages/opencode/test/cli/positronic-vcs.test.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..8dd8bef8f91b158a81488cd79861dfdb18e7103c

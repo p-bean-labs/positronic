@@ -65,16 +65,16 @@ item abaixo. A checagem foi executada por prefixo de caminho.
 | Caminho | Tamanho | Motivo da proteção | Evidência |
 | --- | ---: | --- | --- |
 | `~/.local/share/positronic/native/74ef50dd…c1` | 291 MB | Release em execução | `positronic-broker-native.service` ativo; `native.json`; launcher |
-| `~/.local/share/positronic/native/619dc04e…251` | 292 MB | Ensaio de upgrade do Plano 26 | [Plano 26](../plans/26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md) linha 148 |
-| `~/.local/share/positronic/native/ffb24ff0…c75` | 293 MB | Release anterior, preservada pelo instalador | [native-broker.md](../guides/native-broker.md) linha 62; [installation.md](../../../docs/getting-started/installation.md) linha 252 |
-| `~/.local/share/positronic/native/.install.lock` | 0 | Lock do instalador | [Plano 26](../plans/26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md) linha 1193 |
+| `~/.local/share/positronic/native/619dc04e…251` | 292 MB | Ensaio de upgrade do Plano 26 | [Plano 26](../26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md) linha 148 |
+| `~/.local/share/positronic/native/ffb24ff0…c75` | 293 MB | Release anterior, preservada pelo instalador | [native-broker.md](../../guides/native-broker.md) linha 62; [installation.md](../../../../docs/getting-started/installation.md) linha 252 |
+| `~/.local/share/positronic/native/.install.lock` | 0 | Lock do instalador | [Plano 26](../26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md) linha 1193 |
 | `~/.local/share/positronic/docker-candidate/real-c97b2ffa6d3a` | 175 MB | Executor, bridge e policy authority em execução | Unit `positronic-docker-executor.service` ativo + 3 drop-ins |
 | `~/.local/share/positronic/docker-candidate/real-93f40474252a` | 194 MB | Alvo de rollback do update-controller | `host.json`: `composeFile`, `projectDirectory`, `candidateDirectory`, `restoreTargets`, `previousSources` |
 | `~/.local/share/positronic/docker-candidate/real-fa4c69797ff0` (exceto candidatos) | 207 MB | `host.json`, `lockDirectory`, `snapshotDirectory`, `vcs-state/owner.lock` retido | Unit `positronic-update-controller.service`; processo `flock` vivo |
 | `~/.local/state/positronic/backups/native-9qb8b1mv` | 2,9 GB | Rollback da release atual (mtime 2026-11-29 13:37, igual ao da release ativa) | Comparação de mtime com `native/74ef50dd…` |
-| `~/.local/state/positronic-eval/runs/p22-phase1-20261127T135418Z` | 416 MB | Fixture do Plano 22 (ativo) | [Plano 22](../plans/22-POSITRONIC_TUI_GROUPED_HISTORY_PLAN.md) linha 38 |
-| `~/.local/state/positronic-eval/runs/p22-phase5-20261127T172011Z` | 208 MB | Fixture do Plano 22 (ativo) | [Plano 22](../plans/22-POSITRONIC_TUI_GROUPED_HISTORY_PLAN.md) linha 427 |
-| `~/.local/share/positronic/f40/compose.env` e arquivos de estado da raiz | 64 KB | Contrato do guia de runtime Docker | [docker-runtime.md](../guides/docker-runtime.md) linhas 207 e 211; `positronic-core-proof.py` e `positronic-core-pause.py` usam `ROOT = f40` |
+| `~/.local/state/positronic-eval/runs/p22-phase1-20261127T135418Z` | 416 MB | Fixture do Plano 22 (ativo) | [Plano 22](22-POSITRONIC_TUI_GROUPED_HISTORY_PLAN.md) linha 38 |
+| `~/.local/state/positronic-eval/runs/p22-phase5-20261127T172011Z` | 208 MB | Fixture do Plano 22 (ativo) | [Plano 22](22-POSITRONIC_TUI_GROUPED_HISTORY_PLAN.md) linha 427 |
+| `~/.local/share/positronic/f40/compose.env` e arquivos de estado da raiz | 64 KB | Contrato do guia de runtime Docker | [docker-runtime.md](../../guides/docker-runtime.md) linhas 207 e 211; `positronic-core-proof.py` e `positronic-core-pause.py` usam `ROOT = f40` |
 
 Total protegido: **4,8 GB**.
 
@@ -184,7 +184,7 @@ f7b755da46bd7bfd
 
 O rig pertence ao ciclo de refatoração de memória do Plano 8, concluído, cujo
 resultado está no
-[relatório de 2026-11-21](../reports/POSITRONIC_NATIVE_MEMORY_REFACTOR_EVALUATION_2026-11-21.md).
+[relatório de 2026-11-21](../../reports/POSITRONIC_NATIVE_MEMORY_REFACTOR_EVALUATION_2026-11-21.md).
 As fixtures do Plano 22 são preservadas.
 
 ```
@@ -218,7 +218,7 @@ positronic-m0-fixture
 
 ### Tier F — Harness da prova F4.0.2 (2 itens, 42 GB)
 
-O guia [f40-core-host-proof.md](../guides/deprecated/f40-core-host-proof.md) é
+O guia [f40-core-host-proof.md](../../guides/deprecated/f40-core-host-proof.md) é
 marcado como histórico e declara que a tentativa foi encerrada por decisão de
 2026-10-22. A raiz de `f40/` é preservada porque `compose.env` e os arquivos
 de estado são consumidos por `positronic-core-proof.py` e
@@ -489,7 +489,7 @@ cada troca de release e preserva o anterior, mas nada expira.
 - [ ] Registrar as fixtures de planos encerrados em área de evidência com
       retenção, e não em `~/.local/state`.
 
-[ADR 0057 — Runtime nativo do agente](../decisions/0057-native-agent-runtime.md) ·
-[ADR 0055 — Acesso Docker do host confiável](../decisions/0055-trusted-host-docker-access.md) ·
-[Plano 26 — Instalação nativa](../plans/26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md) ·
-[Plano 22 — Histórico agrupado](../plans/22-POSITRONIC_TUI_GROUPED_HISTORY_PLAN.md)
+[ADR 0057 — Runtime nativo do agente](../../decisions/0057-native-agent-runtime.md) ·
+[ADR 0055 — Acesso Docker do host confiável](../../decisions/0055-trusted-host-docker-access.md) ·
+[Plano 26 — Instalação nativa](../26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md) ·
+[Plano 22 — Histórico agrupado](22-POSITRONIC_TUI_GROUPED_HISTORY_PLAN.md)

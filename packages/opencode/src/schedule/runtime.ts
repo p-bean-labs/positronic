@@ -25,6 +25,14 @@ import { AbsolutePath } from "@positronic/opencode-core/schema"
 
 const home = Paths.resolvePositronicPaths().home
 
+// Test seam. A live process records one durable stage and then returns
+// pending, so a later process can recover the same occurrence. Recovery in
+// the halted process does not advance the receipt.
+const scheduleV2HaltAfter = () => process.env.POSITRONIC_SCHEDULE_V2_HALT_AFTER
+
+const scheduleV2Halted = (stage: "intent" | "child" | "admitted" | "promoted") =>
+  scheduleV2HaltAfter() === stage
+
 let cancelFixedShellRun: ((runID: string) => Effect.Effect<Schedule.Dispatcher.DispatchOutcome, never, never>) | undefined
 
 /** Forwards a fixed-shell job id to the supervisor started with this process. */
@@ -218,6 +226,9 @@ export const layer = Layer.effectDiscard(Effect.gen(function* () {
           },
           payload: schedule.prompt,
         })
+        if (scheduleV2Halted("intent")) {
+          return { status: "pending" as const, detail: "V2 restart proof halted after intent" }
+        }
         const opened = yield* delegation.open({
           id: `del_${run.id.replaceAll("-", "")}`,
           parentID: parent.value.id,
@@ -243,6 +254,9 @@ export const layer = Layer.effectDiscard(Effect.gen(function* () {
           child.value.agent !== parent.value.agent || JSON.stringify(child.value.model) !== JSON.stringify(parent.value.model)) {
           yield* schedules.transitionV2Receipt(run.id, receipt.stage, "failed")
           return { status: "failed" as const, detail: "V2 child session identity did not match its parent" }
+        }
+        if (scheduleV2Halted("child")) {
+          return { status: "pending" as const, detail: "V2 restart proof halted after child creation" }
         }
         const authorizationState: ScheduleAuthorizationContext["state"] = { hadAuthorizedTool: false }
         const context: ScheduleAuthorizationContext = {
@@ -285,6 +299,9 @@ export const layer = Layer.effectDiscard(Effect.gen(function* () {
         }
         const admittedInput = yield* sessionsV2.input(messageID)
         yield* schedules.transitionV2Receipt(run.id, receipt.stage, "admitted", admittedInput?.admittedSeq)
+        if (scheduleV2Halted("admitted")) {
+          return { status: "pending" as const, detail: "V2 restart proof halted after admission" }
+        }
         const resumed = yield* execution.resume(childSessionID).pipe(
           Effect.provideService(ScheduleAuthorization, context),
           Effect.exit,
@@ -294,6 +311,9 @@ export const layer = Layer.effectDiscard(Effect.gen(function* () {
         if (running) {
           yield* schedules.transitionV2Receipt(run.id, "admitted", "promoted")
           yield* schedules.transitionV2Receipt(run.id, "promoted", "running")
+        }
+        if (running && scheduleV2Halted("promoted")) {
+          return { status: "pending" as const, detail: "V2 restart proof halted after promotion" }
         }
         const stage = running ? "running" as const : "admitted" as const
         if (authorizationState.blocked) {
@@ -432,6 +452,7 @@ export const layer = Layer.effectDiscard(Effect.gen(function* () {
     }),
     recover: (schedule, run, receipt) => Effect.gen(function* () {
       if (schedule.target?.generation !== "v2" || !receipt) return { status: "uncertain" as const, detail: "missing V2 recovery identity" }
+      if (scheduleV2HaltAfter()) return { status: "pending" as const, detail: "V2 restart proof holds the halted process" }
       const resolved = yield* V2Target.resolveV2Target(
         schedule.target,
         sessionsV2,
@@ -505,6 +526,10 @@ export const layer = Layer.effectDiscard(Effect.gen(function* () {
       if (receipt.payloadHash !== payloadHash) {
         if (receipt.stage !== "intent-recorded") yield* schedules.transitionV2Receipt(run.id, receipt.stage, "uncertain")
         return { status: "uncertain" as const, detail: "V2 recovery payload changed" }
+      }
+      if (!input && receipt.stage !== "intent-recorded") {
+        if (receipt.stage !== "uncertain") yield* schedules.transitionV2Receipt(run.id, receipt.stage, "uncertain")
+        return { status: "uncertain" as const, detail: "V2 receipt has no visible inbox input; operator review required" }
       }
       if (!input && receipt.stage === "intent-recorded") {
         if (!delegation || !execution) return { status: "uncertain" as const, detail: "V2 delegation service is unavailable" }

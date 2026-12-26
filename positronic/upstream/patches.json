@@ -3196,8 +3196,11 @@
     "packages/opencode/test/cli/positronic-memory-cli.test.ts",
     "packages/opencode/test/cli/positronic-policy.test.ts",
     "packages/opencode/test/cli/positronic-projects-cli.test.ts",
+    "packages/opencode/test/cli/positronic-schedule-fixed-shell-shutdown.test.ts",
+    "packages/opencode/test/cli/positronic-schedule-v2-restart.test.ts",
     "packages/opencode/test/cli/positronic-schedule.test.ts",
     "packages/opencode/test/cli/positronic-skill-cli.test.ts",
+    "packages/opencode/test/cli/positronic-v2-delegation-serve.test.ts",
     "packages/opencode/test/cli/positronic-vcs.test.ts",
     "packages/opencode/test/cli/run/entry.body.test.ts",
     "packages/opencode/test/cli/run/event-stream.test.ts",
@@ -9440,7 +9443,7 @@
       "adr": "positronic/docs/decisions/0036-scheduled-dispatch.md",
       "kind": "owned",
       "path": "patches/0036-scheduled-dispatch-owned.patch",
-      "sha256": "bb63ca018f800bc2548161e3a8d7ad898c5e2180734d467f534809e1c1866e22",
+      "sha256": "3e260db9921bcf94aa54c3fe53f7110f1563af0ecce2a6959220f3cf63b5cfc2",
       "files": [
         {
           "path": "packages/opencode/src/heartbeat/global-adapter.ts",
@@ -9493,7 +9496,7 @@
         {
           "path": "packages/opencode/src/schedule/runtime.ts",
           "status": "A",
-          "sha256": "ddadb5c6f0ab6589c6ca7248f7245fd7975349570c72a773e45b82b02c64adb2",
+          "sha256": "df3df74bdcc3ae3a349bc273f35d36cad5005a38f48fa2d9ddf607b348a8372e",
           "mode": "100644"
         },
         {
@@ -9755,7 +9758,7 @@
       "adr": "positronic/docs/decisions/0037-cli-commands.md",
       "kind": "owned",
       "path": "patches/0037-cli-commands-owned.patch",
-      "sha256": "812c68b497801b01349e5e3f6ff7aa7c24eed62619cd5140ea664b54b5bfbca7",
+      "sha256": "0f04ed835590e1ce376e6e554153ded1ce5617efa4b0f761c54358768628e012",
       "files": [
         {
           "path": "packages/opencode/src/cli/cmd/positronic-dream.ts",
@@ -10046,6 +10049,18 @@
           "mode": "100644"
         },
         {
+          "path": "packages/opencode/test/cli/positronic-schedule-fixed-shell-shutdown.test.ts",
+          "status": "A",
+          "sha256": "55dcabf730db8a3134390d3c5e287527e2caedc789ffbdcde43d25c2ead46ba7",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/opencode/test/cli/positronic-schedule-v2-restart.test.ts",
+          "status": "A",
+          "sha256": "8138ec8cdfedc1961aac6af048d6dbbf46fafc99b0b5fe302944b34c24c0d01f",
+          "mode": "100644"
+        },
+        {
           "path": "packages/opencode/test/cli/positronic-schedule.test.ts",
           "status": "A",
           "sha256": "41052e7b16f599266f89344629d0ca169de71efdc813f2ffc498e614debff75f",
@@ -10055,6 +10070,12 @@
           "path": "packages/opencode/test/cli/positronic-skill-cli.test.ts",
           "status": "A",
           "sha256": "3dc83dc8623643445cc7cc77a3663cb67be92cfd66c0796eef46bd533a8f0273",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/opencode/test/cli/positronic-v2-delegation-serve.test.ts",
+          "status": "A",
+          "sha256": "af23afc29d64cb227f34b44a85204afba2963969cd6bd95187d5a4585af34bd2",
           "mode": "100644"
         },
         {

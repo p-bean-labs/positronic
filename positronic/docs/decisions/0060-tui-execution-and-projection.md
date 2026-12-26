@@ -23,7 +23,7 @@ checkpoints com prévia de até 2.048 unidades UTF-16, intervalo mínimo de dois
 segundos e limite de 16 checkpoints por chamada. O armazenamento gerenciado
 continua dono da captura. A conclusão de uma chamada que entregou um recibo
 de trabalho em segundo plano segue o
-[Plano 23](../plans/23-POSITRONIC_TUI_ACTIVITY_PANEL_PLAN.md).
+[Plano 23](../plans/closed/23-POSITRONIC_TUI_ACTIVITY_PANEL_PLAN.md).
 
 Shell e slash do servidor mantêm no compositor o que foi editado durante a
 espera. Um resultado incerto exige inspeção da sessão antes de uma nova

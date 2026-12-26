@@ -12,7 +12,7 @@ The [individual tool pages](capabilities/tools/README.md) describe built-ins, Po
 |---|---|---|
 | Files and search | `read`, `write`, `edit`, `apply_patch`, `glob`, `grep` | [Projects](capabilities/projects/project.md); tool and external-directory permissions apply. |
 | Processes | `bash`, `shell_job`, `shell_job_cancel` | [Policy](capabilities/runtime/policy/policy.md); background execution requires opt-in and a deadline. Server/TUI controls are not qualified. |
-| Delegation | `task`, `task_wait` | [Agent](capabilities/agent/agent.md); eligible subagents and task permission. V2 server pilot and general TUI operations remain open. |
+| Delegation | `task`, `task_wait` | [Agent](capabilities/agent/agent.md); eligible subagents and task permission. The checkout serve pilot calls `task` and cancels a second child. General TUI operations remain open. |
 | Interaction | `question`, `todowrite`, `skill` | [Skills](capabilities/skills/skills.md), [goals](capabilities/automation/goal.md); client support, permission and skill discovery apply. |
 | Web | `webfetch`, `websearch` | Network, permissions and, for search, a configured backend. |
 | Memory | `memory_retrieve`, `memory_upsert`, `memory_traverse` | [Memory](capabilities/memory/memory.md); global evidence authorization and applicable permissions. |

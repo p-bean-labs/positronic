@@ -1415,10 +1415,10 @@ index 0000000000000000000000000000000000000000..a7df4f6b86ec40518fae33c6f2615cd0
 +) {}
 diff --git c/packages/opencode/src/schedule/runtime.ts i/packages/opencode/src/schedule/runtime.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..5671ee8964421c29942a33986d0ce45e67e532db
+index 0000000000000000000000000000000000000000..3eb06eb12ba785f620574809520680be15273c14
 --- /dev/null
 +++ i/packages/opencode/src/schedule/runtime.ts
-@@ -0,0 +1,578 @@
+@@ -0,0 +1,603 @@
 +import { isAbsolute, relative, sep } from "node:path"
 +import { ShellJobReceipt } from "@opencode-ai/core/shell-job-receipt"
 +import { ChildProcess } from "effect/unstable/process"
@@ -1445,6 +1445,14 @@ index 0000000000000000000000000000000000000000..5671ee8964421c29942a33986d0ce45e
 +import { AbsolutePath } from "@positronic/opencode-core/schema"
 +
 +const home = Paths.resolvePositronicPaths().home
++
++// Test seam. A live process records one durable stage and then returns
++// pending, so a later process can recover the same occurrence. Recovery in
++// the halted process does not advance the receipt.
++const scheduleV2HaltAfter = () => process.env.POSITRONIC_SCHEDULE_V2_HALT_AFTER
++
++const scheduleV2Halted = (stage: "intent" | "child" | "admitted" | "promoted") =>
++  scheduleV2HaltAfter() === stage
 +
 +let cancelFixedShellRun: ((runID: string) => Effect.Effect<Schedule.Dispatcher.DispatchOutcome, never, never>) | undefined
 +
@@ -1639,6 +1647,9 @@ index 0000000000000000000000000000000000000000..5671ee8964421c29942a33986d0ce45e
 +          },
 +          payload: schedule.prompt,
 +        })
++        if (scheduleV2Halted("intent")) {
++          return { status: "pending" as const, detail: "V2 restart proof halted after intent" }
++        }
 +        const opened = yield* delegation.open({
 +          id: `del_${run.id.replaceAll("-", "")}`,
 +          parentID: parent.value.id,
@@ -1664,6 +1675,9 @@ index 0000000000000000000000000000000000000000..5671ee8964421c29942a33986d0ce45e
 +          child.value.agent !== parent.value.agent || JSON.stringify(child.value.model) !== JSON.stringify(parent.value.model)) {
 +          yield* schedules.transitionV2Receipt(run.id, receipt.stage, "failed")
 +          return { status: "failed" as const, detail: "V2 child session identity did not match its parent" }
++        }
++        if (scheduleV2Halted("child")) {
++          return { status: "pending" as const, detail: "V2 restart proof halted after child creation" }
 +        }
 +        const authorizationState: ScheduleAuthorizationContext["state"] = { hadAuthorizedTool: false }
 +        const context: ScheduleAuthorizationContext = {
@@ -1706,6 +1720,9 @@ index 0000000000000000000000000000000000000000..5671ee8964421c29942a33986d0ce45e
 +        }
 +        const admittedInput = yield* sessionsV2.input(messageID)
 +        yield* schedules.transitionV2Receipt(run.id, receipt.stage, "admitted", admittedInput?.admittedSeq)
++        if (scheduleV2Halted("admitted")) {
++          return { status: "pending" as const, detail: "V2 restart proof halted after admission" }
++        }
 +        const resumed = yield* execution.resume(childSessionID).pipe(
 +          Effect.provideService(ScheduleAuthorization, context),
 +          Effect.exit,
@@ -1715,6 +1732,9 @@ index 0000000000000000000000000000000000000000..5671ee8964421c29942a33986d0ce45e
 +        if (running) {
 +          yield* schedules.transitionV2Receipt(run.id, "admitted", "promoted")
 +          yield* schedules.transitionV2Receipt(run.id, "promoted", "running")
++        }
++        if (running && scheduleV2Halted("promoted")) {
++          return { status: "pending" as const, detail: "V2 restart proof halted after promotion" }
 +        }
 +        const stage = running ? "running" as const : "admitted" as const
 +        if (authorizationState.blocked) {
@@ -1853,6 +1873,7 @@ index 0000000000000000000000000000000000000000..5671ee8964421c29942a33986d0ce45e
 +    }),
 +    recover: (schedule, run, receipt) => Effect.gen(function* () {
 +      if (schedule.target?.generation !== "v2" || !receipt) return { status: "uncertain" as const, detail: "missing V2 recovery identity" }
++      if (scheduleV2HaltAfter()) return { status: "pending" as const, detail: "V2 restart proof holds the halted process" }
 +      const resolved = yield* V2Target.resolveV2Target(
 +        schedule.target,
 +        sessionsV2,
@@ -1926,6 +1947,10 @@ index 0000000000000000000000000000000000000000..5671ee8964421c29942a33986d0ce45e
 +      if (receipt.payloadHash !== payloadHash) {
 +        if (receipt.stage !== "intent-recorded") yield* schedules.transitionV2Receipt(run.id, receipt.stage, "uncertain")
 +        return { status: "uncertain" as const, detail: "V2 recovery payload changed" }
++      }
++      if (!input && receipt.stage !== "intent-recorded") {
++        if (receipt.stage !== "uncertain") yield* schedules.transitionV2Receipt(run.id, receipt.stage, "uncertain")
++        return { status: "uncertain" as const, detail: "V2 receipt has no visible inbox input; operator review required" }
 +      }
 +      if (!input && receipt.stage === "intent-recorded") {
 +        if (!delegation || !execution) return { status: "uncertain" as const, detail: "V2 delegation service is unavailable" }
