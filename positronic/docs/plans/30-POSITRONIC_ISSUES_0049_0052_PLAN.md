@@ -2,7 +2,7 @@
 
 **Revisado em 2026-12-15.** As Fases 0, 1, 3, 4, 5 e 6 estão executadas. O aceite da Fase 2 continua aberto na reconexão e num segundo pedido válido na mesma sessão. Bill Kopp é o owner e decisor.
 
-O objetivo é corrigir quatro regressões no fluxo `positronic` → `opencode attach` → `opencode serve`. A referência inicial do checkout é `e34b86ba66`. Reusar a composição, o servidor de fixture e as probes PTY do Plano 29. A execução em checkout, a prova por fixture e a qualificação de uma release instalada têm critérios próprios. [Plano 29](29-POSITRONIC_TUI_HARMONIZATION_PLAN.md#fase-6--qualificação-em-2026-12-13) · [ADR 0060](../decisions/0060-tui-execution-and-projection.md)
+O objetivo é corrigir quatro regressões no fluxo `positronic` → `opencode attach` → `opencode serve`. A referência inicial do checkout é `e34b86ba66`. Reusar a composição, o servidor de fixture e as probes PTY do Plano 29. A execução em checkout, a prova por fixture e a qualificação de uma release instalada têm critérios próprios. [Plano 29](closed/29-POSITRONIC_TUI_HARMONIZATION_PLAN.md#fase-6--qualificação-em-2026-12-13) · [ADR 0060](../decisions/0060-tui-execution-and-projection.md)
 
 ## Progresso
 

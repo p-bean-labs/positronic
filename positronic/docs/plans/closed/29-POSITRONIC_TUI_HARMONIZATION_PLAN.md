@@ -1,13 +1,13 @@
 # Plano 29 — Harmonização da TUI do Positronic com o OpenCode
 
-**Fases 0 a 6 concluídas em 2026-12-13.** Corrigir divergências da TUI principal que afetam a execução de sessões, a atualidade da interface e a preservação do trabalho digitado. Usar o comportamento do OpenCode como referência para cada correção que se aplique aos contratos do Positronic. O diagnóstico de origem é a [comparação de 13 de dezembro](../reports/POSITRONIC_OPENCODE_TUI_COMPARISON_2026-12-13.md#achados).
+**Fases 0 a 6 concluídas em 2026-12-13.** Corrigir divergências da TUI principal que afetam a execução de sessões, a atualidade da interface e a preservação do trabalho digitado. Usar o comportamento do OpenCode como referência para cada correção que se aplique aos contratos do Positronic. O diagnóstico de origem é a [comparação de 13 de dezembro](../../reports/POSITRONIC_OPENCODE_TUI_COMPARISON_2026-12-13.md#achados).
 
 ## Escopo e dependências
 
-- Qualificar o caminho principal de `positronic` → `opencode attach` → `opencode serve`. Quando a mudança afetar código compartilhado, cobrir também o modo com worker, o attach remoto e os plugins que consomem essa superfície. A direção de runtime e o procedimento de release vêm da [ADR 0057](../decisions/0057-native-agent-runtime.md) e da [AGENTS.md](../../../AGENTS.md).
-- O ponto de partida do relatório é o Positronic `bb521f82a1dda8a0ec033eb9db4ed2d78a547748`, com Bun `1.4.2`, OpenTUI `0.9.9` e Solid `1.9.16` com patch local. A referência é a cópia `~/Work/opencode-dev/`, identificada no relatório pelos manifests e hashes, que declara OpenCode `2.5.1`, OpenTUI `0.9.13` e Solid `1.9.17`. Usar os SHAs dos commits upstream para qualquer incorporação. [Baseline e hashes do relatório](../reports/POSITRONIC_OPENCODE_TUI_COMPARISON_2026-12-13.md#baseline-e-escopo)
-- Retomar as garantias já exercitadas de renderer e input, admissão e permissões, agrupamento e abas. A remoção de rascunho na expulsão da aba foi comportamento registrado no Plano 24. A mudança proposta abaixo separa deliberadamente essas duas vidas úteis. O painel de atividades segue os contratos de origem de agenda, goal, shell, inbox e delegação. [Plano 20](20-POSITRONIC_OPENTUI_UPGRADE_PLAN.md) · [Plano 21](21-POSITRONIC_TUI_IMPROVEMENTS_PLAN.md) · [Plano 22](22-POSITRONIC_TUI_GROUPED_HISTORY_PLAN.md) · [Plano 23](23-POSITRONIC_TUI_ACTIVITY_PANEL_PLAN.md) · [Plano 24](24-POSITRONIC_TUI_SESSION_TABS_PLAN.md)
-- Reusar a arquitetura do fork e a integração de projetos, Journal, MCP gerenciado, memória, skills, agenda, goals, estatísticas e Agent Harness. O trabalho é de estabilização da TUI principal. Adoção integral da base OpenCode, migração de HOME e alterações de Desktop, Mini, ACP ou web seguem seus próprios escopos. [ADR 0001](../decisions/0001-fork-strategy.md) · [ADR 0040](../decisions/0040-tui-capabilities.md)
+- Qualificar o caminho principal de `positronic` → `opencode attach` → `opencode serve`. Quando a mudança afetar código compartilhado, cobrir também o modo com worker, o attach remoto e os plugins que consomem essa superfície. A direção de runtime e o procedimento de release vêm da [ADR 0057](../../decisions/0057-native-agent-runtime.md) e da [AGENTS.md](../../../../AGENTS.md).
+- O ponto de partida do relatório é o Positronic `bb521f82a1dda8a0ec033eb9db4ed2d78a547748`, com Bun `1.4.2`, OpenTUI `0.9.9` e Solid `1.9.16` com patch local. A referência é a cópia `~/Work/opencode-dev/`, identificada no relatório pelos manifests e hashes, que declara OpenCode `2.5.1`, OpenTUI `0.9.13` e Solid `1.9.17`. Usar os SHAs dos commits upstream para qualquer incorporação. [Baseline e hashes do relatório](../../reports/POSITRONIC_OPENCODE_TUI_COMPARISON_2026-12-13.md#baseline-e-escopo)
+- Retomar as garantias já exercitadas de renderer e input, admissão e permissões, agrupamento e abas. A remoção de rascunho na expulsão da aba foi comportamento registrado no Plano 24. A mudança proposta abaixo separa deliberadamente essas duas vidas úteis. O painel de atividades segue os contratos de origem de agenda, goal, shell, inbox e delegação. [Plano 20](20-POSITRONIC_OPENTUI_UPGRADE_PLAN.md) · [Plano 21](../21-POSITRONIC_TUI_IMPROVEMENTS_PLAN.md) · [Plano 22](../22-POSITRONIC_TUI_GROUPED_HISTORY_PLAN.md) · [Plano 23](../23-POSITRONIC_TUI_ACTIVITY_PANEL_PLAN.md) · [Plano 24](../24-POSITRONIC_TUI_SESSION_TABS_PLAN.md)
+- Reusar a arquitetura do fork e a integração de projetos, Journal, MCP gerenciado, memória, skills, agenda, goals, estatísticas e Agent Harness. O trabalho é de estabilização da TUI principal. Adoção integral da base OpenCode, migração de HOME e alterações de Desktop, Mini, ACP ou web seguem seus próprios escopos. [ADR 0001](../../decisions/0001-fork-strategy.md) · [ADR 0040](../../decisions/0040-tui-capabilities.md)
 
 | Fase | Achados do relatório | Entrega |
 | --- | --- | --- |
@@ -24,8 +24,8 @@ Executar as fases em ordem. Na Fase 0, registrar cada sintoma como observado, re
 ## Fase 0 — Baseline e reprodução
 
 - [x] Fixar o commit do checkout de execução, a resolução efetiva de Bun/OpenTUI/Solid e a identidade das fixtures. Reusar os **966 testes aprovados, 1 pulado e 0 falhas** do relatório para a revisão equivalente. Em outra árvore, repetir os checks impactados pelos deltas que afetem a comparação.
-- [x] Usar HOME, XDG, projetos e portas descartáveis. Reusar a fixture de servidor com provider controlado e a harness de PTY nativa para evitar depender de serviços pagos ou do HOME do operador. Criar sessões legada, V2 e mista com páginas suficientes para três passos de navegação. Preparar duas TUIs independentes que observem a mesma sessão e um stream controlado que possa ficar aberto sem bytes. Para persistência, usar também duas TUIs com o mesmo diretório de estado descartável. [Fixture de chat nativo](../../tests/native-tui-chat-fixture.py) · [Fixture de janela](../../../packages/tui/test/fixture/plan22-window-baseline.test.tsx)
-- [x] Confirmar no servidor isolado admissão de prompt, interrupção, leitura de mensagens V1/V2 e escopo de Location. Reavaliar o 500 de `GET /api/session/:id/message` registrado no Plano 22, pois a árvore atual já contém ligação de `SessionExecutionLocal`. Se ainda ocorrer, capturar a rota efetiva e a falha da composição, e corrigir no pacote que possui o contrato antes de atribuir o sintoma à TUI. [Registro do Plano 22](22-POSITRONIC_TUI_GROUPED_HISTORY_PLAN.md#registro-de-execução) · [Composição do servidor](../../../packages/opencode/src/server/routes/instance/httpapi/server.ts)
+- [x] Usar HOME, XDG, projetos e portas descartáveis. Reusar a fixture de servidor com provider controlado e a harness de PTY nativa para evitar depender de serviços pagos ou do HOME do operador. Criar sessões legada, V2 e mista com páginas suficientes para três passos de navegação. Preparar duas TUIs independentes que observem a mesma sessão e um stream controlado que possa ficar aberto sem bytes. Para persistência, usar também duas TUIs com o mesmo diretório de estado descartável. [Fixture de chat nativo](../../../tests/native-tui-chat-fixture.py) · [Fixture de janela](../../../../packages/tui/test/fixture/plan22-window-baseline.test.tsx)
+- [x] Confirmar no servidor isolado admissão de prompt, interrupção, leitura de mensagens V1/V2 e escopo de Location. Reavaliar o 500 de `GET /api/session/:id/message` registrado no Plano 22, pois a árvore atual já contém ligação de `SessionExecutionLocal`. Se ainda ocorrer, capturar a rota efetiva e a falha da composição, e corrigir no pacote que possui o contrato antes de atribuir o sintoma à TUI. [Registro do Plano 22](../22-POSITRONIC_TUI_GROUPED_HISTORY_PLAN.md#registro-de-execução) · [Composição do servidor](../../../../packages/opencode/src/server/routes/instance/httpapi/server.ts)
 - [x] Registrar, conforme o cenário, ID de sessão e mensagem, Location, proprietário ativo da execução, resposta HTTP, tipo e ordem de eventos e posição do viewport. Para ferramentas, incluir ID da chamada, janela entre início e término e mensagens vistas no attach e na reabertura. Para desempenho, registrar linhas montadas, objetos retidos, bytes, requisições e latência. Separar memória da TUI da memória do servidor. Usar dados sintéticos e registrar apenas os campos necessários.
 - [x] Para sintomas associados à instalação do operador, identificar versão servida e executável antes de correlacionar com a análise. Registrar separadamente evidência em checkout, fixture, artefato nativo e implantação. A referência local do OpenCode serve para leitura e comparação semântica. A origem de cada porte será confirmada pelo commit upstream no lote correspondente.
 
@@ -37,21 +37,21 @@ Executar as fases em ordem. Na Fase 0, registrar cada sintoma como observado, re
 
 - [x] Traçar Esc, ação de cancelamento e undo até o executor que possui a operação ativa. Exercitar a mesma sessão com prompt V2 e com shell legado em momentos distintos. A escolha da rota deve vir de informação autoritativa sobre a operação, pois o mesmo ID de sessão pode aparecer nos dois caminhos. Reutilizar `/api/session/:sessionID/interrupt` para o V2 e a rota de abort legado para a execução legada. Se a interface atual não expuser a informação necessária, tratar a escolha no ponto que conhece a execução, preservando os handlers existentes quando a adaptação couber.
 - [x] Amarrar o Esc armado à execução e à sessão atuais. Limpar a armação ao terminar o turno ou sair de sua rota e evitar que um timer de um turno anterior desarme o turno seguinte. Mostrar falha de interrupção. Tratar o 204 do V2 como resposta ao pedido e verificar o encerramento pela autoridade antes de apresentar o desfecho.
-- [x] Fazer undo em execução aguardar a fronteira de interrupção observável. Se o encerramento ficar incerto, preservar a sessão e explicar o estado ao usuário. Exercitar undo e redo com mensagens visíveis, entrada `steer` e fila `queue`. Preservar a ordem e as fronteiras de admissão e promoção. [Atalho atual](../../../packages/tui/src/component/prompt/index.tsx#L448) · [Handler V2](../../../packages/server/src/handlers/session.ts#L387) · [OpenCode #68085](https://github.com/anomalyco/opencode/pull/68085) · [OpenCode #68219](https://github.com/anomalyco/opencode/pull/68219)
+- [x] Fazer undo em execução aguardar a fronteira de interrupção observável. Se o encerramento ficar incerto, preservar a sessão e explicar o estado ao usuário. Exercitar undo e redo com mensagens visíveis, entrada `steer` e fila `queue`. Preservar a ordem e as fronteiras de admissão e promoção. [Atalho atual](../../../../packages/tui/src/component/prompt/index.tsx#L448) · [Handler V2](../../../../packages/server/src/handlers/session.ts#L387) · [OpenCode #68085](https://github.com/anomalyco/opencode/pull/68085) · [OpenCode #68219](https://github.com/anomalyco/opencode/pull/68219)
 
-**Verificação.** Dois Esc interrompem apenas a operação alvo. Esc único seguido do início de outro turno deixa o novo turno desarmado. Duas sessões ativas, erro e repetição do pedido, mudança de aba, compositor sem foco e undo com turno ativo têm desfecho verificável pela fixture. Reusar os testes de coordenação e ações de sessão. [Coordenação da execução](../../../packages/core/test/session-run-coordinator.test.ts) · [Ações HTTP](../../../packages/opencode/test/server/session-actions.test.ts)
+**Verificação.** Dois Esc interrompem apenas a operação alvo. Esc único seguido do início de outro turno deixa o novo turno desarmado. Duas sessões ativas, erro e repetição do pedido, mudança de aba, compositor sem foco e undo com turno ativo têm desfecho verificável pela fixture. Reusar os testes de coordenação e ações de sessão. [Coordenação da execução](../../../../packages/core/test/session-run-coordinator.test.ts) · [Ações HTTP](../../../../packages/opencode/test/server/session-actions.test.ts)
 
 ### 1.2 Ferramentas V2 na timeline — achado 2
 
 - [x] Capturar, na conexão real da fixture, `session.next.tool.*` e eventual atualização legada equivalente. Comparar o snapshot HTTP com o que a TUI já exibiu usando ID de mensagem, parte e chamada. Reusar o adaptador existente para representar o ciclo V2 no renderer atual ou estendê-lo no ponto comum em que a forma precisar mudar.
 - [x] Cobrir entrada da ferramenta quando disponível, chamada, progresso, sucesso, falha e interrupção conforme a sinalização que o servidor realmente entrega. Aceitar eventos duplicados sem cartões duplicados e evitar regressão de um estado final para um estado anterior. Manter as permissões ligadas à sessão e à Location do pedido. Tratar conclusão da chamada e andamento de trabalho em segundo plano segundo o Plano 23.
-- [x] Testar uma ferramenta inofensiva com conclusão controlada e duas chamadas na mesma mensagem. Verificar cartão antes de completar, atualização de progresso, permissão quando aplicável, resultado depois de reabrir e consistência com histórico agrupado e detalhado. [Eventos do runner](../../../packages/core/test/session-runner-tool-events.test.ts) · [Progresso](../../../packages/core/test/session-tool-progress.test.ts) · [Sync V2 ao vivo](../../../packages/tui/test/cli/cmd/tui/sync-v2-live.test.tsx) · [Fixture PTY de ferramenta](../../tests/native-tui-tool-stall-fixture.py)
+- [x] Testar uma ferramenta inofensiva com conclusão controlada e duas chamadas na mesma mensagem. Verificar cartão antes de completar, atualização de progresso, permissão quando aplicável, resultado depois de reabrir e consistência com histórico agrupado e detalhado. [Eventos do runner](../../../../packages/core/test/session-runner-tool-events.test.ts) · [Progresso](../../../../packages/core/test/session-tool-progress.test.ts) · [Sync V2 ao vivo](../../../../packages/tui/test/cli/cmd/tui/sync-v2-live.test.tsx) · [Fixture PTY de ferramenta](../../../tests/native-tui-tool-stall-fixture.py)
 
 ### 1.3 Shell, comandos slash e placement — achado 5
 
 - [x] Tratar a resposta HTTP e a falha de transporte em shell e comandos slash do servidor. Distinguir rejeição conhecida, operação confirmada e resultado incerto. Na ausência de recibo confiável, informar incerteza e impedir replay automático. Preservar a reconciliação por IDs do envio V2 existente.
 - [x] Vincular limpeza do editor, histórico e navegação à operação capturada. Manter texto, partes, cursor e modo que o usuário alterou durante a espera, inclusive com seleção de projeto ou navegação concorrente. Confirmar a sessão criada ou adotada antes de navegar e recuperar o estado de submissão quando houver falha. Manter a distinção entre slash local, slash do servidor e shell.
-- [x] Injetar 409, 500, resposta bem-sucedida, queda antes da resposta e mudança de destino durante o envio. Conferir quantidade de operações, rascunho remanescente, feedback e estado da sessão original e da nova. [Admissão de prompt](../../../packages/tui/test/prompt/admission.test.ts) · [Corrida de envio](../../../packages/tui/test/cli/tui/prompt-submit-race.test.ts)
+- [x] Injetar 409, 500, resposta bem-sucedida, queda antes da resposta e mudança de destino durante o envio. Conferir quantidade de operações, rascunho remanescente, feedback e estado da sessão original e da nova. [Admissão de prompt](../../../../packages/tui/test/prompt/admission.test.ts) · [Corrida de envio](../../../../packages/tui/test/cli/tui/prompt-submit-race.test.ts)
 
 **Conclusão da fase.** As três correções passam na menor regressão apropriada. A evidência segue até o servidor isolado para as alegações sobre o executor, a entrega de eventos e os efeitos de chamadas com resultado incerto.
 
@@ -61,13 +61,13 @@ Executar as fases em ordem. Na Fase 0, registrar cada sintoma como observado, re
 
 - [x] Instrumentar a vida útil da conexão, incluindo abertura, última atividade, desconexão, novo handshake e sync. Cobrir silêncio antes do primeiro evento e depois de conexão saudável. Adaptar um watchdog ao transporte usado no attach. O heartbeat atual de 10 segundos e a janela de 45 segundos da referência upstream dão pontos iniciais para calibrar a detecção em fixture.
 - [x] Fazer o watchdog abortar somente a conexão que está monitorando. Reusar o loop de retry, reiniciar seu backoff após atividade sustentada e cancelar timers e inscrições ao sair. Confirmar se o worker já fornece controle equivalente e aplicar a correção no transporte que possui os bytes ou eventos. Expor conexão e reconciliação no status da TUI sem notificação a cada retry.
-- [x] Exercitar silêncio com socket vivo, EOF, erro HTTP, volta da conexão, falhas intermitentes e encerramento da TUI durante o backoff. Medir tempo de detecção e recuperação, conferir que há apenas um leitor ativo por origem e que retomar a leitura não reenvia prompts ou mutações. [SSE da TUI](../../../packages/tui/src/context/sdk.tsx) · [Heartbeat do servidor](../../../packages/opencode/src/server/routes/instance/httpapi/handlers/global.ts#L132)
+- [x] Exercitar silêncio com socket vivo, EOF, erro HTTP, volta da conexão, falhas intermitentes e encerramento da TUI durante o backoff. Medir tempo de detecção e recuperação, conferir que há apenas um leitor ativo por origem e que retomar a leitura não reenvia prompts ou mutações. [SSE da TUI](../../../../packages/tui/src/context/sdk.tsx) · [Heartbeat do servidor](../../../../packages/opencode/src/server/routes/instance/httpapi/handlers/global.ts#L132)
 
 ### 2.2 Reidratação e respostas atrasadas — achado 7
 
 - [x] Reproduzir página ou hidratação antiga em voo quando a sessão recebe eventos ou muda de conexão, aba ou Location. Estender os mecanismos locais de revisão e deduplicação, para que uma leitura anterior à invalidação não publique dados nem cursores obsoletos. Reconciliar eventos recebidos durante a leitura e descartar o resultado se a sessão foi removida. O evento identificado como duplicado deve produzir o mesmo estado.
 - [x] Dar precedência à sessão visível e às solicitações pendentes do escopo ativo ao reconectar. Revalidar outras sessões quando necessário e limitar releituras concorrentes. Uma falha de atualização preserva a última visualização conhecida com sinal de desatualização até a recuperação. A origem de sessão, permissão ou pergunta continua sendo a autoridade de seu estado.
-- [x] Atrasar a página anterior, cortar SSE, avançar mensagem e ferramenta no servidor, reconectar e liberar a resposta antiga. Testar também resposta pendente resolvida pela segunda TUI, sessão removida nesse intervalo e falha temporária de uma das fontes do histórico. Confirmar identidade, cursores, ausência de duplicação e a continuidade do histórico recente. [Hidratação ao vivo](../../../packages/tui/test/cli/cmd/tui/sync-live-hydration.test.tsx) · [Permissões](../../../packages/tui/test/routes/session-permissions.test.ts) · [Lifecycle](../../../packages/tui/test/app-lifecycle.test.tsx)
+- [x] Atrasar a página anterior, cortar SSE, avançar mensagem e ferramenta no servidor, reconectar e liberar a resposta antiga. Testar também resposta pendente resolvida pela segunda TUI, sessão removida nesse intervalo e falha temporária de uma das fontes do histórico. Confirmar identidade, cursores, ausência de duplicação e a continuidade do histórico recente. [Hidratação ao vivo](../../../../packages/tui/test/cli/cmd/tui/sync-live-hydration.test.tsx) · [Permissões](../../../../packages/tui/test/routes/session-permissions.test.ts) · [Lifecycle](../../../../packages/tui/test/app-lifecycle.test.tsx)
 
 **Conclusão da fase.** A TUI recupera a conexão silenciosa em tempo previsível no cenário da fixture e chega ao estado confirmado da sessão. Respostas antigas não desfazem mensagens, ferramentas ou solicitações mais recentes. Cada cenário informa se foi exercitado por attach, worker ou ambos.
 
@@ -78,13 +78,13 @@ Executar as fases em ordem. Na Fase 0, registrar cada sintoma como observado, re
 - [x] Usar uma fixture com três ou mais páginas de cada tipo V1, V2 e misto. Medir duplicatas, lacunas, ordem, cursores, âncora por ID e posição da tela antes e depois de paginação, streaming e resize. Repetir com agrupamento ligado e desligado. Registrar o custo de mensagens e partes, linhas montadas, latência de resize e pedidos.
 - [x] Separar a página de leitura da fronteira mais recente e do orçamento do renderer. O primeiro lote pode manter a janela de dados limitada do Plano 22, com retorno explícito confirmado ao fim e âncora estável em movimentos de página. Se a fixture comprovar que é necessário acumular páginas para preservar a navegação, definir a política de retenção e medir o limite antes de aumentar o número de mensagens montadas.
 - [x] Fazer “Last message” obter a cauda real quando o cache atual só tiver página antiga. Preservar a ordem dos cursores legado e V2 e manter o histórico confirmado quando uma leitura falhar. A chegada de eventos recentes durante a leitura de páginas antigas deve oferecer retorno ao fim sem colar mensagens distantes como se fossem contíguas. Manter alcance de busca e exportação coerente com o que cada comando oferece e com as fontes de dados efetivamente lidas.
-- [x] Testar ida e volta entre páginas, reabertura da rota, scroll enquanto chegam partes novas, carregamento repetido, resize longe do fim, seleção, cópia e exportação. Registrar o custo da solução na mesma carga do Plano 22. [Fixture de paginação](../../../packages/tui/test/cli/cmd/tui/sync-undefined-messages.test.tsx) · [Âncora no envio](../../../packages/tui/test/routes/session-submit-scroll.test.tsx) · [OpenCode #66014](https://github.com/anomalyco/opencode/pull/66014) · [OpenCode #68416](https://github.com/anomalyco/opencode/pull/68416)
+- [x] Testar ida e volta entre páginas, reabertura da rota, scroll enquanto chegam partes novas, carregamento repetido, resize longe do fim, seleção, cópia e exportação. Registrar o custo da solução na mesma carga do Plano 22. [Fixture de paginação](../../../../packages/tui/test/cli/cmd/tui/sync-undefined-messages.test.tsx) · [Âncora no envio](../../../../packages/tui/test/routes/session-submit-scroll.test.tsx) · [OpenCode #66014](https://github.com/anomalyco/opencode/pull/66014) · [OpenCode #68416](https://github.com/anomalyco/opencode/pull/68416)
 
 ### 3.2 Rascunho, abas e cache de sessões — achado 8
 
 - [x] Separar referências da barra, rascunho não enviado e cache de transcrição. Voltar pelo seletor ou pela barra depois de expulsão por recência ou de desligar a preferência deve restaurar o rascunho, com modo, cursor e partes, enquanto a sessão continuar acessível. Definir a vida útil de cada estado. Usar o descarte explícito do rascunho e as mudanças autoritativas de sessão para controlar a remoção e o acesso. A persistência de rascunhos entre processos ou reinícios tem escopo próprio.
 - [x] Medir o cache com mais sessões do que o limite atual de cinco abas e também com a barra desligada. Definir retenção a partir da fixture, considerando sessão em foco, execução ativa e solicitações pendentes. Ao liberar uma transcrição elegível, invalidar marcador de sync, partes e cursores correspondentes, preservando os sinais necessários para reidratar na rota certa. Limitar também o trabalho disparado ao reconectar.
-- [x] Abrir seis ou mais sessões, escrever rascunhos, alternar projetos, provocar expulsão, fechar abas e reabrir pelo seletor. Cobrir movimentação de Location, arquivamento, exclusão, resposta atrasada e permissão em outra aba. Verificar memória retida após repetição e equivalência entre a transcrição reidratada e a leitura confirmada do servidor. [Store de abas](../../../packages/tui/src/context/session-tabs.tsx) · [Regressões de abas](../../../packages/tui/test/context/session-tabs.test.tsx) · [Plano 24](24-POSITRONIC_TUI_SESSION_TABS_PLAN.md)
+- [x] Abrir seis ou mais sessões, escrever rascunhos, alternar projetos, provocar expulsão, fechar abas e reabrir pelo seletor. Cobrir movimentação de Location, arquivamento, exclusão, resposta atrasada e permissão em outra aba. Verificar memória retida após repetição e equivalência entre a transcrição reidratada e a leitura confirmada do servidor. [Store de abas](../../../../packages/tui/src/context/session-tabs.tsx) · [Regressões de abas](../../../../packages/tui/test/context/session-tabs.test.tsx) · [Plano 24](../24-POSITRONIC_TUI_SESSION_TABS_PLAN.md)
 
 **Conclusão da fase.** O usuário consegue voltar ao fim real de cada histórico testado sem perder o ponto de leitura ao paginar. Expulsão de aba e mudança de preferência preservam rascunhos válidos. O ensaio quantifica a retenção antes e depois e confirma reidratação sob carga equivalente.
 
@@ -94,12 +94,12 @@ Executar as fases em ordem. Na Fase 0, registrar cada sintoma como observado, re
 
 - [x] Reproduzir append durante reescrita inicial, compactação ou remoção. Portar a ordem de gravação por caminho e a troca atômica por arquivo temporário para a infraestrutura existente, preservando JSONL, deduplicação, limites e leitura de dados antigos. Reusar o helper ou o lock existente onde o contrato for equivalente. Permitir recuperação da fila após erro e limpar temporários criados pela própria operação.
 - [x] Testar duas instâncias usando o mesmo estado. Se o problema cruzar processos, proteger o read-modify-write, incluindo a releitura sob lock e a publicação da nova versão. Uma fila em memória dá ordem no processo e um rename atômico dá visibilidade consistente a leitores. A combinação ainda precisa de coordenação quando os dois processos alteram o mesmo arquivo a partir de snapshots diferentes.
-- [x] Confirmar antes e depois a ordem das entradas, a ausência de perda sob concorrência, remoção correta, leitura de histórico parcialmente inválido, falha de gravação e reabertura. Conferir que a política de retenção remove apenas as entradas previstas. [Persistência](../../../packages/tui/src/util/persistence.ts) · [Testes de persistência](../../../packages/tui/test/prompt/persistence.test.ts) · [OpenCode #63056](https://github.com/anomalyco/opencode/pull/63056)
+- [x] Confirmar antes e depois a ordem das entradas, a ausência de perda sob concorrência, remoção correta, leitura de histórico parcialmente inválido, falha de gravação e reabertura. Conferir que a política de retenção remove apenas as entradas previstas. [Persistência](../../../../packages/tui/src/util/persistence.ts) · [Testes de persistência](../../../../packages/tui/test/prompt/persistence.test.ts) · [OpenCode #63056](https://github.com/anomalyco/opencode/pull/63056)
 
 ### 4.2 Agente, modelo e variante — achado 9
 
 - [x] Em duas TUIs contra o mesmo servidor, alternar agente, modelo e variante na mesma sessão. Comparar seleção renderizada, seleção armazenada e modelo/variante observados no pedido ao provider controlado. Repetir após mover a sessão, após reconexão e com inventário legado vazio e catálogo V2 elegível.
-- [x] Se houver divergência, ajustar a transição com os eventos e stores já existentes. Vincular atualização à sessão e à Location que a originaram. Preservar preferência local para novos destinos e rejeitar seleção explícita inelegível antes da chamada ao provider. Testar catálogo atrasado, resposta antiga de outra Location e modelo desativado ou deprecado. [Eventos de seleção](../../../packages/tui/src/context/data.tsx#L190) · [Elegibilidade](../../../packages/tui/test/context/model-eligibility.test.tsx) · [OpenCode #69482](https://github.com/anomalyco/opencode/pull/69482)
+- [x] Se houver divergência, ajustar a transição com os eventos e stores já existentes. Vincular atualização à sessão e à Location que a originaram. Preservar preferência local para novos destinos e rejeitar seleção explícita inelegível antes da chamada ao provider. Testar catálogo atrasado, resposta antiga de outra Location e modelo desativado ou deprecado. [Eventos de seleção](../../../../packages/tui/src/context/data.tsx#L190) · [Elegibilidade](../../../../packages/tui/test/context/model-eligibility.test.tsx) · [OpenCode #69482](https://github.com/anomalyco/opencode/pull/69482)
 
 **Conclusão da fase.** Histórico e stash sobrevivem aos casos de concorrência e reabertura qualificados. A seleção observada nas duas TUIs corresponde à autoridade para a Location usada. Caso a hipótese do achado 9 não se reproduza, registrar o roteiro e os limites antes de decidir se existe alguma mudança de código a portar.
 
@@ -108,7 +108,7 @@ Executar as fases em ordem. Na Fase 0, registrar cada sintoma como observado, re
 - [x] Qualificar a implementação corrigida na versão base OpenTUI `0.9.9`. Usar os mesmos dados, servidor, largura, sequência de teclas e entrada de mouse no ensaio com `0.9.13`, mantendo Bun `1.4.2`. Registrar ajustes indispensáveis em Solid/peers e testá-los isoladamente quando possível. Verificar pin, lockfile, patch de Solid, peers de plugins, spinner e resolução dos módulos nativos conforme o Plano 20. Se a candidata exigir outro Bun, registrar a incompatibilidade e encerrar o ensaio dessa combinação.
 - [x] Comparar colagem multiline, IME, caracteres largos, extmarks, autocomplete, seleção/cópia, foco em diálogo, atalho remapeado, mouse e roda, streaming Markdown e resize no meio do histórico. Medir tempo de renderização e linhas montadas com terminal estreito e largo. Para IME e protocolo de teclado, combinar PTY reproduzível com terminal real quando a sequência de input depender do emulador.
 - [x] Exercitar entrada, saída e retorno de foco para os plugins afetados. Conferir slots e renderização de Markdown no Journal e no Agent Harness e layout das rotas de projetos e MCP conforme o delta. Tratar separadamente defeitos que reproduzem com as duas versões e problemas que aparecem apenas sob um renderer.
-- [x] Promover a versão candidata quando o benefício estiver ligado a um cenário reproduzido, com resolução e artefato nativo verificados e sem novas regressões nos casos afetados. Caso a correção caiba no código da TUI, incorporar esse delta por si. [Plano 20](20-POSITRONIC_OPENTUI_UPGRADE_PLAN.md) · [Streaming](../../../packages/tui/test/component/streaming-part.test.tsx) · [Keymap](../../../packages/tui/test/keymap.test.tsx) · [OpenCode #66127](https://github.com/anomalyco/opencode/pull/66127)
+- [x] Promover a versão candidata quando o benefício estiver ligado a um cenário reproduzido, com resolução e artefato nativo verificados e sem novas regressões nos casos afetados. Caso a correção caiba no código da TUI, incorporar esse delta por si. [Plano 20](20-POSITRONIC_OPENTUI_UPGRADE_PLAN.md) · [Streaming](../../../../packages/tui/test/component/streaming-part.test.tsx) · [Keymap](../../../../packages/tui/test/keymap.test.tsx) · [OpenCode #66127](https://github.com/anomalyco/opencode/pull/66127)
 
 **Conclusão da fase.** Cada diferença tratada tem evidência sobre sua origem, efeito e combinações verificadas. O plano registra a versão escolhida e as limitações observadas no ensaio.
 
@@ -116,16 +116,16 @@ Executar as fases em ordem. Na Fase 0, registrar cada sintoma como observado, re
 
 - [x] Executar um percurso integrado em servidor e PTYs isolados. Abrir por attach, admitir prompt, observar ferramenta ao vivo, responder permissão de outra TUI, interromper, retomar leitura após perda da conexão, paginar e voltar ao fim, trocar de projeto e restaurar o rascunho. Exercitar shell legado, slash local e do servidor, duas sessões simultâneas, e fechar as TUIs durante sync. Repetir os fluxos de superfície compartilhada no worker quando ele tiver sido afetado.
 - [x] Consolidar regressões focadas e rodar a suíte de `packages/tui` no candidato final se os lotes afetarem os caminhos compartilhados. Rodar `bun typecheck` nos pacotes alterados a partir dos seus diretórios. Registrar a versão do Bun, commit, artefato, entrada normal usada e o motivo de eventuais skips.
-- [x] Para uma candidata nativa, usar a build prescrita em AGENTS.md com Bun 1.4.2 e diretório de saída novo. Conferir versão e `build.json` e exercitar o binário empacotado em HOME descartável, incluindo reabertura de sessão, input, renderer nativo, carregamento de assets e saída limpa. Reusar as probes com `--release` quando o cenário corresponder ao delta. [Chat nativo](../../tests/native-tui-chat-fixture.py) · [Ferramenta ao vivo](../../tests/native-tui-tool-stall-fixture.py) · [Reabertura com ferramenta](../../tests/native-tui-tool-reopen-fixture.py)
-- [x] Qualificar recuperação proporcional às mudanças de configuração ou persistência. Em fixture, reabrir com a release anterior e dados representativos da candidata quando algum formato mudar. Registrar a versão de retorno, os arquivos necessários e a recuperação provada. Se houver cutover autorizado, identificar o runtime ativo, verificar atividade pendente, preservar HOME e backup consistente e seguir o procedimento correspondente, conferindo a versão servida, MCPs e uma TUI recém-aberta. [Procedimento nativo e OCI](../../../AGENTS.md)
+- [x] Para uma candidata nativa, usar a build prescrita em AGENTS.md com Bun 1.4.2 e diretório de saída novo. Conferir versão e `build.json` e exercitar o binário empacotado em HOME descartável, incluindo reabertura de sessão, input, renderer nativo, carregamento de assets e saída limpa. Reusar as probes com `--release` quando o cenário corresponder ao delta. [Chat nativo](../../../tests/native-tui-chat-fixture.py) · [Ferramenta ao vivo](../../../tests/native-tui-tool-stall-fixture.py) · [Reabertura com ferramenta](../../../tests/native-tui-tool-reopen-fixture.py)
+- [x] Qualificar recuperação proporcional às mudanças de configuração ou persistência. Em fixture, reabrir com a release anterior e dados representativos da candidata quando algum formato mudar. Registrar a versão de retorno, os arquivos necessários e a recuperação provada. Se houver cutover autorizado, identificar o runtime ativo, verificar atividade pendente, preservar HOME e backup consistente e seguir o procedimento correspondente, conferindo a versão servida, MCPs e uma TUI recém-aberta. [Procedimento nativo e OCI](../../../../AGENTS.md)
 - [x] Percorrer a matriz dos dez achados. Para cada um, vincular evidência de correção, comportamento equivalente já existente, hipótese não reproduzida com os limites do ensaio ou bloqueio ainda aberto. Priorizar pendências que impeçam interromper, observar ou preservar trabalho. Registrar qualificação no checkout, na candidata e na instalação conforme o escopo efetivamente executado.
 
 **Conclusão da fase.** Checkout e candidata nativa passaram no fluxo principal por attach. O complemento da qualificação cobre o slash de servidor no worker e a resposta de permissão pelo listener HTTP opcional. O retorno à release anterior foi exercitado em HOME descartável. [Registro da qualificação](#fase-6--qualificação-em-2026-12-13)
 
 ## Fluxo de incorporação e registro
 
-1. Para cada candidato, localizar o SHA e release upstream, verificar cobertura no fork e examinar primeiro uma correção equivalente na linha 1.19.x quando existir. Se for autocontido, ensaiar o commit em diretório isolado com `positronic/scripts/positronic-fork.py` e o wrapper de sync previsto na ADR 0001. Se depender do cliente ou do protocolo V2.5, adaptar a semântica ao contrato Positronic. Registrar origem, adaptação e o teste que demonstrou o benefício. [ADR 0001](../decisions/0001-fork-strategy.md)
-2. Para fontes incorporadas, regenerar e verificar o catálogo e atualizar a ADR da família quando aplicável. Rodar a checagem de arquitetura para deltas de código incorporado, catálogo ou fronteiras. Preservar uma identidade de Effect e um domínio de lock. Quando Protocol ou Server HttpApi mudar, executar `bun run generate` em `packages/client`. Se atingir o contrato consumido pelo SDK JS legado, gerar via `./packages/sdk/js/script/build.ts`. [Regras do monorepo](../../../AGENTS.md)
+1. Para cada candidato, localizar o SHA e release upstream, verificar cobertura no fork e examinar primeiro uma correção equivalente na linha 1.19.x quando existir. Se for autocontido, ensaiar o commit em diretório isolado com `positronic/scripts/positronic-fork.py` e o wrapper de sync previsto na ADR 0001. Se depender do cliente ou do protocolo V2.5, adaptar a semântica ao contrato Positronic. Registrar origem, adaptação e o teste que demonstrou o benefício. [ADR 0001](../../decisions/0001-fork-strategy.md)
+2. Para fontes incorporadas, regenerar e verificar o catálogo e atualizar a ADR da família quando aplicável. Rodar a checagem de arquitetura para deltas de código incorporado, catálogo ou fronteiras. Preservar uma identidade de Effect e um domínio de lock. Quando Protocol ou Server HttpApi mudar, executar `bun run generate` em `packages/client`. Se atingir o contrato consumido pelo SDK JS legado, gerar via `./packages/sdk/js/script/build.ts`. [Regras do monorepo](../../../../AGENTS.md)
 3. Registrar os resultados neste plano, com uma entrada por lote e referência à fase. Atualizar ADRs e referências de capacidade quando o contrato mudar. Commit, publicação e substituição de release seguem a autorização efetiva de cada operação.
 
 ## Registro de execução
@@ -157,10 +157,10 @@ A fixture de janela do Plano 22 tem SHA-256
 
 **Reprodução.** A partir da raiz, executar
 `python3 positronic/tests/tui-harmonization-baseline.py --bun /caminho/para/bun-1.4.2`.
-A [fixture versionada](../../tests/tui-harmonization-baseline.py) usa
+A [fixture versionada](../../../tests/tui-harmonization-baseline.py) usa
 `opencode serve` e processos `opencode attach` do checkout com PTYs nativas,
 provider sintético e proxies HTTP/SSE loopback. Ela reutiliza as rotinas
-da [fixture de chat nativo](../../tests/native-tui-chat-fixture.py)
+da [fixture de chat nativo](../../../tests/native-tui-chat-fixture.py)
 (`5130d9002f262e2aae7ad8fe2aa19383aacae74470b90b92406d5102e87f29a5`).
 `HOME`, XDG, banco, projetos, portas e credenciais do ensaio são
 descartáveis. As quatro primeiras páginas de cada fonte foram lidas
@@ -256,12 +256,12 @@ Ao concluir cada lote, marcar os itens efetivamente verificados e registrar comm
 
 Bill autorizou executar a Fase 1 e registrar seu commit. A implementação
 parte de `ed9d099110` e usa Bun `1.4.2` e OpenTUI `0.9.9`. O contrato de
-execução e projeção está na [ADR 0060](../decisions/0060-tui-execution-and-projection.md)
-e a interface de interrupção está na [referência HTTP](../../../docs/reference/api.md#targeted-session-interruption).
+execução e projeção está na [ADR 0060](../../decisions/0060-tui-execution-and-projection.md)
+e a interface de interrupção está na [referência HTTP](../../../../docs/reference/api.md#targeted-session-interruption).
 
 A partir da raiz, executar
 `python3 positronic/tests/tui-harmonization-baseline.py --phase1 --bun /caminho/para/bun-1.4.2`.
-A [fixture da fase](../../tests/tui_harmonization_phase1.py) usa a autoridade
+A [fixture da fase](../../../tests/tui_harmonization_phase1.py) usa a autoridade
 `opencode serve`, processos independentes `opencode attach`, PTYs nativas,
 provider sintético e proxies em loopback. Banco, HOME, XDG, projetos e
 credenciais são descartáveis. Cada rodada guarda JSON de resultados,
@@ -326,11 +326,11 @@ x86-64. O watchdog de 45 segundos e a retomada do backoff após atividade
 sustentada adaptam a semântica do snapshot local OpenCode 2.5.1 descrito
 no relatório, sobre o SDK, os eventos e a composição já usados pelo
 Positronic. O lote mantém a implementação local sem incorporar um commit
-upstream. O contrato resultante está na [ADR 0060](../decisions/0060-tui-execution-and-projection.md#transporte-de-eventos-e-reconciliação).
+upstream. O contrato resultante está na [ADR 0060](../../decisions/0060-tui-execution-and-projection.md#transporte-de-eventos-e-reconciliação).
 
 A partir da raiz, executar
 `python3 positronic/tests/tui-harmonization-baseline.py --phase2 --bun /caminho/para/bun-1.4.2`.
-A [fixture da fase](../../tests/tui_harmonization_phase2.py) usa `opencode serve`,
+A [fixture da fase](../../../tests/tui_harmonization_phase2.py) usa `opencode serve`,
 attach autenticado em PTYs e proxies loopback. O processo do ensaio usa
 HOME, XDG e banco descartáveis. A rodada em
 `/tmp/positronic-plan29-fa3nyigr` produziu `result.json`
@@ -380,7 +380,7 @@ descartáveis. A qualificação da release nativa empacotada pertence à Fase 6.
 ### Fase 3 — Execução em 2026-12-13
 
 Bill autorizou executar e commitar a fase a partir de `5bdf8c973e`.
-O contrato está na [ADR 0060](../decisions/0060-tui-execution-and-projection.md#histórico-navegação-e-retenção).
+O contrato está na [ADR 0060](../../decisions/0060-tui-execution-and-projection.md#histórico-navegação-e-retenção).
 O lote usa os cursores e projeções do checkout, a âncora nativa do OpenTUI
 0.9.9 e Bun 1.4.2. A exportação e a cópia completas usam os dois históricos
 da autoridade e a seleção de texto e as ações sobre mensagens usam a página
@@ -388,7 +388,7 @@ montada. O seletor de sessões conserva seu escopo.
 
 Execute na raiz
 `python3 positronic/tests/tui-harmonization-baseline.py --phase3 --bun /caminho/para/bun-1.4.2`.
-O [ensaio em PTY](../../tests/tui_harmonization_phase3.py) usa `opencode serve`,
+O [ensaio em PTY](../../../tests/tui_harmonization_phase3.py) usa `opencode serve`,
 um provider controlado, attach autenticado, duas Locations de projeto e
 estado descartável. A rodada em `/tmp/positronic-plan29-t4lezfn4` produziu
 `result.json` (`0c7a780c0decbe709919f6830dfd6d0cb8c550b7a00f7db7e6d3d9b6a990c3ac`)
@@ -448,7 +448,7 @@ A qualificação da release nativa empacotada pertence à Fase 6.
 Bill autorizou a fase e seu commit. A implementação parte de
 `bbc3f53fab` e foi exercitada em Linux x86-64 com Bun 1.4.2 e OpenTUI
 0.9.9. O contrato local está na
-[ADR 0060](../decisions/0060-tui-execution-and-projection.md#estado-compartilhado-do-compositor-e-seleção-de-sessão).
+[ADR 0060](../../decisions/0060-tui-execution-and-projection.md#estado-compartilhado-do-compositor-e-seleção-de-sessão).
 
 **Persistência.** A Fase 0 registrou o stash vazio depois que o segundo
 processo retirou uma entrada de seu snapshot antigo. Agora, histórico
@@ -463,7 +463,7 @@ e reabriu com as 38 entradas iniciais esperadas e as 12 novas em
 ordem por produtor. A falha injetada de rename limpou o temporário e
 permitiu a gravação seguinte. No attach, a entrada concorrente sobreviveu
 à retirada do item antigo e pôde ser recuperada depois de reabrir.
-[Regressões de persistência](../../../packages/tui/test/prompt/persistence.test.ts)
+[Regressões de persistência](../../../../packages/tui/test/prompt/persistence.test.ts)
 
 **Seleção.** A ação `/variants` podia alterar só a preferência local
 quando aberta diretamente. A troca de agente também era local. Os
@@ -508,7 +508,7 @@ para `project/moved` e da reconexão, o segundo turno enviou
 histórico reteve os dois prompts e o prompt rejeitado, nessa ordem.
 O SHA-256 de `/tmp/positronic-plan29-d4qczlu_/result.json` é
 `2cc2a6a8dd270f54c76727c489f1491e468910cb8b2369139bc96a554ccd0344`.
-[Fixture de dois attaches](../../tests/tui_harmonization_phase4.py)
+[Fixture de dois attaches](../../../tests/tui_harmonization_phase4.py)
 
 A suíte da TUI passou com **975 aprovados, 1 pulado e 0 falhas**, incluindo
 os slots e plugins exercitados pela suíte. Passaram também os 3 testes
@@ -640,7 +640,7 @@ O manifesto e o registro completo estão em
 `/tmp/positronic-native-phase6-478a4bbe-ssl3/`. OpenTUI permaneceu na
 versão `0.9.9`.
 
-O percurso da [fixture integrada](../../tests/tui_harmonization_phase6.py)
+O percurso da [fixture integrada](../../../tests/tui_harmonization_phase6.py)
 usou provedor determinístico, histórico misto, duas Locations e PTYs
 descartáveis. Por attach, a primeira TUI admitiu o prompt e exibiu o
 read ainda em execução. A segunda concedeu a permissão. Dois Esc
@@ -739,7 +739,7 @@ local continua restrito à entrada em processo e o listener mantém sua
 autenticação. A preparação do slash legado passou a usar o mesmo mapa
 de Locations que o executor V2 na composição das rotas.
 
-A [fixture integrada](../../tests/tui_harmonization_phase6.py) exige
+A [fixture integrada](../../../tests/tui_harmonization_phase6.py) exige
 HTTP 204 da resposta à permissão pela segunda TUI no cenário do worker
 e exige resposta final do provedor para o slash. Na build de
 desenvolvimento com Bun 1.4.2, o peer confirmou a permissão via HTTP,

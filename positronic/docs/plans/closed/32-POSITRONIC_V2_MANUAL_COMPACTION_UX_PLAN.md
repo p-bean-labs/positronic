@@ -2,7 +2,7 @@
 
 **Proposto em 2026-12-15.** Validar a saída do resumidor antes de avançar a fronteira de contexto e mostrar o início, o andamento e o resultado da compactação manual na TUI.
 
-O Plano 30 separou a compactação V2 da rota legada e provou em fixture que a janela correta chega ao provedor e que o próximo turno usa o resumo e a cauda. A mesma fixture registrou que a TUI deixou de exibir o divisor. Na investigação posterior, três registros manuais tinham resumos de 2.139, 38 e 5.220 caracteres. As capturas mostravam mensagens de falha e de ausência de material, mas as respostas HTTP históricas estão indisponíveis. O comprimento de 38 caracteres justifica um caso de regressão. Seu tamanho, por si só, é insuficiente para determinar o conteúdo, o motivo do término ou qual tentativa gerou cada aviso. [Plano 30](30-POSITRONIC_ISSUES_0049_0052_PLAN.md)
+O Plano 30 separou a compactação V2 da rota legada e provou em fixture que a janela correta chega ao provedor e que o próximo turno usa o resumo e a cauda. A mesma fixture registrou que a TUI deixou de exibir o divisor. Na investigação posterior, três registros manuais tinham resumos de 2.139, 38 e 5.220 caracteres. As capturas mostravam mensagens de falha e de ausência de material, mas as respostas HTTP históricas estão indisponíveis. O comprimento de 38 caracteres justifica um caso de regressão. Seu tamanho, por si só, é insuficiente para determinar o conteúdo, o motivo do término ou qual tentativa gerou cada aviso. [Plano 30](../30-POSITRONIC_ISSUES_0049_0052_PLAN.md)
 
 O escopo é o comando manual V2 em `opencode serve`, incluindo `/compact`, `/summarize` e o atalho equivalente. A posse continua exclusiva por sessão, com o runner da Location efetiva e a mesma janela que o próximo turno consumiria. A compactação automática e o fluxo V1 entram como controles de regressão.
 
@@ -10,18 +10,18 @@ O escopo é o comando manual V2 em `opencode serve`, incluindo `/compact`, `/sum
 
 | Área | Fato verificado | Implicação para o plano |
 | --- | --- | --- |
-| Saída do resumidor | `requestSummary` trata erros do stream e rejeita texto em branco. Um texto não vazio pode chegar a `Compaction.Ended` sem satisfazer o template. O LLM já oferece `Finish.reason`, que esse consumidor ignora. | Validar a estrutura e o término da chamada manual antes de publicar a fronteira. [Resumidor](../../../packages/core/src/session/compaction.ts#L247) · [Eventos do LLM](../../../packages/llm/src/schema/events.ts#L183) |
-| Fronteira V2 | `Started` é durável, `Delta` é transitório e só `Ended` projeta a mensagem de compactação. `latestCompaction` escolhe a última linha de tipo `compaction`, sem filtro de estado. | Projetar o ciclo de vida fora das linhas que o leitor trata como fronteira. [Eventos](../../../packages/schema/src/session-event.ts#L467) · [Projetor](../../../packages/core/src/session/message-updater.ts#L389) · [Leitor](../../../packages/core/src/session/history.ts#L35) |
-| TUI | A ação aguarda o POST e limpa o diálogo após o 204. O contexto `data` guarda `Ended`, mas a tela usa o `sync`. Seu adaptador de mensagens descarta tipos diferentes de `user` e `assistant`, inclusive na paginação. O divisor existente lê uma parte de compactação legada. | Ligar o ciclo de vida à tela efetivamente usada e fazer o histórico paginado renderizar mensagens de compactação V2. [Ação e divisor](../../../packages/tui/src/routes/session/index.tsx#L817) · [Contexto data](../../../packages/tui/src/context/data.tsx#L489) · [Adaptador de histórico](../../../packages/tui/src/context/sync.tsx#L115) |
-| Resposta perdida | A TUI compara IDs de compactação em duas consultas ascendentes, limitadas à primeira página de 50 por padrão. Pode perder uma publicação fora da página ou atribuir à sua solicitação a compactação de outra origem. A falha na consulta inicial ainda vira um conjunto vazio. | Consultar o resultado exato pelo ID da intenção. [Heurística da TUI](../../../packages/tui/src/routes/session/index.tsx#L831) · [Lista de mensagens](../../../packages/server/src/handlers/session.ts#L376) |
+| Saída do resumidor | `requestSummary` trata erros do stream e rejeita texto em branco. Um texto não vazio pode chegar a `Compaction.Ended` sem satisfazer o template. O LLM já oferece `Finish.reason`, que esse consumidor ignora. | Validar a estrutura e o término da chamada manual antes de publicar a fronteira. [Resumidor](../../../../packages/core/src/session/compaction.ts#L247) · [Eventos do LLM](../../../../packages/llm/src/schema/events.ts#L183) |
+| Fronteira V2 | `Started` é durável, `Delta` é transitório e só `Ended` projeta a mensagem de compactação. `latestCompaction` escolhe a última linha de tipo `compaction`, sem filtro de estado. | Projetar o ciclo de vida fora das linhas que o leitor trata como fronteira. [Eventos](../../../../packages/schema/src/session-event.ts#L467) · [Projetor](../../../../packages/core/src/session/message-updater.ts#L389) · [Leitor](../../../../packages/core/src/session/history.ts#L35) |
+| TUI | A ação aguarda o POST e limpa o diálogo após o 204. O contexto `data` guarda `Ended`, mas a tela usa o `sync`. Seu adaptador de mensagens descarta tipos diferentes de `user` e `assistant`, inclusive na paginação. O divisor existente lê uma parte de compactação legada. | Ligar o ciclo de vida à tela efetivamente usada e fazer o histórico paginado renderizar mensagens de compactação V2. [Ação e divisor](../../../../packages/tui/src/routes/session/index.tsx#L817) · [Contexto data](../../../../packages/tui/src/context/data.tsx#L489) · [Adaptador de histórico](../../../../packages/tui/src/context/sync.tsx#L115) |
+| Resposta perdida | A TUI compara IDs de compactação em duas consultas ascendentes, limitadas à primeira página de 50 por padrão. Pode perder uma publicação fora da página ou atribuir à sua solicitação a compactação de outra origem. A falha na consulta inicial ainda vira um conjunto vazio. | Consultar o resultado exato pelo ID da intenção. [Heurística da TUI](../../../../packages/tui/src/routes/session/index.tsx#L831) · [Lista de mensagens](../../../../packages/server/src/handlers/session.ts#L376) |
 
 ### Referência do OpenCode
 
-A cópia local em `~/Work/opencode-dev/` declara a versão 2.5.1 e está sem metadados Git. Nessa cópia, o inbox admite entradas de controle de compactação, o atualizador representa execução e desfecho como mensagens, e a TUI tem linhas dedicadas para fila e operação. Usar como referência o renderer e a distinção entre andamento e resultado. O Positronic mantém o POST síncrono e a recusa de sessão ocupada. Adotar fila mudaria tanto a ordem de execução quanto o significado da resposta HTTP. Se houver incorporação de código, identificar a origem por SHA e seguir a ADR 0001. [Estratégia de incorporação](../decisions/0001-fork-strategy.md)
+A cópia local em `~/Work/opencode-dev/` declara a versão 2.5.1 e está sem metadados Git. Nessa cópia, o inbox admite entradas de controle de compactação, o atualizador representa execução e desfecho como mensagens, e a TUI tem linhas dedicadas para fila e operação. Usar como referência o renderer e a distinção entre andamento e resultado. O Positronic mantém o POST síncrono e a recusa de sessão ocupada. Adotar fila mudaria tanto a ordem de execução quanto o significado da resposta HTTP. Se houver incorporação de código, identificar a origem por SHA e seguir a ADR 0001. [Estratégia de incorporação](../../decisions/0001-fork-strategy.md)
 
 ## Fase 0 — Reproduzir os defeitos e fixar os controles
 
-- [x] Usar o harness do Plano 30 com servidor, TUI, banco e provedor de fixture sob Bun 1.4.2. Registrar SHA e versão do artefato que atende à tela. Usar marcadores sintéticos no resumo anterior, trecho resumido, cauda, mensagens V1 e atualizações do contexto de sistema. [Harness](../../tests/tui_harmonization_phase6.py)
+- [x] Usar o harness do Plano 30 com servidor, TUI, banco e provedor de fixture sob Bun 1.4.2. Registrar SHA e versão do artefato que atende à tela. Usar marcadores sintéticos no resumo anterior, trecho resumido, cauda, mensagens V1 e atualizações do contexto de sistema. [Harness](../../../tests/tui_harmonization_phase6.py)
 - [x] Correlacionar resposta HTTP, eventos, projeção e janela do próximo turno. Reproduzir como defeitos o aceite de saída curta fora do template, a falta de indicador numa chamada lenta e a omissão de um resumo concluído na tela, inclusive após reabertura e Page Up.
 - [x] Reproduzir a reconciliação incorreta com mais de 50 mensagens, resposta HTTP perdida após a publicação e outra compactação ocorrendo entre as leituras. Validar também a falha da primeira consulta.
 - [x] Fixar como controles os comportamentos que já funcionam. Conferir a seleção de janela V2 em sessão mista, o resumo anterior e a cauda, o cancelamento antes da publicação, o 409 por posse concorrente e a recusa sem chamada ao modelo quando faltar material elegível. Reusar evidência existente quando o contrato e o caminho exercitado forem os mesmos.
@@ -82,8 +82,8 @@ As regressões marcam com `failing` a asserção do comportamento desejado. O ma
 
 | Regressão | Arquivo | Controles no mesmo arquivo |
 | --- | --- | --- |
-| O resumidor recusa um resumo de 38 caracteres fora do template | [Validação do resumo](../../../packages/core/test/session-compaction-validation-0032.test.ts) | Resumo no template aceito e publicado; resumo anterior e cauda fora da cabeça; erro do provedor; resumo em branco; posse perdida; sessão sem material elegível |
-| Uma compactação V2 concluída vira linha da transcrição | [Tela da compactação](../../../packages/tui/test/routes/session-compaction-0032.test.tsx) | Turnos de usuário e assistente preservados; a compactação nunca vira turno fictício |
+| O resumidor recusa um resumo de 38 caracteres fora do template | [Validação do resumo](../../../../packages/core/test/session-compaction-validation-0032.test.ts) | Resumo no template aceito e publicado; resumo anterior e cauda fora da cabeça; erro do provedor; resumo em branco; posse perdida; sessão sem material elegível |
+| Uma compactação V2 concluída vira linha da transcrição | [Tela da compactação](../../../../packages/tui/test/routes/session-compaction-0032.test.tsx) | Turnos de usuário e assistente preservados; a compactação nunca vira turno fictício |
 
 ### Limites
 
@@ -157,8 +157,8 @@ A validação vale para o caminho `manual`, antes de `Ended`. O fluxo automátic
 
 | Regressão | Arquivo | O que fixa |
 | --- | --- | --- |
-| Forma e término do validador | [Validador do resumo](../../../packages/core/test/session-summary-validation.test.ts) | Estrutura, hierarquia, objetivo, placeholders, histórico vazio, texto solto, cerca externa, bloco de código, variações de Markdown e as seis decisões de término |
-| Caminho manual do resumidor | [Validação do resumo](../../../packages/core/test/session-compaction-validation-0032.test.ts) | Resposta fora do template, truncada e sem evento terminal recusadas com `invalid`; resumo no template publicado; término `unknown` aceito; resumo anterior, época e fronteira preservados na falha; caminho automático e recuperação por estouro seguem publicando |
+| Forma e término do validador | [Validador do resumo](../../../../packages/core/test/session-summary-validation.test.ts) | Estrutura, hierarquia, objetivo, placeholders, histórico vazio, texto solto, cerca externa, bloco de código, variações de Markdown e as seis decisões de término |
+| Caminho manual do resumidor | [Validação do resumo](../../../../packages/core/test/session-compaction-validation-0032.test.ts) | Resposta fora do template, truncada e sem evento terminal recusadas com `invalid`; resumo no template publicado; término `unknown` aceito; resumo anterior, época e fronteira preservados na falha; caminho automático e recuperação por estouro seguem publicando |
 
 O marcador `failing` que a Fase 0 deixou na regressão do resumo de 38 caracteres foi removido: a asserção do comportamento desejado passa a ser a asserção normal do teste.
 
@@ -291,10 +291,10 @@ pela leitura do recibo, nunca pela resposta perdida.
 
 | Regressão | Arquivo | O que fixa |
 | --- | --- | --- |
-| Ciclo do recibo | [Operação da compactação](../../../packages/core/test/session-operation-0032.test.ts) | conclusão com a fronteira, escopo e autoridade, repetição idempotente, operação em andamento, conflitos de sessão e de parâmetros, recusa com causa, cancelamento, recuperação do registro abandonado, fronteira histórica sem identidade, remoção com a sessão, sessões independentes e elegibilidade do inbox depois da compactação |
-| Interrupção e transporte | [Operação da compactação](../../../packages/core/test/session-operation-0032.test.ts) | cancelamento explícito deixa a operação terminal sem fronteira; o fechamento do transporte deixa a tentativa abandonada para a recuperação |
-| Contrato HTTP | [Cobertura das rotas](../../../packages/opencode/test/server/httpapi-exercise/index.ts) | a rota da operação responde 404 para sessão ausente e para operação ausente |
-| Identidade do cliente | [Intenção da operação](../../../packages/tui/test/routes/session-operation-0032.test.ts) | a identidade criada pelo cliente carrega a sessão e a autoridade, e cada intenção tem a sua |
+| Ciclo do recibo | [Operação da compactação](../../../../packages/core/test/session-operation-0032.test.ts) | conclusão com a fronteira, escopo e autoridade, repetição idempotente, operação em andamento, conflitos de sessão e de parâmetros, recusa com causa, cancelamento, recuperação do registro abandonado, fronteira histórica sem identidade, remoção com a sessão, sessões independentes e elegibilidade do inbox depois da compactação |
+| Interrupção e transporte | [Operação da compactação](../../../../packages/core/test/session-operation-0032.test.ts) | cancelamento explícito deixa a operação terminal sem fronteira; o fechamento do transporte deixa a tentativa abandonada para a recuperação |
+| Contrato HTTP | [Cobertura das rotas](../../../../packages/opencode/test/server/httpapi-exercise/index.ts) | a rota da operação responde 404 para sessão ausente e para operação ausente |
+| Identidade do cliente | [Intenção da operação](../../../../packages/tui/test/routes/session-operation-0032.test.ts) | a identidade criada pelo cliente carrega a sessão e a autoridade, e cada intenção tem a sua |
 
 ### Fixture
 
@@ -400,11 +400,11 @@ guardado, é o escopo da Fase 4.
 
 | Regressão | Arquivo | O que fixa |
 | --- | --- | --- |
-| Ciclo da linha | [Linha da compactação](../../../packages/tui/test/routes/session-compaction-line-0032.test.tsx) | a fonte ativa vira uma linha só, o rascunho cresce e some no desfecho, a recusa carrega a causa e a intenção aparece antes da admissão |
-| Fontes da linha | [Linha da compactação](../../../packages/tui/test/routes/session-compaction-line-0032.test.tsx) | a página paginada conserva a fronteira fora da primeira página |
-| Tela da linha | [Linha da compactação](../../../packages/tui/test/routes/session-compaction-line-0032.test.tsx) | a execução mostra o rascunho como parcial, a conclusão mostra o resumo e a recusa mostra a causa |
-| Mensagens acionáveis | [Linha da compactação](../../../packages/tui/test/routes/session-compaction-line-0032.test.tsx) | cada causa tem uma mensagem, e a recusa da autoridade carrega o seu tipo |
-| Linha no histórico | [Tela da compactação](../../../packages/tui/test/routes/session-compaction-0032.test.tsx) | a compactação V2 concluída vira linha do transcript e aparece na página paginada, sem virar turno de usuário nem de assistente |
+| Ciclo da linha | [Linha da compactação](../../../../packages/tui/test/routes/session-compaction-line-0032.test.tsx) | a fonte ativa vira uma linha só, o rascunho cresce e some no desfecho, a recusa carrega a causa e a intenção aparece antes da admissão |
+| Fontes da linha | [Linha da compactação](../../../../packages/tui/test/routes/session-compaction-line-0032.test.tsx) | a página paginada conserva a fronteira fora da primeira página |
+| Tela da linha | [Linha da compactação](../../../../packages/tui/test/routes/session-compaction-line-0032.test.tsx) | a execução mostra o rascunho como parcial, a conclusão mostra o resumo e a recusa mostra a causa |
+| Mensagens acionáveis | [Linha da compactação](../../../../packages/tui/test/routes/session-compaction-line-0032.test.tsx) | cada causa tem uma mensagem, e a recusa da autoridade carrega o seu tipo |
+| Linha no histórico | [Tela da compactação](../../../../packages/tui/test/routes/session-compaction-0032.test.tsx) | a compactação V2 concluída vira linha do transcript e aparece na página paginada, sem virar turno de usuário nem de assistente |
 
 Os dois marcadores `failing` que a Fase 0 deixou na regressão da tela
 foram removidos: a linha chega ao transcript.
@@ -518,8 +518,8 @@ do V2.
 
 | Regressão | Arquivo | O que fixa |
 | --- | --- | --- |
-| Progresso da autoridade | [Operação da sessão](../../../packages/core/test/session-operation-0032.test.ts) | a revisão e o deslocamento de cada atualização, o limite de frequência e de tamanho, e o progresso vivo servido sem ir ao disco |
-| Reconciliação da linha | [Reconciliação da compactação](../../../packages/tui/test/routes/session-compaction-reconcile-0032.test.tsx) | o desfecho do recibo, a causa da recusa, o texto em andamento, a espera de uma leitura que falha, o servidor sem a rota, a linha única entre o recibo e a fronteira, a conclusão que chega com o resumo, a duplicata ignorada, a lacuna e o terminal que prevalece |
+| Progresso da autoridade | [Operação da sessão](../../../../packages/core/test/session-operation-0032.test.ts) | a revisão e o deslocamento de cada atualização, o limite de frequência e de tamanho, e o progresso vivo servido sem ir ao disco |
+| Reconciliação da linha | [Reconciliação da compactação](../../../../packages/tui/test/routes/session-compaction-reconcile-0032.test.tsx) | o desfecho do recibo, a causa da recusa, o texto em andamento, a espera de uma leitura que falha, o servidor sem a rota, a linha única entre o recibo e a fronteira, a conclusão que chega com o resumo, a duplicata ignorada, a lacuna e o terminal que prevalece |
 
 ### Fixture
 

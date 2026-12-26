@@ -65,7 +65,7 @@ instruções que podem ser publicadas por alvo.
 | macOS e Windows | O build e a supervisão de referência acima são Linux. O Plano 4 registra a distribuição geral como pendente. [Plano 4](closed/04-POSITRONIC_F5_0_EXECUTION_PLAN.md) | Implementar e verificar pacote, instalação, supervisão, primeiro turno e recuperação nos sistemas anunciados. |
 
 Reusar a qualificação Linux registrada no Plano 3 quando artefato,
-configuração e ambiente forem equivalentes. A [revisão da primeira versão](25-POSITRONIC_FIRST_RELEASE_CODE_REVIEW_PLAN.md)
+configuração e ambiente forem equivalentes. A [revisão da primeira versão](closed/25-POSITRONIC_FIRST_RELEASE_CODE_REVIEW_PLAN.md)
 registra o delta de código e seus limites. A cobertura de fixture e a prova
 da release instalada são registradas com o respectivo ambiente.
 

@@ -7,7 +7,7 @@
 | Owner e decisor | Bill Kopp |
 | Aberta em | 2026-12-14 |
 | Componentes | Home da TUI, catálogo V2, diálogo de provedores |
-| Contexto | [Plano 29 — Harmonização da TUI com o OpenCode](../plans/29-POSITRONIC_TUI_HARMONIZATION_PLAN.md) |
+| Contexto | [Plano 29 — Harmonização da TUI com o OpenCode](../plans/closed/29-POSITRONIC_TUI_HARMONIZATION_PLAN.md) |
 
 ## Relato e evidência
 

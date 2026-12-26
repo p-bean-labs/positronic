@@ -8,13 +8,11 @@ A [ADR 0057](../decisions/0057-native-agent-runtime.md) estabelece execução na
 |---|---|
 | [5 — F6 catálogo e gestão MCP](05-POSITRONIC_F6_0_EXECUTION_PLAN.md) | Catálogo local pinado e gestão MCP. A qualificação nativa e as lacunas de integração têm evidências e limites nos planos arquivados. |
 | [6 — Skill Docker/MCP](06-POSITRONIC_CAPABILITY_MCP_DOCKER_WORKFLOW_SKILL_PLAN.md) | Atualizar e distribuir orientação operacional depois da qualificação dos fluxos que ela descreve. |
-| [25 — Revisão de código da primeira versão](25-POSITRONIC_FIRST_RELEASE_CODE_REVIEW_PLAN.md) | Concluído em 2026-11-29. Achados `FR-0002` a `FR-0024` corrigidos no checkout; `FR-0001` não se reproduziu. A release instalada não foi substituída. |
 | [26 — Instalação guiada do Positronic](26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md) | Aberto. Qualificar pacote, instalação guiada, supervisão e recuperação em Linux, macOS e Windows. Publicar o comando da release verificada na página do produto. |
 | [27 — Experiência de instalação e primeiro uso](27-POSITRONIC_INSTALLATION_UX_PLAN.md) | Aberto. A [revisão da v0.1.2](27-POSITRONIC_INSTALLATION_UX_PLAN.md#revisão-da-experiência-da-v012-em-2026-12-15) propõe simplificar as escolhas, orientar a recuperação e guiar até a primeira conversa. |
 | [28 — Recuperação de armazenamento](28-POSITRONIC_STORAGE_RECLAMATION_PLAN.md) | Executado em 2026-12-10. 143 candidatos removidos em 7 tiers sob `~/.local/state/positronic*` e `~/.local/share/positronic*`: 513,7 GB aparentes e 112,7 GB reais liberados. O conjunto protegido permaneceu intacto e a implantação em execução não mudou. O resíduo de `root` foi eliminado em 2026-12-10 via container; os 17 diretórios de `root` dentro dos deployments protegidos foram preservados. |
 | [30 — Compactação, permissões e inicialização da TUI](30-POSITRONIC_ISSUES_0049_0052_PLAN.md) | Revisado em 2026-12-14. Execução pendente. Prioriza a contenção da 0049 e a recuperação da 0050. O orçamento V2 da 0052 precede a compactação manual definitiva. A 0051 pode avançar de forma independente após sua reprodução. |
 | [31 — Execução das melhorias no instalador](31-POSITRONIC_INSTALLER_UX_EXECUTION_PLAN.md) | Proposto em 2026-12-15. Executar a revisão do Plano 27 desde a configuração recomendada até a primeira resposta, com piloto Linux via SSH e qualificação em macOS e Windows. |
-| [32 — Compactação manual V2: integridade e feedback](32-POSITRONIC_V2_MANUAL_COMPACTION_UX_PLAN.md) | Revisado contra o código. Execução pendente. Validar o resumo, registrar o ciclo da operação separadamente da fronteira e exibir seu desfecho na TUI, com reconciliação pelo ID da intenção. |
 
 A numeração expressa precedência recomendada quando há dependência; trabalho independente pode avançar. O escopo e as dependências efetivas estão em cada plano. A existência de uma build ou instalador não prova qualificação geral ou estado de um deployment.
 
@@ -31,8 +29,6 @@ O relatório de 25 de novembro registra a avaliação que deu origem aos Planos 
 | Plano atual | Número anterior | Estado e dependência para a TUI |
 | --- | --- | --- |
 | [15 — Agenda e destinos V2](15-POSITRONIC_SCHEDULE_V2_TARGETS_PLAN.md) | 16 | Workshop e histórico HTTP disponíveis. O dispatcher V2 atual usa o alvo como pai de uma filha por ocorrência. O piloto reexecutado após a integração do Plano 19 falhou na composição do servidor da fixture. Compatibilidade com a release anterior e qualificação instalada continuam abertas. |
-| [16 — Continuação de goals](16-POSITRONIC_V2_GOAL_CONTINUATION_PLAN.md) | 19 | Revisão optante e contabilidade no V2, com leitura de estado no Goal Workshop. A integração do Plano 19 adia a revisão enquanto uma delegação ocupa o slot do pai. |
-| [17 — Shell após a espera interativa](17-POSITRONIC_V2_BACKGROUND_SHELL_PLAN.md) | 20 | Supervisor, recibo durável e ferramentas da sessão dona implementados e verificados em fixtures. A TUI ainda precisa de operações de servidor próprias para observar e cancelar. |
 | [18 — Comandos fixos agendados](18-POSITRONIC_SCHEDULE_FIXED_SHELL_PLAN.md) | 21 | Execução pelo supervisor implementada, com histórico no Workshop e cancelamento pela agenda via HTTP e CLI. A ocorrência tem dono de agenda e dispensa sessão e modelo. |
 | [19 — Subagentes V2 em segundo plano](19-POSITRONIC_V2_BACKGROUND_SUBAGENTS_PLAN.md) | 22 | Vínculo, ferramentas e recuperação implementados no Core e exercitados em fixtures. O piloto pelo servidor continua aberto, e a delegação geral ainda precisa de consulta e cancelamento para a TUI. |
 
@@ -40,12 +36,10 @@ O relatório de 25 de novembro registra a avaliação que deu origem aos Planos 
 
 | Plano | Primeira entrega e dependências |
 | --- | --- |
-| [20 — Migração para OpenTUI 0.9.9](20-POSITRONIC_OPENTUI_UPGRADE_PLAN.md) | Qualificar a TUI existente e a candidata nativa com Bun 1.4.2. |
 | [21 — Correções de uso diário da TUI](21-POSITRONIC_TUI_IMPROVEMENTS_PLAN.md) | Executar após a qualificação da candidata do Plano 20. Começar por rascunho e histórico. Era o Plano 25 na avaliação. |
 | [22 — Histórico agrupado](22-POSITRONIC_TUI_GROUPED_HISTORY_PLAN.md) | Piloto optante sobre a projeção reconciliada após o Plano 20. Reusar o comportamento de âncora do Plano 21. |
 | [23 — Painel de atividades](23-POSITRONIC_TUI_ACTIVITY_PANEL_PLAN.md) | Piloto visual na base do Plano 20 com leitura de agenda e goal. Inbox, shell, delegação e ações entram conforme cada operação do servidor for qualificada. |
 | [24 — Abas de sessão](24-POSITRONIC_TUI_SESSION_TABS_PLAN.md) | Medir retenção e reidratação na base do Plano 20. Reusar navegação, identidade do compositor e permissões do Plano 21. Indicadores por fonte dependem dos sinais qualificados no Plano 23. |
-| [29 — Harmonização da TUI com o OpenCode](29-POSITRONIC_TUI_HARMONIZATION_PLAN.md) | Fases 0 a 6 concluídas em 2026-12-13. Checkout, candidata nativa e retorno qualificados em fixtures. A qualificação do worker inclui slash de servidor e resposta de permissão por attach. [Registro da Fase 6](29-POSITRONIC_TUI_HARMONIZATION_PLAN.md#fase-6--qualificação-em-2026-12-13) |
 
 ### Ordem de execução e integração
 
@@ -70,6 +64,12 @@ Executar um plano por vez e, dentro dele, uma fase por vez. Os números identifi
 
 ## Encerramentos e limites
 
+- [Plano 20 — Migração para OpenTUI 0.9.9](closed/20-POSITRONIC_OPENTUI_UPGRADE_PLAN.md): fases 1 a 5 concluídas no checkout. OpenTUI 0.9.9 com Solid 1.9.16 e patch local, TUI adaptada, paridade verificada, candidata nativa e imagem OCI qualificadas em fontes limpas. A imagem não foi instalada nem publicada.
+- [Plano 16 — Continuação de goals](closed/16-POSITRONIC_V2_GOAL_CONTINUATION_PLAN.md): etapas 1 a 8 concluídas no checkout. Revisão optante e contabilidade no V2, com leitura de estado no Goal Workshop. A integração do Plano 19 adia a revisão enquanto uma delegação ocupa o slot do pai.
+- [Plano 17 — Shell após a espera interativa](closed/17-POSITRONIC_V2_BACKGROUND_SHELL_PLAN.md): fases 1 a 7 concluídas no checkout. Supervisor, recibo durável e ferramentas da sessão dona implementados e verificados em fixtures. A TUI ainda precisa de operações de servidor próprias para observar e cancelar.
+- [Plano 25 — Revisão de código da primeira versão](closed/25-POSITRONIC_FIRST_RELEASE_CODE_REVIEW_PLAN.md): concluído em 2026-11-29. Achados `FR-0002` a `FR-0024` corrigidos no checkout; `FR-0001` não se reproduziu. A release instalada não foi substituída.
+- [Plano 29 — Harmonização da TUI com o OpenCode](closed/29-POSITRONIC_TUI_HARMONIZATION_PLAN.md): fases 0 a 6 concluídas em 2026-12-13. Checkout, candidata nativa e retorno qualificados em fixtures. A qualificação do worker inclui slash de servidor e resposta de permissão por attach. [Registro da Fase 6](closed/29-POSITRONIC_TUI_HARMONIZATION_PLAN.md#fase-6--qualificação-em-2026-12-13)
+- [Plano 32 — Compactação manual V2: integridade e feedback](closed/32-POSITRONIC_V2_MANUAL_COMPACTION_UX_PLAN.md): validou o resumo, registrou o ciclo da operação separadamente da fronteira e exibiu seu desfecho na TUI, com reconciliação pelo ID da intenção.
 - Os candidatos a [instruções persistentes](deprecated/15-POSITRONIC_PLUGIN_SESSION_INSTRUCTIONS_PLAN.md), [negociação MCP](deprecated/17-POSITRONIC_MCP_PROTOCOL_NEGOTIATION_PLAN.md), [eventos MCP push](deprecated/18-POSITRONIC_MCP_PUSH_EVENTS_PLAN.md), [ações agendadas em Code Mode](deprecated/23-POSITRONIC_SCHEDULE_CODE_MODE_PLAN.md) e [compactação antecipada](deprecated/24-POSITRONIC_V2_BACKGROUND_COMPACTION_PLAN.md) foram encerrados por decisão em 2026-11-25. Os arquivos em `deprecated/` mantêm os números históricos da avaliação. Use o título e o diretório para distinguir referências antigas dos planos atuais.
 - [Plano 14 — Organização do repositório](closed/14-POSITRONIC_REPOSITORY_ORGANIZATION_PLAN.md): concluído em 2026-11-25 no checkout. A triagem e o mapa de consumidores permanecem como referência; decisões de suporte, traduções, publicação e remoções adiadas estão registradas no plano. O arquivo está arquivado em closed.
 - [Plano 13 — issues 0029 e 0048](closed/13-POSITRONIC_ISSUES_0029_0048_REGISTRY_AND_PASTE_PLAN.md#registro-de-execução): encerrado por Bill em 2026-11-25, junto com as issues. O diagnóstico e a recuperação do registry e os fluxos de colagem têm evidência no registro. A limitação de renderização de mensagens históricas sem `time.completed` foi aceita; não é declarada corrigida ou qualificada. A release nativa e os resultados da TUI são identificados nesse registro.

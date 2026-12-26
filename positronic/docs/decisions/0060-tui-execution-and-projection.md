@@ -2,7 +2,7 @@
 
 **Aceita em 2026-12-13.** Aplica-se às famílias de composição do runtime,
 sessão, HTTP e TUI do [catálogo de incorporação](../../upstream/patches.json).
-A [Fase 1 do Plano 29](../plans/29-POSITRONIC_TUI_HARMONIZATION_PLAN.md#fase-1--controle-de-execução-e-projeção)
+A [Fase 1 do Plano 29](../plans/closed/29-POSITRONIC_TUI_HARMONIZATION_PLAN.md#fase-1--controle-de-execução-e-projeção)
 registra os ensaios.
 
 A autoridade identifica o drain V2 ou o trabalho do runner legado por um
@@ -56,7 +56,7 @@ janela. A hidratação integra eventos aplicados durante a leitura e as
 páginas anteriores exigem que conexão, escopo, sessão e cursores ainda
 correspondam à solicitação. Identidades de evento recentes evitam
 aplicar o mesmo delta duas vezes. Permissões e perguntas são lidas pela
-autoridade que as possui. [Plano 29, Fase 2](../plans/29-POSITRONIC_TUI_HARMONIZATION_PLAN.md#fase-2--transporte-e-reconciliação)
+autoridade que as possui. [Plano 29, Fase 2](../plans/closed/29-POSITRONIC_TUI_HARMONIZATION_PLAN.md#fase-2--transporte-e-reconciliação)
 
 ## Histórico, navegação e retenção
 
@@ -80,7 +80,7 @@ ou movida relê a autoridade. Os rascunhos ficam em memória por sessão
 enquanto o processo está aberto. Exclusão, arquivamento, envio confirmado
 e limpeza explícita controlam sua remoção. Fechar ou expulsar uma aba,
 ocultar a barra ou limpar o cache preserva os rascunhos acessíveis.
-[Plano 29, Fase 3](../plans/29-POSITRONIC_TUI_HARMONIZATION_PLAN.md#fase-3--histórico-navegação-e-retenção)
+[Plano 29, Fase 3](../plans/closed/29-POSITRONIC_TUI_HARMONIZATION_PLAN.md#fase-3--histórico-navegação-e-retenção)
 
 ## Estado compartilhado do compositor e seleção de sessão
 
@@ -100,10 +100,10 @@ reconexão invalidam leituras anteriores e levam a uma nova leitura da
 sessão. O catálogo elegível acompanha a Location confirmada. A
 preferência do compositor para novas sessões permanece local. O runner
 continua validando a seleção efetiva antes de chamar o provider.
-[Plano 29, Fase 4](../plans/29-POSITRONIC_TUI_HARMONIZATION_PLAN.md#fase-4--persistência-e-seleção-entre-clientes)
+[Plano 29, Fase 4](../plans/closed/29-POSITRONIC_TUI_HARMONIZATION_PLAN.md#fase-4--persistência-e-seleção-entre-clientes)
 
 Antes de gravar o stash, o compositor lê o texto e sincroniza os
 extmarks do editor quando o atalho chega antes da notificação de
 mudança. Isso preserva a posição dos marcadores de colagem em uma
 edição imediatamente seguida de stash.
-[Plano 29, Fase 5](../plans/29-POSITRONIC_TUI_HARMONIZATION_PLAN.md#fase-5--renderer-foco-e-entrada)
+[Plano 29, Fase 5](../plans/closed/29-POSITRONIC_TUI_HARMONIZATION_PLAN.md#fase-5--renderer-foco-e-entrada)
