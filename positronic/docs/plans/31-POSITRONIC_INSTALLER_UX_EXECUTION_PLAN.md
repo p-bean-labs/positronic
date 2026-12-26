@@ -204,29 +204,36 @@ e a reinstalação mostram os efeitos efetivos antes de aplicar as escolhas.
 
 ## Etapa 2 — Dar uma ação concreta nas falhas recuperáveis
 
-- [ ] Na instalação nova, manter as demais escolhas quando um caminho ou uma
+- [x] Na instalação nova, manter as demais escolhas quando um caminho ou uma
   porta precisar de correção. Validar o intervalo e testar a disponibilidade
   local antes de confirmar a escolha, usando o comportamento de socket da
   plataforma. Aplicar as validações atuais também no momento da instalação,
   pois a porta pode ser ocupada depois da sondagem. Para a porta de uma
   instalação registrada, orientar a identificar e tratar o serviço em uso.
-- [ ] Quando faltar Python, Git, ripgrep ou outro pré-requisito, dizer o que
+  **Feito em 2026-12-26.**
+- [x] Quando faltar Python, Git, ripgrep ou outro pré-requisito, dizer o que
   falta e como verificar a correção no sistema detectado. Tratar as falhas
   antes de carregar Python nos scripts de entrada. Se um Docker inacessível
   bloquear a configuração avançada no Linux, oferecer voltar às escolhas.
   Só oferecer `standalone` quando a instalação for nova e elegível pelas
   verificações existentes de estado Docker MCP.
-- [ ] Distinguir indisponibilidade de rede, pacote local ausente e falha de
+  **Feito em 2026-12-26.**
+- [x] Distinguir indisponibilidade de rede, pacote local ausente e falha de
   integridade. Mostrar, quando aplicável, o nome do pacote certo para a
   versão e o alvo e um comando copiável para conferir uma cópia local com
   `--archive` ou `-Archive`. Usar a sintaxe do shell correspondente e
   testar caminhos com espaços. Fazer a nova tentativa pelas mesmas
   verificações de procedência e integridade.
-- [ ] Depois de uma falha de ativação, explicar se o serviço foi restaurado,
+  **Feito em 2026-12-26.**
+- [x] Depois de uma falha de ativação, explicar se o serviço foi restaurado,
   se ficou parado ou se a implantação precisa de reconciliação, com base
   no resultado observado. Mostrar a primeira ação segura e o log privado
   correspondente. Em reconciliação pendente ou resultado incerto, orientar
   pela operação já iniciada antes de sugerir executar o instalador de novo.
+  **Feito em 2026-12-26.** A fixture de console cobre porta inválida, porta
+  ocupada, rede, pacote local ausente, integridade e o comando com espaço.
+  A recuperação e a pendência foram ajustadas no instalador Linux e no
+  portátil. Não houve ensaio na conta `plan31`.
 
 **Saída da etapa.** Uma porta ocupada pode ser corrigida sem reiniciar o
 assistente. Em falhas de download, serviço e recuperação, a ação exibida
@@ -368,6 +375,19 @@ respeito à distribuição ou ao ciclo de vida da instalação.
 - **2026-12-26 — macOS e Windows.** A qualificação nesses sistemas foi
   concluída por decisão do operador. Não há acesso a Mac Apple Silicon nem
   a Windows 11. O piloto Linux via SSH permanece aberto.
+- **2026-12-26 — Etapa 2.** A instalação nova guiada repete só a porta
+  inválida ou ocupada e mantém as outras escolhas. A porta 4096 ocupada no
+  percurso recomendado pede outra porta sem reabrir os caminhos. A
+  instalação registrada orienta a identificar o serviço. Os scripts de
+  entrada recusam Python, Git e ripgrep antes do bootstrap e dizem como
+  conferir. Docker inacessível numa instalação nova elegível oferece voltar
+  para `standalone`. Rede, pacote local ausente e integridade têm ações
+  diferentes, com comando entre aspas para caminho com espaço. Depois da
+  falha de ativação, o texto distingue restauração, serviço parado e
+  reconciliação, e manda continuar a operação já iniciada antes de rodar o
+  instalador de novo. Evidência do checkout:
+  `native-bootstrap-console-test.py` (15 testes), `native-messages-test.py`
+  e `native-port-probe-test.py`.
 - **2026-12-26 — Etapa 1.** A instalação guiada nova mostra a configuração
   recomendada, Personalizar e Cancelar na mesma tela. Enter aceita a
   recomendada. No Linux isso é `~/.positronic`, `~/Projects`, porta 4096,

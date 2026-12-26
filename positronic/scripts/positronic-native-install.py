@@ -289,7 +289,16 @@ def install(args, account, root, log):
         raise DiagnosticError("Use an unprivileged loopback port between 1024 and 65535")
     with socket.socket() as probe:
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        probe.bind(("127.0.0.1", port))
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError:
+            if previous:
+                raise DiagnosticError(
+                    f"Loopback port {port} is unavailable. Identify the registered service using it and stop that "
+                    f"service before retrying. Check with: systemctl --user status {UNIT}") from None
+            raise DiagnosticError(
+                f"Loopback port {port} is unavailable. Free it or choose another port and rerun the installer."
+            ) from None
 
 
     if record["architecture"] != "linux-x86_64" or os.uname().machine != "x86_64":
@@ -542,7 +551,10 @@ def install(args, account, root, log):
                     publish(backup / str(index), target)
                 run(*SYSTEMCTL, "daemon-reload")
             except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError):
-                log.state = "Recovery interrupted. Service, database and published files require reconciliation."
+                log.state = ("Recovery did not finish. The deployment needs reconciliation before another install. "
+                             "Service, database and published files require reconciliation.")
+                log.next_action = ("Continue the recovery already started. Read the private diagnostic log and the "
+                                   "installation journal before running the installer again.")
                 raise
             # Drop the activation intent only after rollback finishes. Removing it
             # first left a pending install that reconcile could no longer accept.
@@ -552,8 +564,10 @@ def install(args, account, root, log):
             sync_directory(root)
             log.done("Recovery completed. Previous deployment files and database restored where applicable.")
             log.stage = failed_stage
-            log.state = "Recovery completed. The service is stopped. The staged release or seeded files may remain."
-            log.next_action = f"Check journalctl --user -u {UNIT} -n 50 and correct the failure before retrying."
+            log.state = ("Recovery completed. The previous deployment was restored and the service is stopped. "
+                         "The staged release or seeded files may remain.")
+            log.next_action = (f"Read the private diagnostic log, then check journalctl --user -u {UNIT} -n 50. "
+                               "Correct the failure before starting the service.")
             raise
         # Publication is the commit point. If it is interrupted, keep the journal
         # so reconciliation can check the running candidate before retrying.
@@ -743,8 +757,9 @@ def main(log):
         pending = root / ".install-pending"
         if os.path.lexists(pending):
             log.state = "An earlier installation requires reconciliation."
-            log.next_action = (f"If the candidate is running, try {account / '.local/bin/positronic'} "
-                               "reconcile-activation. Otherwise use the diagnostic log and installation guide to restore the previous deployment.")
+            log.next_action = (f"Continue the installation already started. If the candidate is running, try "
+                               f"{account / '.local/bin/positronic'} reconcile-activation. Otherwise read the private "
+                               "diagnostic log and the installation guide. Do that before running the installer again.")
             backup = file_path(pending, private=True).read_text().strip()
             log.emit("INFO", f"Installation journal: {pending}. Deployment backup: {backup}.", visible=False)
             raise DiagnosticError("Previous install interrupted")

@@ -169,12 +169,14 @@ def guided_output(release, archive, archive_sha, fixture, env, port):
     try:
         with terminal(command, env=env) as console:
             for marker, answer in (
+                (b"Press Enter to install with the recommended configuration.", "customize"),
                 (b"Private state directory", ""),
                 (b"Projects directory (must be named Projects)", ""),
-                (b"Profile (standalone or docker)", ""),
+                (b"without Docker", ""),
                 (b"Loopback port", str(port)),
-                (b"Enable automatic startup", "yes"),
-                (b"Enable lingering", "no"),
+                (b"This also starts the service now", "yes"),
+                (b"Keep running after your last login ends", "no"),
+                (b"Press Enter to install with these choices.", ""),
             ):
                 console.expect(marker)
                 console.write(answer + "\n")

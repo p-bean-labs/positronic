@@ -42,18 +42,24 @@ def host_preflight(target):
              ["powershell.exe", "schtasks.exe"] if windows else ["pkgutil", "launchctl"])
     for tool in ["git", "rg", *tools]:
         if not shutil.which(tool):
-            raise DiagnosticError(f"Install the host prerequisite {tool} and make it available on PATH")
+            raise DiagnosticError(
+                f"Install the host prerequisite {tool} and make it available on PATH. "
+                f"Check with: {prerequisite_check(tool, target)}")
     if linux:
         try:
             ctypes.CDLL("libcrypto.so.3")
         except OSError:
-            raise DiagnosticError("Install the OpenSSL 3 runtime providing libcrypto.so.3") from None
+            raise DiagnosticError(
+                "Install the OpenSSL 3 runtime providing libcrypto.so.3. "
+                "Check with: ls /usr/lib/*/libcrypto.so.3") from None
         if not Path("/usr/bin/python3").is_file():
-            raise DiagnosticError("Install system Python 3.11.4 or newer at /usr/bin/python3")
+            raise DiagnosticError(
+                "Install system Python 3.11.4 or newer at /usr/bin/python3. "
+                "Check with: /usr/bin/python3 --version")
         # The Linux archive extractor calls extractall(filter="data"), which
         # Python 3.11.0–3.11.3 rejects. macOS and Windows do not use that argument.
         query(["/usr/bin/python3", "-I", "-c", "import sys; sys.exit(sys.version_info < (3, 11, 4))"],
-              "Install system Python 3.11.4 or newer at /usr/bin/python3")
+              "Install system Python 3.11.4 or newer at /usr/bin/python3. Check with: /usr/bin/python3 --version")
         linger = query(["loginctl", "show-user", str(os.getuid()), "-p", "Linger", "--value"],
                        "Open a login session with systemd-logind before running the installer")
         service = query(["systemctl", "--user", "show", UNIT, "-p", "ActiveState", "--value"],
@@ -91,6 +97,64 @@ def yes_no(label, default):
         if choice in ("yes", "y", "no", "n"):
             return choice in ("yes", "y")
         print("Enter yes or no.", file=sys.stderr)
+
+
+def prerequisite_check(tool, target):
+    """Command the person can run on the detected system to confirm the fix."""
+    if target == "windows-x64":
+        return f"Get-Command {tool}"
+    if tool == "openssl":
+        return "openssl version"
+    if tool in ("pkgutil", "launchctl", "schtasks.exe", "powershell.exe"):
+        return f"command -v {tool}"
+    return f"{tool} --version"
+
+
+def port_free(port):
+    """Match the server bind: POSIX SO_REUSEADDR ignores TIME_WAIT, Windows does not."""
+    try:
+        with socket.socket() as probe:
+            if os.name != "nt":
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            probe.bind(("127.0.0.1", int(port)))
+        return True
+    except OSError:
+        return False
+
+
+def port_refusal(port, *, previous, target):
+    if previous:
+        check = (f" Check with: systemctl --user status {UNIT}"
+                 if target == "linux-x86_64" else " Check the registered service before retrying.")
+        return (f"Loopback port {port} is unavailable. Identify the registered service using it "
+                f"and stop that service before retrying.{check}")
+    return f"Loopback port {port} is unavailable. Free it or choose another port."
+
+
+def ensure_port(port, *, previous, target, guided):
+    if not re.fullmatch(r"[0-9]{4,5}", str(port)) or not 1024 <= int(port) <= 65535:
+        message = "Choose an unprivileged loopback port between 1024 and 65535."
+        if not guided:
+            message += " Set --port to another port and retry." if target != "windows-x64" else " Set -Port and retry."
+        raise DiagnosticError(message)
+    if not port_free(port):
+        message = port_refusal(port, previous=previous, target=target)
+        if not guided and not previous:
+            message += " Set --port to another port and retry." if target != "windows-x64" else " Set -Port and retry."
+        raise DiagnosticError(message)
+    return int(port)
+
+
+def choose_port(default, *, previous, target):
+    """Ask again without discarding the other guided choices."""
+    while True:
+        value = prompt("Loopback port", default)
+        try:
+            return ensure_port(value, previous=previous, target=target, guided=True)
+        except DiagnosticError as error:
+            if previous:
+                raise
+            say(f"{error}")
 
 
 def say(text):
@@ -267,8 +331,13 @@ def preflight(target, version, commit, package, options, log):
             say("Press Enter to install with the recommended configuration.")
             selected = menu("Install", actions)
         if selected == "install":
-            home, projects, profile, port = recommended_home, recommended_projects, "standalone", 4096
+            home, projects, profile = recommended_home, recommended_projects, "standalone"
             start, login, linger = True, False, False
+            try:
+                port = ensure_port(4096, previous=None, target=target, guided=True)
+            except DiagnosticError as error:
+                say(f"{error} The other recommended choices stay in place.")
+                port = choose_port("4096", previous=None, target=target)
         else:
             home = choose_path(
                 "Private state directory", default_home,
@@ -282,7 +351,7 @@ def preflight(target, version, commit, package, options, log):
                 profile = prompt("Run on this machine without Docker, or use Docker? (standalone/docker)", "standalone")
             else:
                 profile = "standalone"
-            port = prompt("Loopback port", "4096")
+            port = choose_port("4096", previous=previous, target=target)
             if linux:
                 say("Automatic startup also starts the service now.")
                 say("With lingering off, the service may stop after your last login ends and does not start at boot.")
@@ -307,32 +376,39 @@ def preflight(target, version, commit, package, options, log):
             menu("Install", {"install": "install", "cancel": "cancel"})
     if profile not in ("standalone", "docker") or (profile == "docker" and not linux):
         raise DiagnosticError("Select standalone. The Docker profile is available through this installer on Linux only")
-    if not re.fullmatch(r"[0-9]{4,5}", str(port)) or not 1024 <= int(port) <= 65535:
-        raise DiagnosticError("Choose an unprivileged loopback port between 1024 and 65535")
-    port = int(port)
+    if guided and previous is None and not isinstance(port, int):
+        port = choose_port(port, previous=previous, target=target)
+    else:
+        port = ensure_port(port, previous=previous, target=target, guided=guided and previous is None)
     if args.defer_start and linux and (args.enable or args.start):
         raise DiagnosticError("Choose either deferred start or --start/--enable")
-    with socket.socket() as probe:
-        # Windows SO_REUSEADDR can bind over a live listener. POSIX uses it so
-        # TIME_WAIT does not look like an occupied port.
-        if os.name != "nt":
-            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            probe.bind(("127.0.0.1", port))
-        except OSError:
-            action = ("Reconcile sessions, inputs and jobs, then stop the registered service before retrying."
-                      if previous else "Free it or choose another port.")
-            raise DiagnosticError(f"Loopback port {port} is unavailable. {action}") from None
+    # The port can be taken after this probe. The packaged installer checks again.
     result = ["--home", str(home), "--projects", str(projects), "--port", str(port), "--guided-record", token]
     if profile == "standalone":
         require_no_mcp_state(home)
     if linux:
         result.extend(("--profile", profile))
         if profile == "docker":
-            _, endpoint, engine = resolve_engine(args, previous or {})
-            if previous and previous.get("dockerHost") not in (None, endpoint):
-                raise DiagnosticError("The selected endpoint differs from the recorded Docker endpoint")
-            result.extend(("--docker-host", endpoint, "--docker-engine", engine))
+            try:
+                _, endpoint, engine = resolve_engine(args, previous or {})
+            except DiagnosticError as error:
+                eligible = previous is None
+                if eligible:
+                    try:
+                        require_no_mcp_state(home)
+                    except DiagnosticError:
+                        eligible = False
+                if not (guided and eligible):
+                    raise
+                say(f"{error}")
+                if not yes_no("Docker is unavailable. Go back to the choices and run without Docker", True):
+                    raise
+                profile = "standalone"
+                result[result.index("--profile") + 1] = profile
+            else:
+                if previous and previous.get("dockerHost") not in (None, endpoint):
+                    raise DiagnosticError("The selected endpoint differs from the recorded Docker endpoint")
+                result.extend(("--docker-host", endpoint, "--docker-engine", engine))
         elif any((args.docker_context, args.docker_host, args.docker_engine)):
             raise DiagnosticError("Docker endpoint and identity options require the Docker profile")
         result.extend(flag for enabled, flag in ((start, "--start"), (login, "--enable"), (linger, "--linger")) if enabled)

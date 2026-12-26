@@ -10,8 +10,15 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if (-not (Get-Command py.exe -ErrorAction SilentlyContinue)) {
-    [Console]::Error.WriteLine('[Install] [Preflight] ERROR Python 3.11 or newer and the Python launcher are required. Install them and rerun this script.')
+foreach ($tool in @('py.exe', 'git', 'rg')) {
+    if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
+        [Console]::Error.WriteLine("[Install] [Preflight] ERROR $tool is required. Install it and check with: Get-Command $tool")
+        exit 127
+    }
+}
+& py.exe -3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)'
+if ($LASTEXITCODE -ne 0) {
+    [Console]::Error.WriteLine('[Install] [Preflight] ERROR Python 3.11 or newer is required. Check with: py.exe -3 --version')
     exit 127
 }
 if ($args.Count -gt 0) {

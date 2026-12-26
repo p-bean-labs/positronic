@@ -1,8 +1,20 @@
 #!/bin/sh
 set -eu
-if ! command -v python3 >/dev/null 2>&1; then
-    echo '[Positronic] [Preflight] ERROR Python 3.11 or newer is required. Install it and rerun this script.' >&2
+refuse() {
+    echo "[Positronic] [Preflight] ERROR $1" >&2
     exit 127
+}
+if ! command -v python3 >/dev/null 2>&1; then
+    refuse 'Python 3.11 or newer is required. Install it and check with: python3 --version'
+fi
+if ! command -v git >/dev/null 2>&1; then
+    refuse 'Git is required. Install it and check with: git --version'
+fi
+if ! command -v rg >/dev/null 2>&1; then
+    refuse 'ripgrep is required. Install it and check with: rg --version'
+fi
+if ! python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)'; then
+    refuse 'Python 3.11 or newer is required. Check with: python3 --version'
 fi
 positronic_bootstrap() {
     cat <<'POSITRONIC_BOOTSTRAP'

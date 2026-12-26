@@ -31,6 +31,7 @@ class InstallationPaths(unittest.TestCase):
     def setUp(self):
         self.account = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.enterContext(patch.dict(os.environ, HOME=str(self.account), USERPROFILE=str(self.account)))
+        self.real_host = positronic_native_guided.host_preflight
         self.host = self.enterContext(patch.object(
             positronic_native_guided, "host_preflight", return_value=("inactive", "no")))
         if os.name == "posix":
@@ -112,12 +113,17 @@ class InstallationPaths(unittest.TestCase):
                 raise TimeoutError
 
             with patch.object(positronic_native_bootstrap, "urlopen", side_effect=fail_download):
-                with self.assertRaises(TimeoutError) as refusal:
+                with self.assertRaises(DiagnosticError) as refusal:
                     positronic_native_bootstrap.run_bootstrap(
-                        args, ["--", "--port", self.port], "install", self.release, {target: self.package}, target, log)
+                        args, ["--", "--port", self.port, "--defer-start"], "install", self.release,
+                        {target: self.package}, target, log)
                 self.assertEqual(log.fail(refusal.exception), 1)
-        self.assertIn("supply a verified local copy with --archive", output.getvalue())
-        self.assertIn("No deployment changes were applied", output.getvalue())
+        text = output.getvalue()
+        self.assertIn("Network is unavailable", text)
+        self.assertIn("supply a verified local copy with --archive", text)
+        self.assertIn(f"sha256sum {self.package['name']}", text)
+        self.assertIn(f"sh install --archive {self.package['name']}", text)
+        self.assertIn("No deployment changes were applied", text)
 
     @unittest.skipUnless(os.name == "posix", "POSIX fresh state can be an existing private directory")
     def test_guided_retries_and_flags_take_the_parent(self):
@@ -197,6 +203,63 @@ class InstallationPaths(unittest.TestCase):
                     self.assertEqual(history.read_text(), "recorded data")
                 if name == "native.json":
                     record.rename(config / "native-removed.json")
+
+    def test_guided_port_retry_keeps_the_other_choices(self):
+        with socket.socket() as busy:
+            busy.bind(("127.0.0.1", 0))
+            occupied = str(busy.getsockname()[1])
+            answers = "customize\n\n\n\n80\n" + occupied + "\n" + self.port + "\n\n\n\n\n"
+            args, console = self.preflight([], answers)
+        self.assertEqual(args["--home"], str(self.account / ".positronic"))
+        self.assertEqual(args["--projects"], str(self.account))
+        self.assertEqual(args["--port"], self.port)
+        self.assertIn("between 1024 and 65535", console)
+        self.assertIn(f"Loopback port {occupied} is unavailable", console)
+        self.assertLess(console.index("Private state directory"), console.index("between 1024 and 65535"))
+
+    def test_recommended_port_retry_keeps_the_recommended_paths(self):
+        with socket.socket() as busy:
+            busy.bind(("127.0.0.1", 4096))
+            args, console = self.preflight([], "\n" + self.port + "\n")
+        self.assertEqual(args["--home"], str(self.account / ".positronic"))
+        self.assertEqual(args["--projects"], str(self.account))
+        self.assertEqual(args["--port"], self.port)
+        self.assertIn("The other recommended choices stay in place.", console)
+        self.assertNotIn("Private state directory", console)
+
+    def test_local_package_and_integrity_are_distinct(self):
+        target = "linux-x86_64"
+        spaced = self.account / "local copy.tar.gz"
+        missing = types.SimpleNamespace(describe=False, verify_only=False, archive=spaced)
+        flags = ["--", "--port", self.port, "--defer-start"]
+        with redirect_stderr(io.StringIO()) as output:
+            log = Diagnostics("Install", target, persist=False, compact=True, show_opening=False)
+            with self.assertRaises(DiagnosticError) as refusal:
+                positronic_native_bootstrap.run_bootstrap(
+                    missing, flags, "install", self.release, {target: self.package}, target, log)
+            self.assertEqual(log.fail(refusal.exception), 1)
+        self.assertIn("was not found", output.getvalue())
+        self.assertIn("sh install --archive " + __import__("shlex").quote(str(spaced)), output.getvalue())
+        self.assertNotIn("Network is unavailable", output.getvalue())
+        spaced.write_bytes(b"not a package")
+        bad = types.SimpleNamespace(describe=False, verify_only=False, archive=spaced)
+        with redirect_stderr(io.StringIO()) as output:
+            log = Diagnostics("Install", target, persist=False, compact=True, show_opening=False)
+            with self.assertRaises(DiagnosticError) as refusal:
+                positronic_native_bootstrap.run_bootstrap(
+                    bad, flags, "install", self.release, {target: self.package}, target, log)
+            self.assertEqual(log.fail(refusal.exception), 1)
+        self.assertIn("failed the integrity check", output.getvalue())
+        self.assertIn(self.package["sha256"], output.getvalue())
+        self.assertIn("sha256sum " + __import__("shlex").quote(str(spaced)), output.getvalue())
+
+    def test_missing_git_names_the_check_for_this_system(self):
+        def which(name):
+            return None if name == "git" else "/usr/bin/" + name
+        with patch.object(positronic_native_guided.shutil, "which", side_effect=which):
+            with self.assertRaises(DiagnosticError) as refusal:
+                self.real_host("linux-x86_64")
+        self.assertIn("git --version", str(refusal.exception))
 
     def test_cancel_and_end_of_input_stop_before_download(self):
         target = "linux-x86_64"

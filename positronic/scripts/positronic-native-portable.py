@@ -1010,6 +1010,9 @@ def install(root, account, active, removed, args, verified, log):
             raise DiagnosticError(f"Expected a regular file: {launcher(root)}")
         raise DiagnosticError("Unregistered launcher or supervisor entry already exists")
     if not previous:
+        if not port_available(args.port):
+            raise DiagnosticError(
+                f"Loopback port {args.port} is unavailable. Free it or choose another port and rerun the installer.")
         empty_state(home)
         if WINDOWS and os.path.lexists(home):
             raise DiagnosticError("Choose a new state path so the installer can apply a private Windows ACL")
@@ -1065,7 +1068,8 @@ def install(root, account, active, removed, args, verified, log):
     record(pending, journal)
     log.state = "The supervisor, launcher or database may require reconciliation."
     log.emit("INFO", f"Installation journal: {pending}. Database backup: {backup}.", visible=False)
-    log.next_action = "Use the diagnostic log and the installation guide to reconcile the supervisor before retrying."
+    log.next_action = ("Continue the installation already started. Read the private diagnostic log and reconcile the "
+                       "supervisor before running the installer again.")
     try:
         if not previous:
             atomic(home / "opencode.jsonc", (destination / "opencode.jsonc").read_bytes())
@@ -1088,14 +1092,19 @@ def install(root, account, active, removed, args, verified, log):
     except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError, KeyboardInterrupt):
         failed_stage = log.stage
         log.begin("Recovery", "Removing the candidate supervisor and restoring the previous deployment.")
-        log.state = "Recovery interrupted. Supervisor registration, launcher and database require reconciliation."
+        log.state = ("Recovery did not finish. The deployment needs reconciliation before another install. "
+                     "Supervisor registration, launcher and database require reconciliation.")
+        log.next_action = ("Continue the recovery already started. Read the private diagnostic log before "
+                           "running the installer again.")
         # Leave activationPending in the journal until rollback finishes. Clearing it
         # first made a failed rollback impossible to reconcile or resume.
         rollback_install(root, account, active, removed, journal)
         log.done("Recovery completed. Previous registration and available database state restored.")
         log.stage = failed_stage
-        log.state = "Recovery completed. The service is stopped. Staged release files may remain."
-        log.next_action = "Correct the reported issue before retrying. Run positronic start to start a restored deployment."
+        log.state = ("Recovery completed. The previous deployment was restored and the service is stopped. "
+                     "Staged release files may remain.")
+        log.next_action = ("Read the private diagnostic log. The service is stopped. "
+                           "Run positronic start only after correcting the failure.")
         raise
     if not args.defer_start:
         log.next_action = f"Run {launcher(root)} with reconcile-activation while the verified service is running."

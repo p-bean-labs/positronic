@@ -4,6 +4,7 @@ import argparse
 import os
 import platform
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -15,6 +16,32 @@ from urllib.request import urlopen
 from positronic_native_diagnostics import DiagnosticError, DiagnosticParser, Diagnostics
 from positronic_native_guided import preflight
 from positronic_native_package import INSTALLERS, digest, extract, verify
+
+
+def shell_quote(value, target):
+    text = str(value)
+    if target == "windows-x64":
+        return "'" + text.replace("'", "''") + "'"
+    return shlex.quote(text)
+
+
+def archive_retry(target, path, flag, sha256, *, kind):
+    """Copyable check and retry for the package that belongs to this version and target."""
+    quoted = shell_quote(path, target)
+    if target == "windows-x64":
+        check = f"Get-FileHash -Algorithm SHA256 -LiteralPath {quoted}"
+        retry = f".\\install.ps1 {flag} {quoted}"
+    else:
+        check = f"sha256sum {quoted}"
+        retry = f"sh install {flag} {quoted}"
+    if kind == "missing":
+        return (f"The local package was not found. Expected {Path(path).name}. "
+                f"Place that file and retry with the same integrity checks: {retry}")
+    if kind == "integrity":
+        return (f"The package failed the integrity check. Expected SHA-256 {sha256}. "
+                f"Check the local copy with {check} and retry with the same checks: {retry}")
+    return (f"Network is unavailable. Check network access or supply a verified local copy with {flag}, then retry. "
+            f"Package {Path(path).name}. Expected SHA-256 {sha256}. Check with {check}. Retry: {retry}")
 
 
 def bootstrap(release_identity, packages, operation="install"):
@@ -81,16 +108,24 @@ def run_bootstrap(args, options, operation, release_identity, packages, target, 
                   f"Downloading {package['name']} (60s network inactivity timeout).",
                   compact_message="Reading the local package." if args.archive else "Downloading Positronic.")
         archive_flag = "-Archive" if target == "windows-x64" else "--archive"
-        log.next_action = f"Check network access or supply a verified local copy with {archive_flag}, then retry."
+        local_copy = package["name"] if args.archive is None else str(args.archive)
+        log.next_action = archive_retry(target, local_copy, archive_flag, package["sha256"], kind="network")
         if args.archive:
+            if not Path(args.archive).is_file():
+                log.next_action = archive_retry(target, local_copy, archive_flag, package["sha256"], kind="missing")
+                raise DiagnosticError(f"Local package was not found: {package['name']}")
             shutil.copyfile(args.archive, archive)
         else:
-            with urlopen(url, timeout=60) as response, archive.open("wb") as output:
-                shutil.copyfileobj(response, output)
+            try:
+                with urlopen(url, timeout=60) as response, archive.open("wb") as output:
+                    shutil.copyfileobj(response, output)
+            except OSError as error:
+                raise DiagnosticError(
+                    f"Network is unavailable. The package {package['name']} was not downloaded.") from error
         log.done("Archive staged.")
         log.begin("Integrity", "Checking archive SHA-256 before extracting and verifying the inventory.",
                   compact_message="Verifying and extracting the package.")
-        log.next_action = "Obtain a fresh archive for the displayed version and verify its SHA-256 before retrying."
+        log.next_action = archive_retry(target, local_copy, archive_flag, package["sha256"], kind="integrity")
         if digest(archive) != package["sha256"]:
             raise DiagnosticError("Package SHA-256 differs from the pinned release")
         payload = extract(archive, Path(work) / "extracted", target)
