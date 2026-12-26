@@ -244,12 +244,16 @@ corresponde ao estado da operação e funciona no shell indicado.
 
 ## Etapa 3 — Apresentar progresso legível em português e inglês
 
-- [ ] Reaproveitar as etapas do bootstrap e do instalador empacotado para
+- [x] Reaproveitar as etapas do bootstrap e do instalador empacotado para
   formar uma única sequência. Emitir cada etapa antes da espera, da
   verificação dos requisitos até a confirmação de prontidão. Em download
   demorado, atualizar a indicação de progresso em intervalos moderados.
   Exibir volume ou percentual somente quando houver dados suficientes.
-- [ ] Oferecer português do Brasil e inglês para prompts, resumo, erros e
+  **Feito em 2026-12-26.** A sequência compacta vai da verificação do
+  computador até a prontidão. O download emite volume, e percentual só com
+  `Content-Length`, no máximo a cada dois segundos e depois de 64 KiB, em
+  linhas novas.
+- [x] Oferecer português do Brasil e inglês para prompts, resumo, erros e
   recusas dos scripts de entrada. Na primeira entrega, detectar o idioma
   a partir de `LC_ALL`, `LC_MESSAGES` ou `LANG` em POSIX e do idioma de
   interface no PowerShell. Reconhecer variantes como `pt_BR.UTF-8` e `pt-BR`
@@ -258,11 +262,18 @@ corresponde ao estado da operação e funciona no shell indicado.
   Aceitar as respostas do idioma exibido e preservar `yes` e `no` quando
   aplicáveis. Manter nomes de comandos e parâmetros, códigos de saída e
   diagnósticos técnicos estáveis.
-- [ ] Conferir a inclusão das mensagens no asset gerado e no pacote. Testar
+  **Feito em 2026-12-26.** `POSITRONIC_LANGUAGE` segue do script de entrada
+  para o processo empacotado. Inglês permanece o padrão. `sim`/`não` valem
+  junto com `yes`/`no`.
+- [x] Conferir a inclusão das mensagens no asset gerado e no pacote. Testar
   acentos e substituição de valores em Bash, Zsh e PowerShell. Exercer saída
   em terminal estreito, `NO_COLOR`, `TERM=dumb`, stderr redirecionado e
   captura de stdout com o terminal de perguntas ativo. Exibir texto
   legível sem depender de cor, ícones ou movimentação do cursor.
+  **Feito em 2026-12-26.** O asset `install` e o payload do `install.ps1`
+  contêm as frases em português. Bash e Zsh imprimem o acento. Não há
+  `pwsh` nesta máquina; o modelo PowerShell foi conferido no texto gerado.
+  `NO_COLOR` e `TERM=dumb` saem sem cor nem retorno de carro.
 
 **Saída da etapa.** Os dois idiomas percorrem a mesma instalação, inclusive
 em recusas iniciais e saídas de suporte. Os testes confirmam a compatibilidade
@@ -375,6 +386,18 @@ respeito à distribuição ou ao ciclo de vida da instalação.
 - **2026-12-26 — macOS e Windows.** A qualificação nesses sistemas foi
   concluída por decisão do operador. Não há acesso a Mac Apple Silicon nem
   a Windows 11. O piloto Linux via SSH permanece aberto.
+- **2026-12-26 — Etapa 3.** O progresso compacto reúne requisitos, download,
+  integridade, serviço e prontidão. O download lento informa bytes e, quando
+  o tamanho é conhecido, o percentual, sem mover o cursor. Português do
+  Brasil e inglês cobrem prompts guiados, resumo, erros de rede, pacote e
+  porta, e as recusas de Python, Git e ripgrep. A detecção usa `LC_ALL`,
+  `LC_MESSAGES` e `LANG`, e a cultura de interface no PowerShell. O bootstrap
+  exporta `POSITRONIC_LANGUAGE` para o instalador empacotado. Respostas
+  `sim`/`não` e `yes`/`no` são aceitas. Nomes de flags, códigos de saída e
+  linhas técnicas do log permanecem estáveis. Evidência do checkout:
+  `native-bootstrap-console-test.py` (18 testes), `native-messages-test.py`
+  (12) e `native-port-probe-test.py`. Bash e Zsh conferiram o acento. Não há
+  PowerShell instalado. Não houve ensaio na conta `plan31`.
 - **2026-12-26 — Etapa 2.** A instalação nova guiada repete só a porta
   inválida ou ocupada e mantém as outras escolhas. A porta 4096 ocupada no
   percurso recomendado pede outra porta sem reabrir os caminhos. A

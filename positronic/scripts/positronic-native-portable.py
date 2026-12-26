@@ -28,7 +28,7 @@ from positronic_native_choices import check_record, empty_state, projects_path, 
 from positronic_native_diagnostics import (
     ALREADY_REMOVED, ALREADY_REMOVED_SERVICE, PRESERVED_INSTALL, PRESERVED_REMOVAL, REMOVED_INSTALL, ROOT_INSTALL,
     DiagnosticError, DiagnosticParser, Diagnostics, install_service, public_failure, removal_messages,
-    posix_launcher_guidance, restrict_windows_directory, tui_commands,
+    posix_launcher_guidance, restrict_windows_directory, text, tui_commands, use_language,
 )
 from positronic_native_activation import (
     ACTIVATION_NEXT, ACTIVATION_REMAINS, activation, observe_activation, read_activation,
@@ -597,7 +597,8 @@ def start(root, supervisor, settings, log=None):
             if log:
                 log.done("The supervisor accepted the start.")
                 log.begin("Readiness", "Waiting up to 30s for the registered service and expected version.",
-                          compact_message="Checking service health and version.")
+                          compact_message=text("Checking whether Positronic is ready.",
+                                              "Verificando se o Positronic está pronto."))
             wait_for(lambda: health(settings, supervisor), "The registered supervisor did not own a ready server")
     if log:
         log.done("Service is ready.")
@@ -1684,6 +1685,7 @@ def main(log):
 
 
 if __name__ == "__main__":
+    use_language()
     action = sys.argv[1] if len(sys.argv) > 1 else ""
     log = (Diagnostics(action.capitalize(), TARGET, persist=not any(flag in sys.argv for flag in ("-h", "--help")),
                        compact=action == "install", show_opening=action != "install")

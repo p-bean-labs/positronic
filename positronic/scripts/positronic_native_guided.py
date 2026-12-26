@@ -14,7 +14,7 @@ import sys
 from positronic_native_choices import new_state_path, projects_path, record_bytes, recorded_deployment, record_token
 from positronic_native_diagnostics import (
     PRESERVED_INSTALL, REMOVED_INSTALL, ROOT_INSTALL, DiagnosticError, DiagnosticParser, install_service,
-    installation_paths, linux_startup_rows,
+    installation_paths, linux_startup_rows, text,
 )
 from positronic_native_docker import require_no_mcp_state, resolve_engine
 
@@ -93,10 +93,13 @@ def prompt(label, default):
 
 def yes_no(label, default):
     while True:
-        choice = prompt(label + " (yes/no)", "yes" if default else "no").lower()
-        if choice in ("yes", "y", "no", "n"):
-            return choice in ("yes", "y")
-        print("Enter yes or no.", file=sys.stderr)
+        shown = text("yes" if default else "no", "sim" if default else "não")
+        choice = prompt(label + text(" (yes/no)", " (sim/não)"), shown).lower()
+        if choice in ("yes", "y", "sim", "s"):
+            return True
+        if choice in ("no", "n", "não", "nao"):
+            return False
+        print(text("Enter yes or no.", "Digite sim ou não. yes e no também valem."), file=sys.stderr)
 
 
 def prerequisite_check(tool, target):
@@ -126,14 +129,21 @@ def port_refusal(port, *, previous, target):
     if previous:
         check = (f" Check with: systemctl --user status {UNIT}"
                  if target == "linux-x86_64" else " Check the registered service before retrying.")
-        return (f"Loopback port {port} is unavailable. Identify the registered service using it "
-                f"and stop that service before retrying.{check}")
-    return f"Loopback port {port} is unavailable. Free it or choose another port."
+        return text(
+            f"Loopback port {port} is unavailable. Identify the registered service using it "
+            f"and stop that service before retrying.{check}",
+            f"A porta local {port} está indisponível. Identifique o serviço registrado que a usa "
+            f"e pare esse serviço antes de tentar de novo.{check}")
+    return text(
+        f"Loopback port {port} is unavailable. Free it or choose another port.",
+        f"A porta local {port} está indisponível. Libere essa porta ou escolha outra.")
 
 
 def ensure_port(port, *, previous, target, guided):
     if not re.fullmatch(r"[0-9]{4,5}", str(port)) or not 1024 <= int(port) <= 65535:
-        message = "Choose an unprivileged loopback port between 1024 and 65535."
+        message = text(
+            "Choose an unprivileged loopback port between 1024 and 65535.",
+            "Escolha uma porta local sem privilégio entre 1024 e 65535.")
         if not guided:
             message += " Set --port to another port and retry." if target != "windows-x64" else " Set -Port and retry."
         raise DiagnosticError(message)
@@ -148,7 +158,7 @@ def ensure_port(port, *, previous, target, guided):
 def choose_port(default, *, previous, target):
     """Ask again without discarding the other guided choices."""
     while True:
-        value = prompt("Loopback port", default)
+        value = prompt(text("Loopback port", "Porta local"), default)
         try:
             return ensure_port(value, previous=previous, target=target, guided=True)
         except DiagnosticError as error:
@@ -163,13 +173,26 @@ def say(text):
 
 def menu(default, allowed):
     """One screen. Enter accepts the default. Cancel stops before download."""
+    labels = {
+        "install": text("Install", "Instalar"),
+        "customize": text("Customize", "Personalizar"),
+        "cancel": text("Cancel", "Cancelar"),
+    }
+    accepted = {}
+    for key in allowed:
+        accepted[key] = allowed[key]
+        accepted[labels[key].lower()] = allowed[key]
+    accepted.update({"instalar": "install", "personalizar": "customize", "cancelar": "cancel",
+                     "install": "install", "customize": "customize", "cancel": "cancel"})
     while True:
-        answer = prompt("Choice", default).lower()
-        if answer in allowed:
-            if allowed[answer] == "cancel":
+        answer = prompt(text("Choice", "Escolha"), labels[default.lower()]).lower()
+        if answer in accepted and accepted[answer] in allowed.values():
+            if accepted[answer] == "cancel":
                 raise KeyboardInterrupt
-            return allowed[answer]
-        print("Enter " + ", ".join(dict.fromkeys(allowed)) + ", or Cancel.", file=sys.stderr)
+            return accepted[answer]
+        print(text(
+            "Enter " + ", ".join(dict.fromkeys(allowed)) + ", or Cancel.",
+            "Digite " + ", ".join(dict.fromkeys(allowed)) + " ou Cancelar."), file=sys.stderr)
 
 
 def choose_path(label, default, validate, *, guided, flag):
@@ -269,11 +292,14 @@ def preflight(target, version, commit, package, options, log):
             raise DiagnosticError("The recorded state directory is missing or redirected. Follow the recovery guide")
         projects_path(projects, home)
         if guided:
-            say("This account already has Positronic settings. They will be reused.")
+            say(text("This account already has Positronic settings. They will be reused.",
+                     "Esta conta já tem ajustes do Positronic. Eles serão reutilizados."))
             say(installation_paths(home, projects))
-            say(f"Loopback port: {port}. Profile: {profile}.")
-            say(f"Preserved: {PRESERVED_INSTALL}")
-            say("Press Enter to install again with the recorded settings.")
+            say(text(f"Loopback port: {port}. Profile: {profile}.",
+                     f"Porta local: {port}. Perfil: {profile}."))
+            say(text(f"Preserved: {PRESERVED_INSTALL}", f"Preservado: {PRESERVED_INSTALL}"))
+            say(text("Press Enter to install again with the recorded settings.",
+                     "Pressione Enter para instalar de novo com os ajustes registrados."))
             menu("Install", {"install": "install", "cancel": "cancel"})
         start = not args.defer_start and (not linux or args.start or args.enable or guided)
         login = args.enable if linux else args.login
@@ -304,31 +330,44 @@ def preflight(target, version, commit, package, options, log):
             recommended_projects = account
             recommended_error = error
         linger_on = linux and linger_state == "yes"
-        say("Positronic will be installed for this account and run on this machine.")
-        say("Connect a provider later, inside Positronic, with /connect.")
+        say(text("Positronic will be installed for this account and run on this machine.",
+                 "O Positronic será instalado nesta conta e vai rodar nesta máquina."))
+        say(text("Connect a provider later, inside Positronic, with /connect.",
+                 "Conecte um provedor depois, dentro do Positronic, com /connect."))
         say(installation_paths(recommended_home, recommended_projects))
-        say("Loopback port: 4096. Profile: standalone.")
-        say("The service will start after installation.")
+        say(text("Loopback port: 4096. Profile: standalone.",
+                 "Porta local: 4096. Perfil: standalone."))
+        say(text("The service will start after installation.",
+                 "O serviço vai iniciar depois da instalação."))
         if linux:
             effect = dict(linux_startup_rows(running=True, login=False, linger=linger_on))
-            say(f"After your last login ends: {effect['After SSH disconnect']}.")
-            say(f"After reboot: {effect['After reboot']}.")
+            say(text(f"After your last login ends: {effect['After SSH disconnect']}.",
+                     f"Depois que o último login terminar: {effect['After SSH disconnect']}."))
+            say(text(f"After reboot: {effect['After reboot']}.",
+                     f"Depois de reiniciar: {effect['After reboot']}."))
             if linger_on:
-                say("Lingering is already enabled for this account and will stay on.")
+                say(text("Lingering is already enabled for this account and will stay on.",
+                         "O lingering já está ativado nesta conta e vai continuar ativado."))
             else:
-                say("Automatic startup is off. Lingering is off.")
+                say(text("Automatic startup is off. Lingering is off.",
+                         "O início automático está desligado. O lingering está desligado."))
         else:
-            say(f"State directory: {recommended_home}.")
-            say("Start at sign-in is off. Customize to turn it on.")
+            say(text(f"State directory: {recommended_home}.",
+                     f"Diretório de dados: {recommended_home}."))
+            say(text("Start at sign-in is off. Customize to turn it on.",
+                     "O início no login está desligado. Personalize para ligá-lo."))
         actions = {"customize": "customize", "cancel": "cancel"}
         if recommended_error:
             say(f"{recommended_error}.")
-            say("The recommended configuration is not available. Press Enter to customize.")
+            say(text("The recommended configuration is not available. Press Enter to customize.",
+                     "A configuração recomendada não está disponível. Pressione Enter para personalizar."))
             selected = menu("Customize", actions)
         else:
             actions = {"install": "install", **actions}
-            say("Install with the recommended configuration, Customize, or Cancel.")
-            say("Press Enter to install with the recommended configuration.")
+            say(text("Install with the recommended configuration, Customize, or Cancel.",
+                     "Instalar com a configuração recomendada, Personalizar ou Cancelar."))
+            say(text("Press Enter to install with the recommended configuration.",
+                     "Pressione Enter para instalar com a configuração recomendada."))
             selected = menu("Install", actions)
         if selected == "install":
             home, projects, profile = recommended_home, recommended_projects, "standalone"
@@ -336,43 +375,56 @@ def preflight(target, version, commit, package, options, log):
             try:
                 port = ensure_port(4096, previous=None, target=target, guided=True)
             except DiagnosticError as error:
-                say(f"{error} The other recommended choices stay in place.")
+                say(text(f"{error} The other recommended choices stay in place.",
+                         f"{error} As outras escolhas recomendadas permanecem."))
                 port = choose_port("4096", previous=None, target=target)
         else:
             home = choose_path(
-                "Private state directory", default_home,
+                text("Private state directory", "Diretório privado de dados"), default_home,
                 lambda value: new_state_path(account, value, None if linux else root),
                 guided=True, flag="-StateDirectory" if windows else "--home")
             projects = choose_path(
-                "Projects directory (must be named Projects)", account / "Projects",
+                text("Projects directory (must be named Projects)",
+                     "Diretório de projetos (precisa se chamar Projects)"), account / "Projects",
                 lambda value: projects_path(value, home, root, destination=True),
                 guided=True, flag="-Projects" if windows else "--projects")
             if linux:
-                profile = prompt("Run on this machine without Docker, or use Docker? (standalone/docker)", "standalone")
+                profile = prompt(text(
+                    "Run on this machine without Docker, or use Docker? (standalone/docker)",
+                    "Rodar nesta máquina sem Docker, ou usar Docker? (standalone/docker)"), "standalone")
             else:
                 profile = "standalone"
             port = choose_port("4096", previous=previous, target=target)
             if linux:
-                say("Automatic startup also starts the service now.")
-                say("With lingering off, the service may stop after your last login ends and does not start at boot.")
-                say("With lingering on, it keeps running after the last login. "
-                    "With automatic startup as well, it starts at boot.")
-                login = yes_no("Start automatically when you log in? This also starts the service now", False)
+                say(text("Automatic startup also starts the service now.",
+                         "O início automático também inicia o serviço agora."))
+                say(text("With lingering off, the service may stop after your last login ends and does not start at boot.",
+                         "Com o lingering desligado, o serviço pode parar quando o último login terminar e não inicia ao ligar."))
+                say(text("With lingering on, it keeps running after the last login. "
+                         "With automatic startup as well, it starts at boot.",
+                         "Com o lingering ligado, ele continua depois do último login. "
+                         "Com o início automático também, ele inicia ao ligar."))
+                login = yes_no(text("Start automatically when you log in? This also starts the service now",
+                                    "Iniciar automaticamente quando você entrar? Isso também inicia o serviço agora"), False)
                 if linger_on:
-                    say("Lingering is already enabled and will stay on.")
+                    say(text("Lingering is already enabled and will stay on.",
+                             "O lingering já está ativado e vai continuar ativado."))
                     linger = False
                 else:
-                    linger = yes_no("Keep running after your last login ends", False)
-                start = True if login else yes_no("Start the service now", True)
+                    linger = yes_no(text("Keep running after your last login ends",
+                                         "Continuar em execução depois que o último login terminar"), False)
+                start = True if login else yes_no(text("Start the service now", "Iniciar o serviço agora"), True)
             else:
-                login = yes_no("Start automatically at sign-in", False)
-                start = yes_no("Start the service now", True)
+                login = yes_no(text("Start automatically at sign-in", "Iniciar automaticamente no login"), False)
+                start = yes_no(text("Start the service now", "Iniciar o serviço agora"), True)
                 linger = False
-            say("Review the choices before installing.")
+            say(text("Review the choices before installing.",
+                     "Revise as escolhas antes de instalar."))
             say(installation_paths(home, projects))
             say(install_service(
                 starts=start, login=login, linger=(linger or linger_on) if linux else None))
-            say("Press Enter to install with these choices.")
+            say(text("Press Enter to install with these choices.",
+                     "Pressione Enter para instalar com estas escolhas."))
             menu("Install", {"install": "install", "cancel": "cancel"})
     if profile not in ("standalone", "docker") or (profile == "docker" and not linux):
         raise DiagnosticError("Select standalone. The Docker profile is available through this installer on Linux only")
@@ -401,7 +453,9 @@ def preflight(target, version, commit, package, options, log):
                 if not (guided and eligible):
                     raise
                 say(f"{error}")
-                if not yes_no("Docker is unavailable. Go back to the choices and run without Docker", True):
+                if not yes_no(text(
+                        "Docker is unavailable. Go back to the choices and run without Docker",
+                        "O Docker está indisponível. Voltar às escolhas e rodar sem Docker"), True):
                     raise
                 profile = "standalone"
                 result[result.index("--profile") + 1] = profile

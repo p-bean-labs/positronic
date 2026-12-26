@@ -22,6 +22,38 @@ class DiagnosticError(ValueError):
 ROOT_INSTALL = "Installing as root is unsupported. Sign in with your regular account and run the installer without sudo."
 
 
+def preferred_language():
+    """pt-BR from the process environment, otherwise English.
+
+    POSIX uses LC_ALL, then LC_MESSAGES, then LANG. An explicit
+    POSITRONIC_LANGUAGE wins so the packaged installer matches the bootstrap.
+    """
+    forced = os.environ.get("POSITRONIC_LANGUAGE", "").lower().replace("-", "_")
+    if forced.startswith("pt"):
+        return "pt"
+    if forced.startswith("en") or forced in ("c", "posix"):
+        return "en"
+    for key in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        value = os.environ.get(key, "").lower().replace("-", "_")
+        if not value or value in ("c", "posix"):
+            continue
+        token = value.split(".", 1)[0]
+        return "pt" if token.startswith("pt") else "en"
+    return "en"
+
+
+def use_language(language=None):
+    """Publish the language for this process and its installer child."""
+    if language not in ("pt", "en"):
+        language = preferred_language()
+    os.environ["POSITRONIC_LANGUAGE"] = language
+    return language
+
+
+def text(english, portuguese):
+    return portuguese if preferred_language() == "pt" else english
+
+
 def public_failure(error):
     """Return a terminal line that does not include an exception payload.
 
@@ -145,17 +177,21 @@ def install_service(*, starts, login, linger=None, preserve_startup=False):
     ``linger`` instead.
     """
     parts = [
-        "The service must already be stopped.",
-        "The service will start after installation." if starts else "Service start is deferred.",
+        text("The service must already be stopped.", "O serviço precisa já estar parado."),
+        text("The service will start after installation.", "O serviço vai iniciar depois da instalação.")
+        if starts else text("Service start is deferred.", "A partida do serviço fica adiada."),
     ]
     if preserve_startup:
         parts.append(
-            "Login startup and lingering stay as recorded." if linger is not None
-            else "Login startup stays as recorded.")
+            text("Login startup and lingering stay as recorded.",
+                 "O início no login e o lingering permanecem como registrados.") if linger is not None
+            else text("Login startup stays as recorded.", "O início no login permanece como registrado."))
     else:
-        parts.append("Login startup will be enabled." if login else "Login startup is disabled.")
+        parts.append(text("Login startup will be enabled.", "O início no login será ativado.") if login
+                     else text("Login startup is disabled.", "O início no login está desativado."))
         if linger is not None:
-            parts.append("Lingering will be enabled." if linger else "Lingering is disabled.")
+            parts.append(text("Lingering will be enabled.", "O lingering será ativado.") if linger
+                         else text("Lingering is disabled.", "O lingering está desativado."))
     return " ".join(parts)
 
 
@@ -199,7 +235,10 @@ def removal_messages(purge):
 
 
 def installation_paths(state, projects):
-    return f"State: {state}. Projects directory: {Path(projects) / 'Projects'}."
+    projects_dir = Path(projects) / "Projects"
+    return text(
+        f"State: {state}. Projects directory: {projects_dir}.",
+        f"Dados: {state}. Diretório de projetos: {projects_dir}.")
 
 
 def posix_launcher_guidance(log, launcher, *, ssh=False):
@@ -250,10 +289,11 @@ def tui_commands(log, *, first, start=None):
         log.emit("INFO", "Start the service")
         log.emit("INFO", f"  {start}")
         log.emit("INFO", "")
-    log.emit("INFO", "Open Positronic")
+    log.emit("INFO", text("Open Positronic", "Abra o Positronic"))
     log.emit("INFO", "  positronic")
     if first:
-        log.emit("INFO", "Use /connect to configure your provider.")
+        log.emit("INFO", text("Use /connect to configure your provider.",
+                              "Use /connect para configurar seu provedor."))
 
 
 class Diagnostics:
@@ -372,14 +412,45 @@ class Diagnostics:
     def install_result(self, version, state, projects, *, running, login, linger=None):
         self.stage = "Summary"
         self.emit("INFO", "")
-        self.emit("INFO", f"Positronic {display_version(version)} is {'ready' if running else 'prepared'}")
+        ready = "ready" if running else "prepared"
+        self.emit("INFO", text(
+            f"Positronic {display_version(version)} is {ready}",
+            f"O Positronic {display_version(version)} {'está pronto' if running else 'foi preparado'}"))
+        policy = {"Enabled": "Ativado", "Disabled": "Desativado",
+                  "Check effective policy": "Confira a política efetiva"}
         rows = [
-            ("Service", "Running and healthy" if running else "Start deferred"),
-            ("Automatic startup", startup_label(login)),
+            (text("Service", "Serviço"),
+             text("Running and healthy" if running else "Start deferred",
+                  "Em execução e saudável" if running else "Partida adiada")),
+            (text("Automatic startup", "Início automático"),
+             text(startup_label(login), policy[startup_label(login)])),
         ]
         if self.target == "linux-x86_64":
-            rows.extend(linux_startup_rows(running=running, login=login, linger=linger))
-        rows.extend((("State", state), ("Projects directory", Path(projects) / "Projects")))
+            translated = {
+                "Lingering": "Lingering",
+                "After SSH disconnect": "Depois de encerrar o SSH",
+                "After reboot": "Depois de reiniciar",
+                "Keeps running": "Continua em execução",
+                "May stop after your last login ends": "Pode parar quando o último login terminar",
+                "Keeps running once started": "Continua em execução depois de iniciado",
+                "Once started, may stop after your last login ends":
+                    "Depois de iniciado, pode parar quando o último login terminar",
+                "Check the account's lingering policy with loginctl":
+                    "Confira o lingering da conta com loginctl",
+                "Check the user unit and lingering policy":
+                    "Confira a unidade de usuário e o lingering",
+                "Start manually": "Inicie manualmente",
+                "Starts at boot": "Inicia no boot",
+                "Starts when the user manager starts, usually at next login":
+                    "Inicia quando o gerenciador de usuário iniciar, em geral no próximo login",
+            }
+            for label, value in linux_startup_rows(running=running, login=login, linger=linger):
+                shown = policy.get(value, translated.get(value, value))
+                rows.append((text(label, translated.get(label, label)), text(value, shown)))
+        rows.extend((
+            (text("State", "Dados"), state),
+            (text("Projects directory", "Diretório de projetos"), Path(projects) / "Projects"),
+        ))
         for label, value in rows:
             self.emit("INFO", f"  {label:22} {value}")
         self.emit("INFO", "")

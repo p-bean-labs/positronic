@@ -23,7 +23,7 @@ sys.dont_write_bytecode = True
 
 from positronic_native_diagnostics import (
     PRESERVED_INSTALL, REMOVED_INSTALL, ROOT_INSTALL, DiagnosticError, DiagnosticParser, Diagnostics, install_service,
-    posix_launcher_guidance, tui_commands,
+    posix_launcher_guidance, text, tui_commands, use_language,
 )
 from positronic_native_choices import check_record, new_state_path, projects_path
 from positronic_native_docker import require_no_mcp_state, resolve_engine
@@ -521,13 +521,14 @@ def install(args, account, root, log):
                         boot=recorded_boot, linger=recorded_linger,
                     )).encode(), 0o600)
                 log.begin("Service", f"Starting {UNIT} (command timeout 180s).",
-                          compact_message="Starting the user service.")
+                          compact_message=text("Starting the user service.", "Iniciando o serviço."))
                 started = True
                 with activation_permit(root / ".install.lock"):
                     run(*SYSTEMCTL, "start", UNIT)
                 log.done("Service start accepted.")
                 log.begin("Readiness", "Checking the local service health and version (command timeout 180s).",
-                          compact_message="Checking service health and version.")
+                          compact_message=text("Checking whether Positronic is ready.",
+                                              "Verificando se o Positronic está pronto."))
                 health = json.loads(run("/usr/bin/python3", destination / "positronic-serve-native.py", config_path, "health"))
                 if str(health["pid"]) != run(*SYSTEMCTL, "show", UNIT, "-p", "MainPID", "--value"):
                     raise DiagnosticError("Healthy authority does not match the native unit")
@@ -779,6 +780,7 @@ def interrupt(_signal, _frame):
 
 
 if __name__ == "__main__":
+    use_language()
     log = Diagnostics("Upgrade" if "--upgrade" in sys.argv else "Install", "linux-x86_64",
                       persist=not any(flag in sys.argv for flag in ("-h", "--help")),
                       compact=True, show_opening=False)

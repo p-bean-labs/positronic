@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """Exercise native bootstrap preflight and the Windows console handoff."""
 from contextlib import redirect_stderr
+import base64
 import io
 import json
 import os
+import re
+import zlib
+import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import types
@@ -260,6 +265,114 @@ class InstallationPaths(unittest.TestCase):
             with self.assertRaises(DiagnosticError) as refusal:
                 self.real_host("linux-x86_64")
         self.assertIn("git --version", str(refusal.exception))
+
+    def test_language_progress_and_plain_text(self):
+        from positronic_native_diagnostics import preferred_language, text
+        saved = os.environ.pop("POSITRONIC_LANGUAGE", None)
+        try:
+            with patch.dict(os.environ, {"LC_ALL": "pt_BR.UTF-8", "LC_MESSAGES": "en_US.UTF-8", "LANG": "en_US.UTF-8"}):
+                self.assertEqual(preferred_language(), "pt")
+            with patch.dict(os.environ, {"LC_ALL": "", "LC_MESSAGES": "pt-BR", "LANG": ""}):
+                self.assertEqual(preferred_language(), "pt")
+            with patch.dict(os.environ, {"LC_ALL": "", "LC_MESSAGES": "", "LANG": "fr_FR.UTF-8"}):
+                self.assertEqual(preferred_language(), "en")
+            with patch.dict(os.environ, {"LC_ALL": "", "LC_MESSAGES": "", "LANG": ""}):
+                self.assertEqual(preferred_language(), "en")
+        finally:
+            if saved is not None:
+                os.environ["POSITRONIC_LANGUAGE"] = saved
+        with patch.dict(os.environ, {"POSITRONIC_LANGUAGE": "pt", "NO_COLOR": "1", "TERM": "dumb"}):
+            with redirect_stderr(Terminal()) as output:
+                log = Diagnostics("Install", "linux-x86_64", persist=False, compact=True, show_opening=False)
+                log.install_result("0.1.1", "/dados", "/projetos", running=True, login=False, linger=False)
+                log.begin("Download", "waiting", compact_message=text(
+                    "Downloading Positronic.", "Baixando o Positronic."))
+            shown = output.getvalue()
+        self.assertIn("O Positronic 0.1.1 está pronto", shown)
+        self.assertIn("Baixando o Positronic.", shown)
+        self.assertNotIn("\x1b[", shown)
+        self.assertNotIn("\r", shown)
+        guided, console = self.preflight([], "\n")
+        self.assertIn("Choice [Install]:", console)
+        self.assertEqual(guided["--home"], str(self.account / ".positronic"))
+        with patch.dict(os.environ, {"POSITRONIC_LANGUAGE": "pt", "NO_COLOR": "1", "TERM": "dumb"}):
+            portuguese, shown = self.preflight([], "\n")
+        self.assertIn("Escolha [Instalar]:", shown)
+        self.assertIn("Pressione Enter para instalar com a configuração recomendada.", shown)
+        self.assertNotIn("\x1b[", shown)
+        self.assertEqual(portuguese["--home"], str(self.account / ".positronic"))
+
+    def test_download_progress_uses_length_without_cursor_motion(self):
+        target = "linux-x86_64"
+        body = bytearray(b"x" * (128 * 1024))
+
+        class Response:
+            headers = {"Content-Length": str(len(body))}
+
+            def read(self, size):
+                nonlocal body
+                chunk = bytes(body[:size])
+                del body[:size]
+                return chunk
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        clock = {"now": 0.0}
+
+        def monotonic():
+            clock["now"] += 3
+            return clock["now"]
+
+        with redirect_stderr(io.StringIO()) as output, patch.object(
+                positronic_native_bootstrap.time, "monotonic", monotonic):
+            log = Diagnostics("Install", target, persist=False, compact=True, show_opening=False)
+            log.begin("Download", "waiting", compact_message="Downloading Positronic.")
+            with patch.object(positronic_native_bootstrap, "urlopen", return_value=Response()):
+                positronic_native_bootstrap.download_archive("https://example.invalid/pkg",
+                                                             self.account / "pkg.bin", log, 60)
+        text = output.getvalue()
+        self.assertIn("Download: Downloading Positronic.", text)
+        self.assertLess(text.index("Download:"), text.index("bytes"))
+        self.assertIn("131072 bytes (100%).", text)
+        self.assertNotIn("\r", text)
+        self.assertNotIn("\x1b[", text)
+
+    def test_generated_asset_keeps_both_languages(self):
+        import importlib.util
+        scripts = Path(__file__).parents[1] / "scripts"
+        spec = importlib.util.spec_from_file_location("native_release", scripts / "positronic-native-release.py")
+        native_release = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(native_release)
+        assets = []
+        for target in ("linux-x86_64", "macos-arm64", "windows-x64"):
+            assets.append({"target": target, "name": f"{target}.bin", "sha256": "a" * 64,
+                           "inventorySha256": "b" * 64})
+        with tempfile.TemporaryDirectory() as directory:
+            native_release.add_bootstraps(Path(directory), {
+                "repository": "p-bean-labs/positronic", "workflow": "native", "ref": "refs/heads/main",
+                "tag": "v0.1.1", "version": "0.1.1", "commit": "a" * 40, "assets": assets})
+            install = (Path(directory) / "install").read_text(encoding="utf-8")
+            powershell = (Path(directory) / "install.ps1").read_text(encoding="utf-8")
+        self.assertIn("é necessário", install)
+        self.assertIn("Verificando o que seu computador precisa", install)
+        self.assertIn("é necessário", powershell)
+        encoded = re.search(r"base64\.b64decode\('([^']+)'\)", powershell).group(1)
+        decoded = zlib.decompress(base64.b64decode(encoded)).decode()
+        self.assertIn("Baixando o Positronic", decoded)
+        self.assertIn("Verificando e extraindo o pacote", decoded)
+        for name in ("positronic-native-install.py", "positronic-native-portable.py"):
+            packaged = (scripts / name).read_text(encoding="utf-8")
+            self.assertIn("Verificando se o Positronic está pronto", packaged)
+        for shell in ("bash", "zsh"):
+            if not shutil.which(shell):
+                continue
+            completed = subprocess.check_output(
+                [shell, "-c", "case pt_BR.UTF-8 in pt*) printf '%s' 'necessário';; esac"], text=True)
+            self.assertEqual(completed, "necessário")
 
     def test_cancel_and_end_of_input_stop_before_download(self):
         target = "linux-x86_64"

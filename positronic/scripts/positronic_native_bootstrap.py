@@ -8,12 +8,13 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 import tarfile
 import tempfile
 import zipfile
 from urllib.request import urlopen
 
-from positronic_native_diagnostics import DiagnosticError, DiagnosticParser, Diagnostics
+from positronic_native_diagnostics import DiagnosticError, DiagnosticParser, Diagnostics, text, use_language
 from positronic_native_guided import preflight
 from positronic_native_package import INSTALLERS, digest, extract, verify
 
@@ -34,17 +35,57 @@ def archive_retry(target, path, flag, sha256, *, kind):
     else:
         check = f"sha256sum {quoted}"
         retry = f"sh install {flag} {quoted}"
+    name = Path(path).name
     if kind == "missing":
-        return (f"The local package was not found. Expected {Path(path).name}. "
-                f"Place that file and retry with the same integrity checks: {retry}")
+        return text(
+            f"The local package was not found. Expected {name}. "
+            f"Place that file and retry with the same integrity checks: {retry}",
+            f"O pacote local não foi encontrado. Esperado: {name}. "
+            f"Coloque esse arquivo e tente de novo com as mesmas verificações: {retry}")
     if kind == "integrity":
-        return (f"The package failed the integrity check. Expected SHA-256 {sha256}. "
-                f"Check the local copy with {check} and retry with the same checks: {retry}")
-    return (f"Network is unavailable. Check network access or supply a verified local copy with {flag}, then retry. "
-            f"Package {Path(path).name}. Expected SHA-256 {sha256}. Check with {check}. Retry: {retry}")
+        return text(
+            f"The package failed the integrity check. Expected SHA-256 {sha256}. "
+            f"Check the local copy with {check} and retry with the same checks: {retry}",
+            f"O pacote falhou na verificação de integridade. SHA-256 esperado: {sha256}. "
+            f"Confira a cópia local com {check} e tente de novo com as mesmas verificações: {retry}")
+    return text(
+        f"Network is unavailable. Check network access or supply a verified local copy with {flag}, then retry. "
+        f"Package {name}. Expected SHA-256 {sha256}. Check with {check}. Retry: {retry}",
+        f"A rede está indisponível. Confira o acesso à rede ou forneça uma cópia local verificada com {flag} "
+        f"e tente de novo. Pacote {name}. SHA-256 esperado: {sha256}. Confira com {check}. Tentar de novo: {retry}")
+
+
+def download_archive(url, archive, log, timeout):
+    """Write the package and report progress without moving the cursor."""
+    got = 0
+    total = None
+    last = time.monotonic()
+    with urlopen(url, timeout=timeout) as response, archive.open("wb") as output:
+        length = response.headers.get("Content-Length") if response.headers else None
+        if isinstance(length, str) and length.isdigit() and int(length) > 0:
+            total = int(length)
+        while True:
+            chunk = response.read(64 * 1024)
+            if not chunk:
+                break
+            output.write(chunk)
+            got += len(chunk)
+            now = time.monotonic()
+            if now - last < 2 or got < 64 * 1024:
+                continue
+            last = now
+            if total:
+                percent = min(100, got * 100 // total)
+                log.emit("INFO", text(
+                    f"Downloaded {got} bytes ({percent}%).",
+                    f"Baixados {got} bytes ({percent}%)."))
+            else:
+                log.emit("INFO", text(f"Downloaded {got} bytes.", f"Baixados {got} bytes."))
+    return got
 
 
 def bootstrap(release_identity, packages, operation="install"):
+    use_language()
     removing = operation == "uninstall"
     parser = DiagnosticParser(description=f"{operation.capitalize()} a verified Positronic native release.",
                                      allow_abbrev=False)
@@ -95,7 +136,9 @@ def run_bootstrap(args, options, operation, release_identity, packages, target, 
         return
     if not removing and not args.verify_only:
         mode = "explicit" if options else "guided"
-        log.begin("Preflight", f"Checking the host for Positronic {version} ({target}).")
+        log.begin("Preflight", f"Checking the host for Positronic {version} ({target}).",
+                  compact_message=text("Checking what this computer needs.",
+                                       "Verificando o que seu computador precisa."))
         options = preflight(target, version, commit, package, options[1:], log)
 
     # Windows TEMP can use an 8.3 alias. The installer requires canonical paths.
@@ -106,28 +149,34 @@ def run_bootstrap(args, options, operation, release_identity, packages, target, 
         log.begin("Archive" if args.archive and log.compact else "Download",
                   "Staging the local archive." if args.archive else
                   f"Downloading {package['name']} (60s network inactivity timeout).",
-                  compact_message="Reading the local package." if args.archive else "Downloading Positronic.")
+                  compact_message=text("Reading the local package.", "Lendo o pacote local.") if args.archive
+                  else text("Downloading Positronic.", "Baixando o Positronic."))
         archive_flag = "-Archive" if target == "windows-x64" else "--archive"
         local_copy = package["name"] if args.archive is None else str(args.archive)
         log.next_action = archive_retry(target, local_copy, archive_flag, package["sha256"], kind="network")
         if args.archive:
             if not Path(args.archive).is_file():
                 log.next_action = archive_retry(target, local_copy, archive_flag, package["sha256"], kind="missing")
-                raise DiagnosticError(f"Local package was not found: {package['name']}")
+                raise DiagnosticError(text(
+                    f"Local package was not found: {package['name']}",
+                    f"O pacote local não foi encontrado: {package['name']}"))
             shutil.copyfile(args.archive, archive)
         else:
             try:
-                with urlopen(url, timeout=60) as response, archive.open("wb") as output:
-                    shutil.copyfileobj(response, output)
+                download_archive(url, archive, log, 60)
             except OSError as error:
-                raise DiagnosticError(
-                    f"Network is unavailable. The package {package['name']} was not downloaded.") from error
+                raise DiagnosticError(text(
+                    f"Network is unavailable. The package {package['name']} was not downloaded.",
+                    f"A rede está indisponível. O pacote {package['name']} não foi baixado.")) from error
         log.done("Archive staged.")
         log.begin("Integrity", "Checking archive SHA-256 before extracting and verifying the inventory.",
-                  compact_message="Verifying and extracting the package.")
+                  compact_message=text("Verifying and extracting the package.",
+                                       "Verificando e extraindo o pacote."))
         log.next_action = archive_retry(target, local_copy, archive_flag, package["sha256"], kind="integrity")
         if digest(archive) != package["sha256"]:
-            raise DiagnosticError("Package SHA-256 differs from the pinned release")
+            raise DiagnosticError(text(
+                "Package SHA-256 differs from the pinned release",
+                "O SHA-256 do pacote difere da versão publicada"))
         payload = extract(archive, Path(work) / "extracted", target)
         record, inventory_sha256 = verify(payload, architecture=target)
         if (record["version"], record["commit"], inventory_sha256) != (version, commit, package["inventorySha256"]):

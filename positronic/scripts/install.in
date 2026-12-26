@@ -4,17 +4,31 @@ refuse() {
     echo "[Positronic] [Preflight] ERROR $1" >&2
     exit 127
 }
+positronic_locale="${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}"
+case "$positronic_locale" in
+    pt*|PT*) export POSITRONIC_LANGUAGE=pt ;;
+    *) export POSITRONIC_LANGUAGE=en ;;
+esac
+if [ "$POSITRONIC_LANGUAGE" = pt ]; then
+    python_missing='O Python 3.11 ou mais novo é necessário. Instale e confira com: python3 --version'
+    git_missing='O Git é necessário. Instale e confira com: git --version'
+    rg_missing='O ripgrep é necessário. Instale e confira com: rg --version'
+else
+    python_missing='Python 3.11 or newer is required. Install it and check with: python3 --version'
+    git_missing='Git is required. Install it and check with: git --version'
+    rg_missing='ripgrep is required. Install it and check with: rg --version'
+fi
 if ! command -v python3 >/dev/null 2>&1; then
-    refuse 'Python 3.11 or newer is required. Install it and check with: python3 --version'
+    refuse "$python_missing"
 fi
 if ! command -v git >/dev/null 2>&1; then
-    refuse 'Git is required. Install it and check with: git --version'
+    refuse "$git_missing"
 fi
 if ! command -v rg >/dev/null 2>&1; then
-    refuse 'ripgrep is required. Install it and check with: rg --version'
+    refuse "$rg_missing"
 fi
 if ! python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)'; then
-    refuse 'Python 3.11 or newer is required. Check with: python3 --version'
+    refuse "$python_missing"
 fi
 positronic_bootstrap() {
     cat <<'POSITRONIC_BOOTSTRAP'

@@ -184,7 +184,7 @@ def guided_output(release, archive, archive_sha, fixture, env, port):
                 console.expect(marker, seconds=60)
             assert not (account / "pid").exists(), console.transcript()
             (account / "start-released").touch()
-            console.expect(b"Readiness: Checking service health and version")
+            console.expect(b"Readiness: Checking whether Positronic is ready")
             assert b"Running and healthy" not in console.output, console.transcript()
             (account / "readiness-released").touch()
             console.expect(b"Use /connect to configure your provider.")
