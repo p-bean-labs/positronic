@@ -233,14 +233,27 @@ def exercise_installed_lifecycle(release, args, checksum, inventory, *, bootstra
                 raise ValueError("An installation appeared despite the script execution policy")
         state = Path.home().resolve() / ".positronic-guided-smoke"
         projects = release
-        output = terminal_responses(guided, [
+        prompts = [
+            (b"Press Enter to install with the recommended configuration.", b"customize"),
             (b"Private state directory", str(state)),
             (b"Projects directory", str(projects / "Projects")),
-            (b"Profile (standalone)", ""),
-            (b"Loopback port", str(port)),
-            (b"Start automatically at sign-in", ""),
-            (b"Start the service now", ""),
-        ], environment, final=b"Use /connect to configure your provider.")
+        ]
+        if args.target == "linux-x86_64":
+            prompts.extend((
+                (b"without Docker", b""),
+                (b"Loopback port", str(port)),
+                (b"This also starts the service now", b""),
+                (b"Keep running after your last login ends", b""),
+                (b"Start the service now", b""),
+            ))
+        else:
+            prompts.extend((
+                (b"Loopback port", str(port)),
+                (b"Start automatically at sign-in", b""),
+                (b"Start the service now", b""),
+            ))
+        prompts.append((b"Press Enter to install with these choices.", b""))
+        output = terminal_responses(guided, prompts, environment, final=b"Use /connect to configure your provider.")
         if (output.count(f"Positronic {args.version} is ready".encode()) != 1
                 or b"Running and healthy" not in output or b"Packaged operation finished" in output):
             raise ValueError("The guided installer did not show one ready summary")

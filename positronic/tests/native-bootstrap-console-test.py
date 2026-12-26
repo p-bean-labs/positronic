@@ -44,30 +44,47 @@ class InstallationPaths(unittest.TestCase):
             log = Diagnostics("Install", target, persist=False)
             result = positronic_native_guided.preflight(
                 target, self.release["version"], self.release["commit"], self.package, options, log)
-        return dict(zip(result[::2], result[1::2])), console.getvalue()
+        parsed = {}
+        index = 0
+        while index < len(result):
+            flag = result[index]
+            if index + 1 < len(result) and not str(result[index + 1]).startswith("--"):
+                parsed[flag] = result[index + 1]
+                index += 2
+            else:
+                parsed[flag] = flag
+                index += 1
+        return parsed, console.getvalue()
 
     def test_linux_modes_use_the_same_defaults(self):
-        guided, console = self.preflight([], f"\n\n\n{self.port}\n\n\nno\n")
+        guided, console = self.preflight([], "\n")
         unattended, output = self.preflight(["--port", self.port, "--defer-start"])
         for args in (guided, unattended):
             self.assertEqual(args["--home"], str(self.account / ".positronic"))
             self.assertEqual(args["--projects"], str(self.account))
         destination = self.account / "Projects"
-        self.assertIn(f"[{destination}]", console)
+        self.assertEqual(guided["--port"], "4096")
+        self.assertIn("--start", guided.values())
+        self.assertNotIn("--enable", guided.values())
+        self.assertNotIn("--linger", guided.values())
+        self.assertEqual(console.count("Choice [Install]:"), 1)
+        self.assertIn("Press Enter to install with the recommended configuration.", console)
+        self.assertIn("/connect", console)
         self.assertIn(f"Projects directory: {destination}.", console)
         self.assertIn(f"Projects directory: {destination}.", output)
-        self.assertIn("starts with the user manager and starts now", console)
-        self.assertIn("keep the user manager running outside logins", console)
-        self.assertIn("Start the service now", console)
+        self.assertIn("The service will start after installation.", console)
+        self.assertIn("Automatic startup is off. Lingering is off.", console)
+        self.assertNotIn("Private state directory", console)
 
     @unittest.skipUnless(os.name == "posix", "Linux account behavior")
     def test_already_lingering_does_not_ask_for_it_again(self):
         self.host.return_value = ("inactive", "yes")
-        args, console = self.preflight([], f"\n\n\n{self.port}\nyes\n")
-        self.assertIn("Enable automatic startup", console)
+        args, console = self.preflight([], "\n")
         self.assertNotIn("Enable lingering", console)
-        self.assertNotIn("Start the service now", console)
-        self.assertIn("--enable", args.values())
+        self.assertNotIn("Private state directory", console)
+        self.assertIn("Lingering is already enabled for this account and will stay on.", console)
+        self.assertNotIn("--enable", args.values())
+        self.assertNotIn("--linger", args.values())
         self.assertIn("Lingering will be enabled", console)
 
     @unittest.skipUnless(os.name == "posix", "Linux account behavior")
@@ -112,7 +129,9 @@ class InstallationPaths(unittest.TestCase):
         chosen = self.account / ".agent"
         destination = parent / "Projects"
         guided, output = self.preflight(
-            [], f"\n{chosen}\n{parent}\n{parent / 'missing/Projects'}\n{destination}\n\n{self.port}\n\n\nno\n")
+            [], "customize\n"
+            f"\n{chosen}\n{parent}\n{parent / 'missing/Projects'}\n{destination}\n"
+            f"\n{self.port}\n\n\nno\n\n")
         flags, _ = self.preflight(["--home", str(chosen), "--projects", str(parent), "--port", self.port])
         for args in (guided, flags):
             self.assertEqual(args["--home"], str(chosen))
@@ -178,6 +197,22 @@ class InstallationPaths(unittest.TestCase):
                     self.assertEqual(history.read_text(), "recorded data")
                 if name == "native.json":
                     record.rename(config / "native-removed.json")
+
+    def test_cancel_and_end_of_input_stop_before_download(self):
+        target = "linux-x86_64"
+        namespace = types.SimpleNamespace(describe=False, verify_only=False, archive=None)
+        for answers in ("cancel\n", ""):
+            with self.subTest(answers=answers):
+                with redirect_stderr(Terminal()), patch.object(sys, "stdin", Terminal(answers)):
+                    log = Diagnostics("Install", target, persist=False, compact=True, show_opening=False)
+                    with patch.object(positronic_native_bootstrap, "urlopen") as download:
+                        with self.assertRaises(KeyboardInterrupt) as refusal:
+                            positronic_native_bootstrap.run_bootstrap(
+                                namespace, [], "install", self.release, {target: self.package}, target, log)
+                self.assertEqual(log.fail(refusal.exception), 130)
+                download.assert_not_called()
+                self.assertFalse((self.account / ".positronic").exists())
+                self.assertFalse((self.account / ".config").exists())
 
     def test_portable_defaults_keep_the_portable_state_location(self):
         for target in ("macos-arm64", "windows-x64"):

@@ -164,31 +164,37 @@ serão alterados e identificar os comportamentos de automação a preservar.
 
 ## Etapa 1 — Simplificar a escolha antes de instalar
 
-- [ ] Após as verificações iniciais, mostrar o que será instalado na conta,
+- [x] Após as verificações iniciais, mostrar o que será instalado na conta,
   as pastas efetivas de dados e projetos, se o agente vai iniciar agora e
   quando será preciso conectar um provedor. Apresentar «Instalar com a
   configuração recomendada», «Personalizar» e «Cancelar» na mesma tela.
   Aceitar Enter para a configuração recomendada e informar esse comportamento.
   O caminho padrão exige uma única escolha antes do download.
-- [ ] Usar os padrões vigentes da instalação guiada nova. Em Linux, mostrar
+  **Feito em 2026-12-26.**
+- [x] Usar os padrões vigentes da instalação guiada nova. Em Linux, mostrar
   `~/.positronic` e `~/Projects` expandidos, usar a porta local 4096 quando
   livre, iniciar o serviço agora e manter desligadas as opções de início
   automático e de continuar fora do login, salvo política já ativa na conta.
   Em macOS e Windows, apresentar `~/.positronic-native/state` e o início
   no login como opção. Resolver escolhas pela validação já usada pelo modo
   com flags, incluindo a distinção entre o destino `Projects` e seu pai.
-- [ ] Oferecer na personalização os caminhos, o perfil Docker onde suportado,
+  **Feito em 2026-12-26.**
+- [x] Oferecer na personalização os caminhos, o perfil Docker onde suportado,
   a porta local e as opções vigentes de partida. Usar perguntas sobre o
   efeito esperado. No Linux, informar o que acontece ao encerrar o último
   login e depois de reiniciar a máquina, considerando a unidade e o
   `lingering` efetivos. Explicar quando a opção de iniciar automaticamente
   também inicia agora. Mostrar a revisão final depois da personalização.
-- [ ] Em reexecução da mesma release ou reinstalação com dados preservados,
+  **Feito em 2026-12-26.**
+- [x] Em reexecução da mesma release ou reinstalação com dados preservados,
   mostrar os valores registrados e os dados que serão reaproveitados. Aplicar
   o fluxo de upgrade ou recuperação existente quando a versão, o estado ou
   a titularidade exigirem outro percurso. No cancelamento e no fim de entrada
   antes da confirmação, encerrar com o código de cancelamento existente e
   sem baixar o pacote, alterar o serviço ou gravar o estado da instalação.
+  **Feito em 2026-12-26.** O cancelamento e o fim da entrada saem com 130
+  antes do download. A fixture de console cobre o percurso recomendado, a
+  personalização, o lingering já ativo e esse cancelamento.
 
 **Saída da etapa.** O percurso recomendado instala com os valores esperados
 e sem pedir conhecimentos sobre portas, Docker ou systemd. A personalização
@@ -362,6 +368,17 @@ respeito à distribuição ou ao ciclo de vida da instalação.
 - **2026-12-26 — macOS e Windows.** A qualificação nesses sistemas foi
   concluída por decisão do operador. Não há acesso a Mac Apple Silicon nem
   a Windows 11. O piloto Linux via SSH permanece aberto.
+- **2026-12-26 — Etapa 1.** A instalação guiada nova mostra a configuração
+  recomendada, Personalizar e Cancelar na mesma tela. Enter aceita a
+  recomendada. No Linux isso é `~/.positronic`, `~/Projects`, porta 4096,
+  partida imediata, início automático e lingering desligados, salvo lingering
+  já ativo. macOS e Windows mostram `~/.positronic-native/state` e o início
+  no login como opção. A personalização revisa as escolhas antes de instalar.
+  A reexecução mostra os valores registrados. Cancelar e o fim da entrada
+  saem com 130 sem download nem estado. Evidência do checkout:
+  `native-bootstrap-console-test.py` (11 testes) e `native-messages-test.py`.
+  O modo com flags permanece. Não houve candidata empacotada nem ensaio na
+  conta `plan31`.
 - **2026-12-26 — Etapa 0.** Checkout `12df518d97`. Os scripts do fluxo
   revisado coincidem com `9aea7d86` (`v0.1.2`). A evidência veio da comparação
   no checkout e do Plano 27. A conta `plan31` na VM Ubuntu 24.04.5 responde

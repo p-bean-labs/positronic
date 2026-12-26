@@ -14,6 +14,7 @@ import sys
 from positronic_native_choices import new_state_path, projects_path, record_bytes, recorded_deployment, record_token
 from positronic_native_diagnostics import (
     PRESERVED_INSTALL, REMOVED_INSTALL, ROOT_INSTALL, DiagnosticError, DiagnosticParser, install_service,
+    installation_paths, linux_startup_rows,
 )
 from positronic_native_docker import require_no_mcp_state, resolve_engine
 
@@ -90,6 +91,21 @@ def yes_no(label, default):
         if choice in ("yes", "y", "no", "n"):
             return choice in ("yes", "y")
         print("Enter yes or no.", file=sys.stderr)
+
+
+def say(text):
+    print(text, file=sys.stderr)
+
+
+def menu(default, allowed):
+    """One screen. Enter accepts the default. Cancel stops before download."""
+    while True:
+        answer = prompt("Choice", default).lower()
+        if answer in allowed:
+            if allowed[answer] == "cancel":
+                raise KeyboardInterrupt
+            return allowed[answer]
+        print("Enter " + ", ".join(dict.fromkeys(allowed)) + ", or Cancel.", file=sys.stderr)
 
 
 def choose_path(label, default, validate, *, guided, flag):
@@ -179,6 +195,7 @@ def preflight(target, version, commit, package, options, log):
     if linux and service not in ("inactive", "failed"):
         raise DiagnosticError(f"Reconcile sessions, inputs and jobs, then run systemctl --user stop {UNIT}")
     log.done("Host prerequisites and account records checked.")
+    windows = target == "windows-x64"
     if previous is not None:
         home = Path(previous["home"])
         projects = Path(previous["projects"])
@@ -187,34 +204,112 @@ def preflight(target, version, commit, package, options, log):
         if home.resolve() != home or not home.is_dir():
             raise DiagnosticError("The recorded state directory is missing or redirected. Follow the recovery guide")
         projects_path(projects, home)
-    else:
+        if guided:
+            say("This account already has Positronic settings. They will be reused.")
+            say(installation_paths(home, projects))
+            say(f"Loopback port: {port}. Profile: {profile}.")
+            say(f"Preserved: {PRESERVED_INSTALL}")
+            say("Press Enter to install again with the recorded settings.")
+            menu("Install", {"install": "install", "cancel": "cancel"})
+        start = not args.defer_start and (not linux or args.start or args.enable or guided)
+        login = args.enable if linux else args.login
+        linger = linux and args.linger
+    elif not guided:
         default_home = account / ".positronic" if linux else root / "state"
-        windows = target == "windows-x64"
         home = choose_path(
             "Private state directory", args.home or default_home,
             lambda value: new_state_path(account, value, None if linux else root),
-            guided=guided, flag="-StateDirectory" if windows else "--home")
+            guided=False, flag="-StateDirectory" if windows else "--home")
         projects = choose_path(
-            "Projects directory (must be named Projects)", account / "Projects" if guided else args.projects or account,
-            lambda value: projects_path(value, home, root, destination=guided),
-            guided=guided, flag="-Projects" if windows else "--projects")
-        profile_label = "Profile (standalone or docker)" if linux else "Profile (standalone)"
-        profile = prompt(profile_label, "standalone") if guided else args.profile or "standalone"
-        port = prompt("Loopback port", "4096") if guided else (4096 if args.port is None else args.port)
+            "Projects directory (must be named Projects)", args.projects or account,
+            lambda value: projects_path(value, home, root, destination=False),
+            guided=False, flag="-Projects" if windows else "--projects")
+        profile = args.profile or "standalone"
+        port = 4096 if args.port is None else args.port
+        start = not args.defer_start and (not linux or args.start or args.enable)
+        login = args.enable if linux else args.login
+        linger = linux and args.linger
+    else:
+        default_home = account / ".positronic" if linux else root / "state"
+        try:
+            recommended_home = new_state_path(account, default_home, None if linux else root)
+            recommended_projects = projects_path(account / "Projects", recommended_home, root, destination=True)
+            recommended_error = None
+        except DiagnosticError as error:
+            recommended_home = default_home
+            recommended_projects = account
+            recommended_error = error
+        linger_on = linux and linger_state == "yes"
+        say("Positronic will be installed for this account and run on this machine.")
+        say("Connect a provider later, inside Positronic, with /connect.")
+        say(installation_paths(recommended_home, recommended_projects))
+        say("Loopback port: 4096. Profile: standalone.")
+        say("The service will start after installation.")
+        if linux:
+            effect = dict(linux_startup_rows(running=True, login=False, linger=linger_on))
+            say(f"After your last login ends: {effect['After SSH disconnect']}.")
+            say(f"After reboot: {effect['After reboot']}.")
+            if linger_on:
+                say("Lingering is already enabled for this account and will stay on.")
+            else:
+                say("Automatic startup is off. Lingering is off.")
+        else:
+            say(f"State directory: {recommended_home}.")
+            say("Start at sign-in is off. Customize to turn it on.")
+        actions = {"customize": "customize", "cancel": "cancel"}
+        if recommended_error:
+            say(f"{recommended_error}.")
+            say("The recommended configuration is not available. Press Enter to customize.")
+            selected = menu("Customize", actions)
+        else:
+            actions = {"install": "install", **actions}
+            say("Install with the recommended configuration, Customize, or Cancel.")
+            say("Press Enter to install with the recommended configuration.")
+            selected = menu("Install", actions)
+        if selected == "install":
+            home, projects, profile, port = recommended_home, recommended_projects, "standalone", 4096
+            start, login, linger = True, False, False
+        else:
+            home = choose_path(
+                "Private state directory", default_home,
+                lambda value: new_state_path(account, value, None if linux else root),
+                guided=True, flag="-StateDirectory" if windows else "--home")
+            projects = choose_path(
+                "Projects directory (must be named Projects)", account / "Projects",
+                lambda value: projects_path(value, home, root, destination=True),
+                guided=True, flag="-Projects" if windows else "--projects")
+            if linux:
+                profile = prompt("Run on this machine without Docker, or use Docker? (standalone/docker)", "standalone")
+            else:
+                profile = "standalone"
+            port = prompt("Loopback port", "4096")
+            if linux:
+                say("Automatic startup also starts the service now.")
+                say("With lingering off, the service may stop after your last login ends and does not start at boot.")
+                say("With lingering on, it keeps running after the last login. "
+                    "With automatic startup as well, it starts at boot.")
+                login = yes_no("Start automatically when you log in? This also starts the service now", False)
+                if linger_on:
+                    say("Lingering is already enabled and will stay on.")
+                    linger = False
+                else:
+                    linger = yes_no("Keep running after your last login ends", False)
+                start = True if login else yes_no("Start the service now", True)
+            else:
+                login = yes_no("Start automatically at sign-in", False)
+                start = yes_no("Start the service now", True)
+                linger = False
+            say("Review the choices before installing.")
+            say(installation_paths(home, projects))
+            say(install_service(
+                starts=start, login=login, linger=(linger or linger_on) if linux else None))
+            say("Press Enter to install with these choices.")
+            menu("Install", {"install": "install", "cancel": "cancel"})
     if profile not in ("standalone", "docker") or (profile == "docker" and not linux):
         raise DiagnosticError("Select standalone. The Docker profile is available through this installer on Linux only")
     if not re.fullmatch(r"[0-9]{4,5}", str(port)) or not 1024 <= int(port) <= 65535:
         raise DiagnosticError("Choose an unprivileged loopback port between 1024 and 65535")
     port = int(port)
-    start = not args.defer_start and (guided or not linux or args.start or args.enable)
-    login = (yes_no("Enable automatic startup (starts with the user manager and starts now)"
-                    if linux else "Start automatically at sign-in", False)
-             if guided and not previous else args.enable if linux else args.login)
-    linger = linux and (
-        yes_no("Enable lingering (keep the user manager running outside logins)", False)
-        if guided and not previous and linger_state != "yes" else args.linger)
-    if guided:
-        start = (linux and login) or yes_no("Start the service now", True)
     if args.defer_start and linux and (args.enable or args.start):
         raise DiagnosticError("Choose either deferred start or --start/--enable")
     with socket.socket() as probe:
