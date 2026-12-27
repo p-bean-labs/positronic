@@ -260,7 +260,7 @@ fim do ensaio.
 
 ## Revisão da experiência da v0.1.2 em 2026-12-15
 
-A execução das propostas segue o [Plano 31](../31-POSITRONIC_INSTALLER_UX_EXECUTION_PLAN.md).
+A execução das propostas está no [Plano 31](31-POSITRONIC_INSTALLER_UX_EXECUTION_PLAN.md), arquivado com a `v0.1.3`.
 
 A v0.1.2 publicada já mostra o progresso, confirma a saúde do serviço,
 verifica como o terminal encontra `positronic` e aponta para `/connect`.

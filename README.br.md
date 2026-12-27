@@ -123,7 +123,7 @@ Um resultado que vale guardar pode ser seguido da fonte, passando pela ferrament
 
 A release **0.1.3** instala em Linux x86-64 com glibc e AVX2, em macOS Apple Silicon e em Windows x64. A tag [v0.1.3](https://github.com/p-bean-labs/positronic/releases/tag/v0.1.3) é imutável e aponta para o commit `97610268b951f422924c04e90f68a9d947e516c7`. Commits posteriores ficam fora desta release.
 
-O instalador guiado mostra o diretório efetivo de projetos, exibe o progresso e termina com o estado do serviço e o comando para abrir `positronic`.
+Uma instalação nova mostra uma tela. Enter instala a configuração recomendada. Personalizar pergunta cada escolha. Cancelar para antes do download. A tela nomeia o diretório efetivo de projetos. O instalador exibe o progresso e termina com o estado do serviço e o comando para abrir `positronic`. O texto segue `POSITRONIC_LANGUAGE` quando essa variável está definida e, caso contrário, o idioma da conta.
 
 Faça isto em dois passos. Primeiro instale as ferramentas do sistema abaixo. Depois baixe o instalador, confira o SHA-256 e execute. O instalador não instala Git, ripgrep nem Python. Ele para quando um deles falta. A mesma lista está nos [requisitos](docs/getting-started/requirements.md).
 
@@ -215,9 +215,9 @@ rg --version
 
 Baixe o instalador dessa tag, confira o SHA-256 e só então execute. O script mostra o alvo, a versão, o commit e o hash do arquivo, confere o arquivo e inicia o instalador empacotado. `sh ./positronic-install --describe` no Linux ou no macOS, e `.\install.ps1 -Describe` no Windows, mostra essa identidade e para antes do download.
 
-Uma instalação nova usa o perfil `standalone`, a porta de loopback 4096 e a pasta da conta como pai de `Projects/`. Enter aceita cada padrão. Servidores MCP gerenciados rodam em Docker. O perfil `standalone` não sobe o Docker e não pode ser usado com servidores MCP em Docker configurados. Usar um modelo exige conta e credenciais de um provedor suportado.
+Uma instalação nova recomenda o perfil `standalone`, a porta de loopback 4096 e a pasta da conta como pai de `Projects/`. Enter na primeira tela instala essa configuração, inicia o serviço agora e deixa o início automático desligado. O lingering permanece desligado, a menos que já esteja habilitado. Personalizar pergunta as escolhas abaixo. Cancelar para antes do download. Servidores MCP gerenciados rodam em Docker. O perfil `standalone` não sobe o Docker e não pode ser usado com servidores MCP em Docker configurados. Usar um modelo exige conta e credenciais de um provedor suportado.
 
-**Opções do serviço no Linux.** As perguntas são independentes, exceto que habilitar o início automático também inicia o serviço agora:
+**Opções do serviço no Linux.** Personalizar pergunta cada uma de forma independente, exceto que habilitar o início automático também inicia o serviço agora:
 
 | Pergunta | Padrão | Efeito |
 | --- | --- | --- |

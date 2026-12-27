@@ -11,8 +11,8 @@ da TUI e orientação para conectar um modelo. A apresentação é compartilhada
 onde couber. A qualificação em macOS Apple Silicon e Windows x64 está
 concluída por decisão do operador em 2026-12-26, sem acesso a essas máquinas.
 
-O [Plano 27](closed/27-POSITRONIC_INSTALLATION_UX_PLAN.md#revisão-da-experiência-da-v012-em-2026-12-15)
-registra os achados e a evidência da v0.1.2. O [Plano 26](closed/26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md)
+O [Plano 27](27-POSITRONIC_INSTALLATION_UX_PLAN.md#revisão-da-experiência-da-v012-em-2026-12-15)
+registra os achados e a evidência da v0.1.2. O [Plano 26](26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md)
 continua sendo a referência para pacote, instalação, supervisão, upgrade,
 reconciliação e recuperação. Este plano registra a execução da revisão de UX.
 Novos alvos, upgrade guiado entre releases, mudanças no formato do pacote ou
@@ -35,7 +35,7 @@ assinatura e promoção na página do produto seguem os planos aplicáveis.
   `--verify-only` e dos equivalentes em PowerShell.
 - Usar contas e diretórios descartáveis nos ensaios. Qualificar o instalador
   empacotado com os assets da mesma candidata. A publicação de uma nova
-  release segue a [tarefa recorrente](recurring-tasks/PUBLICAR_RELEASE_NATIVA.md)
+  release segue a [tarefa recorrente](../recurring-tasks/PUBLICAR_RELEASE_NATIVA.md)
   quando autorizada.
 
 - [x] Confirmar o commit atual e os scripts gerados que entram em cada
@@ -158,9 +158,9 @@ simulado.
 
 **Saída da etapa.** A equipe consegue reproduzir os pontos de atrito que
 serão alterados e identificar os comportamentos de automação a preservar.
-[Bootstrap](../../scripts/positronic_native_bootstrap.py) ·
-[Console e preflight](../../tests/native-bootstrap-console-test.py) ·
-[Mensagens](../../tests/native-messages-test.py)
+[Bootstrap](../../../scripts/positronic_native_bootstrap.py) ·
+[Console e preflight](../../../tests/native-bootstrap-console-test.py) ·
+[Mensagens](../../../tests/native-messages-test.py)
 
 ## Etapa 1 — Simplificar a escolha antes de instalar
 
@@ -199,8 +199,8 @@ serão alterados e identificar os comportamentos de automação a preservar.
 **Saída da etapa.** O percurso recomendado instala com os valores esperados
 e sem pedir conhecimentos sobre portas, Docker ou systemd. A personalização
 e a reinstalação mostram os efeitos efetivos antes de aplicar as escolhas.
-[Preflight guiado](../../scripts/positronic_native_guided.py) ·
-[Validação de caminhos](../../scripts/positronic_native_choices.py)
+[Preflight guiado](../../../scripts/positronic_native_guided.py) ·
+[Validação de caminhos](../../../scripts/positronic_native_choices.py)
 
 ## Etapa 2 — Dar uma ação concreta nas falhas recuperáveis
 
@@ -238,9 +238,9 @@ e a reinstalação mostram os efeitos efetivos antes de aplicar as escolhas.
 **Saída da etapa.** Uma porta ocupada pode ser corrigida sem reiniciar o
 assistente. Em falhas de download, serviço e recuperação, a ação exibida
 corresponde ao estado da operação e funciona no shell indicado.
-[Sondagem de porta](../../tests/native-port-probe-test.py) ·
-[Retomada](../../tests/native-resume-test.py) ·
-[Instalação registrada](../../tests/native-registered-install.py)
+[Sondagem de porta](../../../tests/native-port-probe-test.py) ·
+[Retomada](../../../tests/native-resume-test.py) ·
+[Instalação registrada](../../../tests/native-registered-install.py)
 
 ## Etapa 3 — Apresentar progresso legível em português e inglês
 
@@ -278,10 +278,10 @@ corresponde ao estado da operação e funciona no shell indicado.
 **Saída da etapa.** Os dois idiomas percorrem a mesma instalação, inclusive
 em recusas iniciais e saídas de suporte. Os testes confirmam a compatibilidade
 dos diagnósticos e do resultado usado por scripts.
-[Diagnósticos](../../scripts/positronic_native_diagnostics.py) ·
-[Gerador de assets](../../scripts/positronic-native-release.py) ·
-[Entrada POSIX](../../scripts/install.in) ·
-[Entrada PowerShell](../../scripts/install.ps1.in)
+[Diagnósticos](../../../scripts/positronic_native_diagnostics.py) ·
+[Gerador de assets](../../../scripts/positronic-native-release.py) ·
+[Entrada POSIX](../../../scripts/install.in) ·
+[Entrada PowerShell](../../../scripts/install.ps1.in)
 
 ## Etapa 4 — Entregar um comando que funcione e guiar a primeira conversa
 
@@ -324,10 +324,10 @@ dos diagnósticos e do resultado usado por scripts.
 **Saída da etapa.** Copiar o primeiro comando de ação do resumo inicia ou abre
 a instalação esperada, inclusive com `PATH` incompleto, homônimo ou partida
 adiada. O guia e o resumo conduzem ao mesmo percurso na TUI.
-[Resumo Linux](../../scripts/positronic-native-install.py) ·
-[Resumo portátil](../../scripts/positronic-native-portable.py) ·
-[Guia de instalação](../../../docs/getting-started/installation.md) ·
-[Primeira sessão](../../../docs/getting-started/first-session.md)
+[Resumo Linux](../../../scripts/positronic-native-install.py) ·
+[Resumo portátil](../../../scripts/positronic-native-portable.py) ·
+[Guia de instalação](../../../../docs/getting-started/installation.md) ·
+[Primeira sessão](../../../../docs/getting-started/first-session.md)
 
 ## Etapa 5 — Qualificar a candidata no Linux via SSH
 
@@ -387,8 +387,8 @@ adiada. O guia e o resumo conduzem ao mesmo percurso na TUI.
 
 **Saída da etapa.** A candidata Linux reproduz o resultado esperado com o
 supervisor real. Há evidência distinta do percurso automatizado e do primeiro
-uso observado. [Ensaio empacotado](../../tests/native-package-smoke.py) ·
-[Fixture de conversa](../../tests/native-tui-chat-fixture.py)
+uso observado. [Ensaio empacotado](../../../tests/native-package-smoke.py) ·
+[Fixture de conversa](../../../tests/native-tui-chat-fixture.py)
 
 ## Etapa 6 — Qualificar macOS e Windows e preparar a entrega
 
@@ -426,8 +426,8 @@ uso observado. [Ensaio empacotado](../../tests/native-package-smoke.py) ·
 
 **Saída da etapa.** A evidência identifica o que foi demonstrado em cada
 sistema e permite usar o guia correto para a candidata correspondente.
-[Matriz de release](../../../.github/workflows/native-release.yml) ·
-[Qualificação e recuperação](closed/26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md)
+[Matriz de release](../../../../.github/workflows/native-release.yml) ·
+[Qualificação e recuperação](26-POSITRONIC_NATIVE_INSTALLATION_EXECUTION_PLAN.md)
 
 ## Registro de execução
 

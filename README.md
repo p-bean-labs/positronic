@@ -152,7 +152,7 @@ flowchart LR
 
 Release **0.1.3** installs on Linux x86-64 with glibc and AVX2, on macOS Apple Silicon, and on Windows x64. The tag [v0.1.3](https://github.com/p-bean-labs/positronic/releases/tag/v0.1.3) is immutable and points at commit `97610268b951f422924c04e90f68a9d947e516c7`. Commits after that one sit outside this release.
 
-The guided installer shows the effective projects path, reports progress during installation and ends with service status and instructions for opening `positronic`.
+A new installation shows one screen. Enter installs the recommended configuration. Customize asks for each choice. Cancel stops before the download. The screen names the effective projects directory. The installer reports progress and ends with the service state and the command that opens `positronic`. The text follows `POSITRONIC_LANGUAGE` when it is set, and otherwise the account locale.
 
 Do this in two steps. First install the host tools below. Then download the installer, check its SHA-256, and run it. The installer does not install Git, ripgrep, or Python. It stops when one of them is missing. The same list is in the [requirements](docs/getting-started/requirements.md).
 
@@ -244,9 +244,9 @@ rg --version
 
 Download the installer from the tag, check its SHA-256, and then run it. The script prints the target, version, commit and archive hash, checks the archive, and starts the packaged installer. `sh ./positronic-install --describe` on Linux or macOS, and `.\install.ps1 -Describe` on Windows, prints that identity and stops before the download.
 
-A new installation uses the `standalone` profile, loopback port 4096, and the account home as the parent of `Projects/`. Press Enter to accept each default. Managed MCP servers run in Docker. The `standalone` profile does not start Docker and cannot be used with configured Docker MCP servers. Using a model needs an account and credentials for a supported provider.
+A new installation recommends the `standalone` profile, loopback port 4096, and the account home as the parent of `Projects/`. Enter on the first screen installs that configuration, starts the service now, and leaves automatic startup off. Lingering stays off unless it is already enabled. Customize asks the choices below. Cancel stops before the download. Managed MCP servers run in Docker. The `standalone` profile does not start Docker and cannot be used with configured Docker MCP servers. Using a model needs an account and credentials for a supported provider.
 
-**Linux service choices.** The prompts are independent, except that enabling automatic startup also starts the service now:
+**Linux service choices.** Customize asks these independently, except that enabling automatic startup also starts the service now:
 
 | Prompt | Default | Effect |
 | --- | --- | --- |
