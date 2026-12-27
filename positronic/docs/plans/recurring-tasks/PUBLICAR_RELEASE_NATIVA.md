@@ -511,6 +511,9 @@ Digests públicos conferidos na API e iguais ao manifesto atestado:
 - [ ] Instalação guiada numa conta Linux, primeiro turno da TUI, lingering
   após reboot, download direto do pacote e upgrade guiado da `0.1.2`.
   Docker em macOS e Windows permanece sem qualificação.
+- [x] Documentação pública no commit `dde00dd81ed76924243e46fb126f808dad144dd7`.
+  `positronic-docs-release-sync.py` passou. Esse commit não altera os
+  bytes da tag.
 
 | Asset | SHA-256 |
 | --- | --- |
