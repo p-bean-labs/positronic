@@ -479,3 +479,46 @@ Digests públicos conferidos na API e iguais ao manifesto atestado:
 - [x] Execução da promoção e atualização documental encerradas. Permanece
   aberta apenas a qualificação Linux explicitada acima; não bloqueia o
   teste e a instalação guiada já concluídos nem altera os bytes imutáveis.
+
+## Registro da 0.1.3
+
+- [x] Matriz verde no commit `97610268b951f422924c04e90f68a9d947e516c7`.
+  Run `52026788925`, tentativa 1. As tentativas anteriores neste ciclo
+  ficaram de fora: `52013703886`, `52015542382` e `52017354822` cancelaram
+  o macOS por falta de runner; `52019134525` também; `52020836463` falhou
+  no smoke de desinstalação do Windows porque o diretório de estado ainda
+  estava em uso; `52021292898` e `52023926476` falharam em
+  `verify-download` e motivaram os commits seguintes; `52025070230`
+  repetiu a falta de runner. Nenhuma delas foi publicada.
+- [x] Manifesto `native-release.json` com status `release`, três pacotes
+  sem arquivos faltantes e os quatro scripts. Artifact
+  `17942724120`, `native-release-rehearsal-1`.
+- [x] Atestação no manifesto: `p-bean-labs/positronic`,
+  `.github/workflows/native-release.yml`, `refs/heads/main`, commit acima.
+- [x] Rascunho `498995303` conferido. Promoção run `52036096812`. A tag
+  `v0.1.3` é imutável e aponta para o mesmo commit. A `v0.1.2` permanece
+  imutável em `9aea7d8666a644b69797371e83bc3849ba156c61`.
+- [x] Oito digests da API iguais ao manifesto e ao `install --describe`
+  baixado da tag. O ensaio `native-removal-rehearsal.py --as-packed`
+  passou no tar Linux, inventário
+  `ec0f8cd9dfa18220f9b9b9680e69753056e7208791eaacf444693e2b769a09b6`.
+- [x] Jobs da tentativa verde: arquivos em `ubuntu-24.04`, `macos-15` e
+  `windows-2025`; manifesto; `verify-download` nos três. O ciclo guiado
+  completo rodou nos runners macOS e Windows. No Linux, o runner instalou
+  por flags, com partida adiada e início no login, e conferiu os scripts
+  com `--verify-only`. `macos-15` não fecha Gatekeeper nem logout/login.
+  `windows-2025` não fecha Windows 11, SmartScreen nem `Zone.Identifier`.
+- [ ] Instalação guiada numa conta Linux, primeiro turno da TUI, lingering
+  após reboot, download direto do pacote e upgrade guiado da `0.1.2`.
+  Docker em macOS e Windows permanece sem qualificação.
+
+| Asset | SHA-256 |
+| --- | --- |
+| `install` | `9ec0f560bdf84c240c99653bf4402d8314bd9ad7d744a3cc2b39133ce69e698f` |
+| `install.ps1` | `e28126d0d20211cdcd55bb1ed94186bce9aa6bcfa92c259b526f91a6b88be443` |
+| `uninstall` | `136161d615f5c3f76d61ca8c7deded67c9b87c8b7b485100657c488ec3d6a068` |
+| `uninstall.ps1` | `d01d80568f49c04c2dcc2aae9850f353cb79fff4839f613b7e44a23b3fa7e7fa` |
+| `native-release.json` | `aa133524f9a0215a6d4ccb358438282d48b0d4f7d1923aa5dcf2b7de84ad379f` |
+| `positronic-0.1.3-linux-x86_64.tar.gz` | `156645cd48d14942e0daf7925d933c6ab4de7f3037057167bf171f1df7b6039c` |
+| `positronic-0.1.3-macos-arm64.pkg` | `261c2160700dc27725984d099e80969f2eb3a1e1852e4307f5e4d4d3a91cfdbc` |
+| `positronic-0.1.3-windows-x64.zip` | `2cfc4ba36a3daefb7a614010b197fc0fe238b9df8113168b369a1c4c2b1fd293` |
