@@ -21,7 +21,7 @@ index 2b465e5852fdb7dbaf013fc419e96a2c4ac43655..027a6247851e0abcf56e0fd20f425d7a
      "semver": "^7.6.3",
      "turndown": "7.2.0",
 diff --git c/packages/core/schema.json i/packages/core/schema.json
-index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290372487e5 100644
+index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..ff5abbaeea528008383e400968c96cde9f0c3b0d 100644
 --- c/packages/core/schema.json
 +++ i/packages/core/schema.json
 @@ -1,8 +1,10 @@
@@ -30,9 +30,9 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290
    "dialect": "sqlite",
 -  "id": "f14a9b18-8207-487e-a3d3-227e629ba9ad",
 -  "prevIds": ["169a0f0f-d58f-479f-b024-fa1c7b9a09db"],
-+  "id": "0a6ae587-bac9-4fb0-a44b-c08013ab9f34",
++  "id": "ec0d2173-0ec5-43ec-b578-2d3ab8d93c90",
 +  "prevIds": [
-+    "1258a74f-cefe-44b3-a56c-83c67e0f51dc"
++    "0a6ae587-bac9-4fb0-a44b-c08013ab9f34"
 +  ],
    "ddl": [
      {
@@ -417,7 +417,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290
      {
        "type": "integer",
        "notNull": true,
-@@ -1060,6 +1414,196 @@
+@@ -1060,6 +1414,206 @@
        "entityType": "columns",
        "table": "session_message"
      },
@@ -468,6 +468,16 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290
 +      "default": null,
 +      "generated": null,
 +      "name": "cause",
++      "entityType": "columns",
++      "table": "session_operation"
++    },
++    {
++      "type": "text",
++      "notNull": false,
++      "autoincrement": false,
++      "default": null,
++      "generated": null,
++      "name": "detail",
 +      "entityType": "columns",
 +      "table": "session_operation"
 +    },
@@ -614,7 +624,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290
      {
        "type": "text",
        "notNull": false,
-@@ -1080,6 +1624,36 @@
+@@ -1080,6 +1634,36 @@
        "entityType": "columns",
        "table": "session"
      },
@@ -651,7 +661,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290
      {
        "type": "text",
        "notNull": false,
-@@ -1481,9 +2055,13 @@
+@@ -1481,9 +2065,13 @@
        "table": "session_share"
      },
      {
@@ -667,7 +677,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1492,9 +2070,13 @@
+@@ -1492,9 +2080,13 @@
        "table": "workspace"
      },
      {
@@ -683,7 +693,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290
        "onUpdate": "NO ACTION",
        "onDelete": "SET NULL",
        "nameExplicit": false,
-@@ -1503,9 +2085,13 @@
+@@ -1503,9 +2095,13 @@
        "table": "account_state"
      },
      {
@@ -699,7 +709,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1514,9 +2100,13 @@
+@@ -1514,9 +2110,13 @@
        "table": "event"
      },
      {
@@ -715,7 +725,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1525,9 +2115,13 @@
+@@ -1525,9 +2125,13 @@
        "table": "permission"
      },
      {
@@ -731,7 +741,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1536,9 +2130,13 @@
+@@ -1536,9 +2140,13 @@
        "table": "project_directory"
      },
      {
@@ -747,7 +757,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1547,9 +2145,13 @@
+@@ -1547,9 +2155,13 @@
        "table": "message"
      },
      {
@@ -763,7 +773,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1558,9 +2160,13 @@
+@@ -1558,9 +2170,13 @@
        "table": "part"
      },
      {
@@ -779,7 +789,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1569,9 +2175,13 @@
+@@ -1569,9 +2185,13 @@
        "table": "session_context_epoch"
      },
      {
@@ -795,7 +805,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1580,9 +2190,13 @@
+@@ -1580,9 +2200,13 @@
        "table": "session_input"
      },
      {
@@ -811,7 +821,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1591,9 +2205,43 @@
+@@ -1591,9 +2215,43 @@
        "table": "session_message"
      },
      {
@@ -857,7 +867,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1602,9 +2250,13 @@
+@@ -1602,9 +2260,13 @@
        "table": "session"
      },
      {
@@ -873,7 +883,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1613,9 +2265,13 @@
+@@ -1613,9 +2275,13 @@
        "table": "todo"
      },
      {
@@ -889,7 +899,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290
        "onUpdate": "NO ACTION",
        "onDelete": "CASCADE",
        "nameExplicit": false,
-@@ -1624,133 +2280,202 @@
+@@ -1624,133 +2290,202 @@
        "table": "session_share"
      },
      {
@@ -1111,7 +1121,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290
        "nameExplicit": false,
        "name": "session_share_pk",
        "table": "session_share",
-@@ -1872,6 +2597,88 @@
+@@ -1872,6 +2607,88 @@
        "entityType": "indexes",
        "table": "part"
      },
@@ -1200,7 +1210,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290
      {
        "columns": [
          {
-@@ -2010,6 +2817,34 @@
+@@ -2010,6 +2827,34 @@
        "entityType": "indexes",
        "table": "session_message"
      },
@@ -1235,7 +1245,7 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290
      {
        "columns": [
          {
-@@ -2068,4 +2903,4 @@
+@@ -2068,4 +2913,4 @@
      }
    ],
    "renames": []
@@ -1243,10 +1253,10 @@ index d0eeeebd5c419b02287413e8e521fefcbc3c4f27..edea01a371df5b710fa22a44f65ef290
 +}
 \ No newline at end of file
 diff --git c/packages/core/src/database/migration.gen.ts i/packages/core/src/database/migration.gen.ts
-index e6ea4eaa1477e80397c8cc5c6808f2ac1214891a..741575a3a0f4f2e2c53466ddaf62391c8142f6bd 100644
+index e6ea4eaa1477e80397c8cc5c6808f2ac1214891a..fbba9a5fc8dd0966939de20df2c120c183ae503c 100644
 --- c/packages/core/src/database/migration.gen.ts
 +++ i/packages/core/src/database/migration.gen.ts
-@@ -40,5 +40,11 @@ export const migrations = (
+@@ -40,5 +40,12 @@ export const migrations = (
      import("./migration/20260622142730_simplify_session_context_epoch"),
      import("./migration/20260622170816_reset_v2_session_state"),
      import("./migration/20260622202450_simplify_session_input"),
@@ -1256,6 +1266,7 @@ index e6ea4eaa1477e80397c8cc5c6808f2ac1214891a..741575a3a0f4f2e2c53466ddaf62391c
 +    import("./migration/20261126195159_session_delegation_authority"),
 +    import("./migration/20261126201546_session_delegation_result"),
 +    import("./migration/20261215202845_session_operation"),
++    import("./migration/20270102141922_compaction_failure_detail"),
    ])
  ).map((module) => module.default) satisfies DatabaseMigration.Migration[]
 diff --git c/packages/core/src/database/migration.ts i/packages/core/src/database/migration.ts
@@ -1340,7 +1351,7 @@ index 644b22ab7a26f4ddf9aa796bdb5dbb3a8d3022d1..501f2101e752e36e267012f7cdb7e17a
  
      for (const migration of input) {
 diff --git c/packages/core/src/database/schema.gen.ts i/packages/core/src/database/schema.gen.ts
-index ed60fde6c55fe4df217bba241ed9e8fa1ba323d5..e6005bfd5e8101887c42ed0ac0aab880f300cd90 100644
+index ed60fde6c55fe4df217bba241ed9e8fa1ba323d5..3a7a223b87861da935b116fa6f5b665bf2d16d5c 100644
 --- c/packages/core/src/database/schema.gen.ts
 +++ i/packages/core/src/database/schema.gen.ts
 @@ -154,12 +154,50 @@ export default {
@@ -1394,7 +1405,7 @@ index ed60fde6c55fe4df217bba241ed9e8fa1ba323d5..e6005bfd5e8101887c42ed0ac0aab880
            \`admitted_seq\` integer NOT NULL,
            \`promoted_seq\` integer,
            \`time_created\` integer NOT NULL,
-@@ -178,10 +216,43 @@ export default {
+@@ -178,10 +216,44 @@ export default {
            CONSTRAINT \`fk_session_message_session_id_session_id_fk\` FOREIGN KEY (\`session_id\`) REFERENCES \`session\`(\`id\`) ON DELETE CASCADE
          );
        `)
@@ -1405,6 +1416,7 @@ index ed60fde6c55fe4df217bba241ed9e8fa1ba323d5..e6005bfd5e8101887c42ed0ac0aab880
 +          \`kind\` text NOT NULL,
 +          \`state\` text NOT NULL,
 +          \`cause\` text,
++          \`detail\` text,
 +          \`message_id\` text,
 +          \`params\` text NOT NULL,
 +          \`authority\` text NOT NULL,
@@ -1438,7 +1450,7 @@ index ed60fde6c55fe4df217bba241ed9e8fa1ba323d5..e6005bfd5e8101887c42ed0ac0aab880
            \`workspace_id\` text,
            \`parent_id\` text,
            \`slug\` text NOT NULL,
-@@ -246,6 +317,19 @@ export default {
+@@ -246,6 +318,19 @@ export default {
        )
        yield* tx.run(`CREATE INDEX \`part_message_id_id_idx\` ON \`part\` (\`message_id\`,\`id\`);`)
        yield* tx.run(`CREATE INDEX \`part_session_idx\` ON \`part\` (\`session_id\`);`)
@@ -1458,7 +1470,7 @@ index ed60fde6c55fe4df217bba241ed9e8fa1ba323d5..e6005bfd5e8101887c42ed0ac0aab880
        yield* tx.run(
          `CREATE INDEX \`session_input_session_pending_delivery_seq_idx\` ON \`session_input\` (\`session_id\`,\`promoted_seq\`,\`delivery\`,\`admitted_seq\`);`,
        )
-@@ -265,6 +349,8 @@ export default {
+@@ -265,6 +350,8 @@ export default {
          `CREATE INDEX \`session_message_session_time_created_id_idx\` ON \`session_message\` (\`session_id\`,\`time_created\`,\`id\`);`,
        )
        yield* tx.run(`CREATE INDEX \`session_message_time_created_idx\` ON \`session_message\` (\`time_created\`);`)

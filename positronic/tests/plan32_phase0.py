@@ -39,7 +39,7 @@ SUMMARY_PREVIOUS = "plan32-previous-summary"
 DRAFT = "plan32-draft-marker"
 NEW_TURN = "plan32-new-turn"
 # The length observed in the historical records of the plan.
-SHORT = "the summary skipped the whole template"
+SHORT = "## Work State\n- (none)"
 
 WIDTH = 120
 HEIGHT = 32
@@ -273,12 +273,13 @@ def control_window(project, other, request, attach, record, proxy, database, res
     client = attach(None, session, "plan32-window")
     assert client.visible("Alpha", seconds=30), "the fixture model did not render"
 
-    admit(request, session, f"{HEAD} " + "h" * 40_000, "plan32-answer-head")
+    admit(request, session, f"{HEAD} verified checkpoint {SUMMARY}. " + "h" * 40_000, "plan32-answer-head")
     admit(request, session, f"{TAIL} request", "plan32-answer-tail")
 
     wait_idle(request, session)
     started = len(chat.Llm.calls)
-    chat.Llm.next_scenario = stream("manual-summary", summary(SUMMARY))
+    prose = f"Continue the migration using the verified {SUMMARY} checkpoint."
+    chat.Llm.next_scenario = stream("manual-summary", prose)
     client.submit("/compact")
     wait_for(
         lambda: any(row.get("reason") == "manual" for row in compactions(database, session)),
@@ -290,14 +291,14 @@ def control_window(project, other, request, attach, record, proxy, database, res
 
     bodies = provider_bodies(started)
     assert len(bodies) == 1, bodies
-    assert HEAD in bodies[0], "the summarizer did not read the summarized head"
+    assert HEAD in bodies[0] and SUMMARY in bodies[0], "the summarizer did not read the seeded checkpoint"
     assert TAIL not in bodies[0], "the summarizer read the retained tail"
     assert SYSTEM not in bodies[0], "the summarizer read the retained system update"
     assert V1 not in bodies[0], "the summarizer read the legacy history"
     assert "<prior-summary>" not in bodies[0], "the first compaction had a previous summary"
 
     boundary = [row for row in compactions(database, session) if row.get("reason") == "manual"][-1]
-    assert SUMMARY in boundary.get("summary", ""), boundary
+    assert boundary.get("summary") == prose, boundary
     assert TAIL in boundary.get("recent", ""), boundary
     assert SYSTEM in boundary.get("recent", ""), boundary
 
@@ -313,7 +314,7 @@ def control_window(project, other, request, attach, record, proxy, database, res
         45,
     )
     window = [body for body in provider_bodies(started + 1) if "plan32-next-prompt" in body][0]
-    assert SUMMARY in window, "the next turn dropped the stored summary"
+    assert prose in window, "the next turn dropped the stored summary"
     assert TAIL in window, "the next turn dropped the retained tail"
     assert SYSTEM in window, "the next turn dropped the system context update"
     assert HEAD not in window, "the next turn kept the summarized head"
@@ -370,7 +371,7 @@ def control_previous_summary(project, other, request, attach, record, proxy, dat
 
 
 def control_invalid_summary(project, other, request, attach, record, proxy, database, restart):
-    """A summary outside the template is refused and the boundary is preserved."""
+    """A summary without useful content is refused and the boundary is preserved."""
     session = new_session(request, project)
     seed_system(database, session)
     client = attach(None, session, "plan32-short")
@@ -403,11 +404,8 @@ def control_invalid_summary(project, other, request, attach, record, proxy, data
     call = compact_call(proxy, session)
     bodies = provider_bodies(started)
     after = compactions(database, session)
-    # CONTROL: the free text outside the template is refused with its own
-    # reason, and the boundary published before it stays.
-    assert len(SHORT) == 38, len(SHORT)
     assert call.get("status") == 400, call
-    assert "invalid" in call.get("body", ""), call
+    assert json.loads(call["body"])["kind"] == "unusable-summary", call
     assert len(bodies) == 1, bodies
     assert len(after) == len(before), after
     assert all(row.get("summary") != SHORT for row in after), after
@@ -415,7 +413,7 @@ def control_invalid_summary(project, other, request, attach, record, proxy, data
         "session": session,
         "http": call.get("status"),
         "length": len(SHORT),
-        "kind": "invalid",
+        "kind": "unusable-summary",
         "providerCalls": len(bodies),
         "boundaries": len(after),
     })
@@ -445,54 +443,50 @@ def control_invalid_termination(project, other, request, attach, record, proxy, 
     call = compact_call(proxy, session)
     bodies = provider_bodies(started)
     # CONTROL: a truncated answer never becomes the boundary.
-    assert call.get("status") == 400, call
-    assert "invalid" in call.get("body", ""), call
+    assert call.get("status") == 500, call
+    assert json.loads(call["body"])["kind"] == "truncated", call
     assert len(bodies) == 1, bodies
     assert not compactions(database, session), compactions(database, session)
     record("control-invalid-termination", {
         "session": session,
         "http": call.get("status"),
         "finish": "length",
-        "kind": "invalid",
+        "kind": "truncated",
         "providerCalls": len(bodies),
         "boundaries": 0,
     })
 
 
-def control_manual_failure_baseline(project, other, request, attach, record, proxy, database, restart):
-    """Record where each of the three manual refusals loses its output."""
-    cases = (
-        ("prose", "The task is to preserve plan34-seeded-fact in the workspace.", "stop", 400, "invalid",
-         "The summary did not follow the required template."),
-        ("truncated", summary("plan34-partial-draft"), "length", 400, "invalid",
-         "The summary did not follow the required template."),
-        ("truncated-empty", "", "length", 500, "failed",
-         "The provider failed while writing the summary."),
-    )
-    for label, output, finish, status, cause, detail in cases:
+def control_manual_failure_details(project, other, request, attach, record, proxy, database, restart):
+    """Truncation with and without text survives event delivery, receipt reads and an exact POST retry."""
+    for label, output in (("truncated", summary("plan34-partial-draft")), ("truncated-empty", "")):
         session = new_session(request, project)
         seed_system(database, session)
         client = attach(None, session, f"plan34-{label}")
         assert client.visible("Alpha", seconds=30)
         admit(request, session, f"{HEAD} plan34-seeded-fact " + "h" * 40_000, "plan34-answer-head")
-        admit(request, session, f"{TAIL} request", "plan34-answer-tail")
+        admit(request, session, f"{TAIL} request", "plan32-answer-tail")
         wait_idle(request, session)
 
         started = len(chat.Llm.calls)
         scenario = stream(f"manual-{label}", output)
-        scenario["finish"] = finish
+        scenario["finish"] = "length"
         chat.Llm.next_scenario = scenario
         client.submit("/compact")
-        assert wait_screen(client, "Compaction refused", seconds=40), screen(client.output)
-        assert wait_screen(client, detail), screen(client.output)
+        message = "The provider reached the summary output limit."
+        assert wait_screen(client, message, seconds=40), screen(client.output)
         call = compact_call(proxy, session)
         operation = operation_of(call)
-        assert operation and call["status"] == status, call
-        if cause == "invalid":
-            assert json.loads(call["body"])["kind"] == cause, call
+        assert operation and call["status"] == 500, call
+        error = json.loads(call["body"])
+        assert error["kind"] == "truncated", error
+        retry = request(f"/api/session/{session}/compact?operationID={operation}",
+                        method="POST", expected=500)[0]
+        assert retry == error, (retry, error)
 
         receipt = request(f"/api/session/{session}/operation/{operation}")[0]["data"]
-        assert receipt["state"] == "failed" and receipt["cause"] == cause, receipt
+        assert receipt["state"] == "failed" and receipt["cause"] == "failed", receipt
+        assert receipt["detail"] == "truncated", receipt
         assert "progress" not in receipt and "messageID" not in receipt, receipt
         events = [
             event for event in durable_events(database, "session.next.compaction")
@@ -501,7 +495,8 @@ def control_manual_failure_baseline(project, other, request, attach, record, pro
         kinds = [event["type"].split(".")[3] for event in events]
         assert kinds == ["started", "failed"], events
         assert all(event["properties"]["operation"]["id"] == operation for event in events), events
-        assert events[-1]["properties"]["cause"] == cause, events
+        assert events[-1]["properties"]["cause"] == "failed", events
+        assert events[-1]["properties"]["detail"] == "truncated", events
         assert not compactions(database, session), session
         bodies = provider_bodies(started)
         assert len(bodies) == 1 and "plan34-seeded-fact" in bodies[0], bodies
@@ -509,19 +504,20 @@ def control_manual_failure_baseline(project, other, request, attach, record, pro
         assert budget == 8192, budget
         viewport = screen(client.output)
         assert "plan34-partial-draft" not in viewport, viewport
-        record("control-manual-failure-baseline", {
+        record("control-manual-failure-details", {
             "case": label,
             "session": session,
             "operation": operation,
-            "finish": finish,
+            "finish": "length",
             "visibleOutput": bool(output),
-            "http": status,
+            "http": call["status"],
+            "retry": retry,
             "events": kinds,
             "receipt": receipt,
             "boundaries": 0,
             "providerCalls": len(bodies),
             "maxTokens": budget,
-            "tui": [line.strip() for line in viewport.splitlines() if "Compaction refused" in line or detail in line],
+            "tui": [line.strip() for line in viewport.splitlines() if "Compaction refused" in line or message in line],
         })
         client.close()
 
@@ -1016,7 +1012,12 @@ def control_command_surface(project, other, request, attach, record, proxy, data
         wait_idle(request, session)
         before = len(manual_boundaries(database, session))
         started = len(chat.Llm.calls)
-        chat.Llm.next_scenario = stream(f"manual-{label}", summary(f"plan32-surface-{index}"))
+        output = (
+            "First handoff preserves the deployment constraint and plan32-surface-0.",
+            "### Bloqueios\n- (none)\n# Decisões\n- Manter plan32-surface-1 e o limite anterior.",
+            "```markdown\n- Verify plan32-surface-2 and retain the current scope.\n```",
+        )[index]
+        chat.Llm.next_scenario = stream(f"manual-{label}", output)
         trigger()
         wait_for(
             lambda: len(manual_boundaries(database, session)) > before,
@@ -1029,6 +1030,10 @@ def control_command_surface(project, other, request, attach, record, proxy, data
         assert identity, (label, call.get("query"))
         bodies = provider_bodies(started)
         assert len(bodies) == 1, (label, bodies)
+        boundary = manual_boundaries(database, session)[-1]
+        assert boundary["summary"] == output.removeprefix("```markdown\n").removesuffix("\n```"), boundary
+        if index:
+            assert f"plan32-surface-{index - 1}" in bodies[0] and "<prior-summary>" in bodies[0], bodies
         surfaces.append({"surface": label, "operation": identity, "providerCalls": len(bodies)})
 
     # Every surface used an identity of its own, and every attempt left one
@@ -1845,7 +1850,7 @@ SCENARIOS = (
     ("control-previous-summary", control_previous_summary),
     ("control-invalid-summary", control_invalid_summary),
     ("control-invalid-termination", control_invalid_termination),
-    ("control-manual-failure-baseline", control_manual_failure_baseline),
+    ("control-manual-failure-details", control_manual_failure_details),
     ("control-indicator", control_indicator),
     ("control-summary", control_summary),
     ("control-reconciliation-outside-page", control_reconciliation_outside_page),

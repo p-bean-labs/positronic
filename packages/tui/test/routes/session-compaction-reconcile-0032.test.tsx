@@ -533,3 +533,19 @@ test("the receipt of a completion keeps the summary the event brought", async ()
     app.renderer.destroy()
   }
 })
+
+
+test("reads typed and historical refusal receipts", () => {
+  expect(
+    CompactionReconcile.classify({
+      status: 200,
+      receipt: { state: "failed", cause: "failed", detail: "truncated" },
+    }),
+  ).toEqual({ type: "failed", cause: "truncated" })
+  expect(
+    CompactionReconcile.classify({
+      status: 200,
+      receipt: { state: "failed", cause: "invalid" },
+    }),
+  ).toEqual({ type: "failed", cause: "invalid" })
+})

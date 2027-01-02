@@ -1,3 +1,20 @@
+diff --git c/packages/core/src/database/migration/20270102141922_compaction_failure_detail.ts i/packages/core/src/database/migration/20270102141922_compaction_failure_detail.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..37c77ae29ea666833ff5fea42c51c26663dd26b3
+--- /dev/null
++++ i/packages/core/src/database/migration/20270102141922_compaction_failure_detail.ts
+@@ -0,0 +1,11 @@
++import { Effect } from "effect"
++import type { DatabaseMigration } from "../migration"
++
++export default {
++  id: "20270102141922_compaction_failure_detail",
++  up(tx) {
++    return Effect.gen(function* () {
++      yield* tx.run(`ALTER TABLE \`session_operation\` ADD \`detail\` text;`)
++    })
++  },
++} satisfies DatabaseMigration.Migration
 diff --git c/packages/core/src/filesystem/idle-resources.ts i/packages/core/src/filesystem/idle-resources.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..7b3dac9aa655fab6e2a50e962722b85b3e32c1ab

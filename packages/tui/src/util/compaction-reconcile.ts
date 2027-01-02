@@ -14,6 +14,7 @@ import { isRecord } from "./record"
 export type Receipt = {
   readonly state: "running" | "completed" | "failed" | "cancelled"
   readonly cause?: string
+  readonly detail?: string
   readonly messageID?: string
   readonly progress?: {
     readonly revision: number
@@ -68,7 +69,7 @@ export function classify(input: { status: number; receipt?: Receipt; error?: unk
         ...(input.receipt.messageID ? { messageID: input.receipt.messageID } : {}),
       }
     if (input.receipt.state === "failed")
-      return { type: "failed", cause: compactionReceiptCause(input.receipt.cause) }
+      return { type: "failed", cause: compactionReceiptCause(input.receipt.cause, input.receipt.detail) }
     if (input.receipt.state === "cancelled") return { type: "cancelled", cause: "canceled" }
     const progress = input.receipt.progress
     return {

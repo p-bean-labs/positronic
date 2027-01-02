@@ -518,6 +518,7 @@ export namespace Compaction {
       ...Base,
       operation: SessionOperation.Admission,
       cause: SessionOperation.Cause,
+      detail: SessionOperation.FailureDetail.pipe(optional),
     },
   })
   export type Failed = typeof Failed.Type

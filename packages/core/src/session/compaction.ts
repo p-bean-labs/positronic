@@ -1,6 +1,6 @@
 export * as SessionCompaction from "./compaction"
 
-import { LLM, LLMError, LLMEvent, Message, type FinishReason, type LLMRequest, type Model } from "@opencode-ai/llm"
+import { LLM, LLMError, LLMEvent, Message, type LLMRequest, type Model } from "@opencode-ai/llm"
 import { DateTime, Effect, Stream } from "effect"
 import type { Config } from "../config"
 import type { Database } from "../database/database"
@@ -65,7 +65,14 @@ type Input = {
   readonly operation?: SessionOperation.Admission
 }
 
-export type ManualOutcome = "compacted" | "empty" | "unavailable" | "ambiguous" | "failed" | "lost" | "invalid"
+type Refusal = {
+  readonly cause: "failed" | "invalid" | "unavailable"
+  readonly detail: SessionOperation.FailureDetail
+}
+
+export type ManualOutcome = "compacted" | "empty" | "unavailable" | "ambiguous" | "failed" | "lost" | Refusal
+
+const insufficientBudget = { cause: "unavailable", detail: "insufficient-budget" } as const
 
 /** The request of one summary. */
 type SummaryInput = {
@@ -219,19 +226,24 @@ export const selectManual = (conversation: readonly string[], tokens: number) =>
   }
 }
 
-export const buildPrompt = (input: { readonly previousSummary?: string; readonly context: readonly string[] }) => {
+export const buildPrompt = (input: {
+  readonly previousSummary?: string
+  readonly context: readonly string[]
+  readonly manual?: boolean
+}) => {
   const conversation = `Here is the conversation so far:\n\n<conversation>\n${input.context.join("\n\n")}\n</conversation>`
+  const guidance = input.manual ? SessionSummary.GUIDANCE : SessionSummary.TEMPLATE
   if (!input.previousSummary)
     return [
       conversation,
       "Create a new anchored summary from the conversation history in the <conversation> tags above so another coding agent can continue the work.",
-      SessionSummary.TEMPLATE,
+      guidance,
     ].join("\n\n")
   return [
     conversation,
     `Here is the summary of the conversation before the <conversation> above:\n\n<prior-summary>\n${input.previousSummary}\n</prior-summary>`,
-    SUMMARY_UPDATE_INSTRUCTIONS,
-    SessionSummary.TEMPLATE,
+    input.manual ? SessionSummary.UPDATE_GUIDANCE : SUMMARY_UPDATE_INSTRUCTIONS,
+    guidance,
   ].join("\n\n")
 }
 
@@ -254,7 +266,10 @@ export const make = (dependencies: Dependencies) => {
   ) {
     const chunks: string[] = []
     let failed = false
-    let finish: FinishReason | undefined
+    let filtered = false
+    let toolCall = false
+    let truncated = false
+    let completed = false
     let published = ""
     let pending = ""
     let revision = 0
@@ -287,7 +302,7 @@ export const make = (dependencies: Dependencies) => {
       yield* publishProgress(chunk)
     })
 
-    const summarized = yield* dependencies.llm
+    const streamError = yield* dependencies.llm
       .stream(
         LLM.request({
           model: input.model,
@@ -305,7 +320,14 @@ export const make = (dependencies: Dependencies) => {
       .pipe(
         Stream.runForEach((event) => {
           if (LLMEvent.is.providerError(event)) failed = true
-          if (LLMEvent.is.finish(event)) finish = event.reason
+          if (LLMEvent.is.toolCall(event) || LLMEvent.is.toolInputStart(event)) toolCall = true
+          if (LLMEvent.is.finish(event)) {
+            failed ||= event.reason === "error" && input.reason === "manual"
+            filtered ||= event.reason === "content-filter"
+            toolCall ||= event.reason === "tool-calls"
+            truncated ||= event.reason === "length"
+            completed ||= !event.incomplete && (event.reason === "stop" || event.reason === "unknown")
+          }
           if (!LLMEvent.is.textDelta(event)) return Effect.void
           chunks.push(event.text)
           if (input.reason !== "manual") return Effect.void
@@ -317,26 +339,23 @@ export const make = (dependencies: Dependencies) => {
           lastPublished = Date.now()
           return flushProgress(PROGRESS_CHUNK)
         }),
-        Effect.as(true),
-        Effect.catchTag("LLM.Error", () => Effect.succeed(false)),
+        Effect.as(undefined),
+        Effect.catchTag("LLM.Error", (error) => Effect.succeed(error)),
       )
     // The run is over, so the rest of the text leaves in full.
     while (pending.length > 0) yield* flushProgress(PROGRESS_CHUNK)
-    const summary = chunks.join("").trim()
-    if (!summarized || failed || !summary) return "failed" as const
-    // The manual path is the one the operator asked for, so an answer that
-    // cannot carry the work state is refused instead of becoming the
-    // boundary the next turn consumes.
+    if (failed || (streamError && (!streamError.streamReadFailure || input.reason === "auto"))) return "failed" as const
     if (input.reason === "manual") {
-      const validation = SessionSummary.validate({ text: summary, finish })
-      if (!validation.ok) {
-        yield* Effect.logWarning("manual compaction refused an unusable summary", {
-          sessionID: input.sessionID,
-          reason: validation.reason,
-          finish: finish ?? "missing",
-        })
-        return "invalid" as const
-      }
+      if (filtered) return { cause: "failed", detail: "content-filter" } as const
+      if (toolCall) return { cause: "failed", detail: "tool-calls" } as const
+      if (truncated) return { cause: "failed", detail: "truncated" } as const
+      if (!completed) return { cause: "failed", detail: "incomplete" } as const
+    }
+    const text = chunks.join("")
+    const summary = input.reason === "manual" ? SessionSummary.usableText(text) : text.trim()
+    if (!summary) {
+      if (input.reason === "manual") return { cause: "invalid", detail: "unusable-summary" } as const
+      return "failed" as const
     }
     // The commit point. The ownership is read right before the publication
     // and the publication cannot be interrupted, so an owner that lost the
@@ -366,9 +385,10 @@ export const make = (dependencies: Dependencies) => {
         ? Math.min(modelContext, routeContext ?? modelContext)
         : routeContext
     if (context === undefined || context <= 0 || (input.reason === "manual" && !Number.isFinite(context)))
-      return "unavailable" as const
+      return input.reason === "manual" ? insufficientBudget : ("unavailable" as const)
     const prompt = buildPrompt({
       previousSummary: input.previousSummary,
+      manual: input.reason === "manual",
       context: [input.previousRecent ?? "", input.selected.head].filter(Boolean),
     })
     const headroom = context - Token.estimate(prompt)
@@ -376,7 +396,8 @@ export const make = (dependencies: Dependencies) => {
       input.reason === "manual"
         ? Math.min(input.output, SUMMARY_OUTPUT_TOKENS)
         : Math.min(input.output || SUMMARY_OUTPUT_TOKENS, SUMMARY_OUTPUT_TOKENS)
-    if (headroom < minimum || (input.reason === "manual" && !(minimum > 0))) return "unavailable" as const
+    if (headroom < minimum || (input.reason === "manual" && !(minimum > 0)))
+      return input.reason === "manual" ? insufficientBudget : ("unavailable" as const)
     const summaryOutput =
       input.reason === "manual" ? Math.min(MANUAL_SUMMARY_OUTPUT_TOKENS, input.output, Math.floor(headroom)) : minimum
     const messageID = SessionMessage.ID.create()

@@ -558,6 +558,7 @@ const layer = Layer.effectDiscard(
         sessionID: event.data.sessionID,
         operation: event.data.operation,
         cause: event.data.cause,
+        detail: event.data.detail,
         time: DateTime.toEpochMillis(event.data.timestamp),
       }),
     )

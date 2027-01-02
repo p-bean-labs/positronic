@@ -1,9 +1,9 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "0a6ae587-bac9-4fb0-a44b-c08013ab9f34",
+  "id": "ec0d2173-0ec5-43ec-b578-2d3ab8d93c90",
   "prevIds": [
-    "1258a74f-cefe-44b3-a56c-83c67e0f51dc"
+    "0a6ae587-bac9-4fb0-a44b-c08013ab9f34"
   ],
   "ddl": [
     {
@@ -1461,6 +1461,16 @@
       "default": null,
       "generated": null,
       "name": "cause",
+      "entityType": "columns",
+      "table": "session_operation"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "detail",
       "entityType": "columns",
       "table": "session_operation"
     },

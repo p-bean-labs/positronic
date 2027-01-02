@@ -24,6 +24,7 @@ const decode = (row: typeof SessionOperationTable.$inferSelect): SessionOperatio
   kind: row.kind,
   state: row.state,
   ...(row.cause !== null ? { cause: row.cause } : {}),
+  ...(row.detail !== null ? { detail: row.detail } : {}),
   ...(row.message_id !== null ? { messageID: row.message_id } : {}),
   time: {
     created: DateTime.makeUnsafe(row.time_created),
@@ -143,6 +144,7 @@ export const complete = Effect.fnUntraced(function* (
       kind: "compact",
       state: "completed",
       cause: null,
+      detail: null,
       message_id: input.messageID,
       params: params(input.operation.params),
       authority: input.operation.authority,
@@ -156,6 +158,7 @@ export const complete = Effect.fnUntraced(function* (
       set: {
         state: "completed",
         cause: null,
+        detail: null,
         message_id: input.messageID,
         time_updated: input.time,
         time_completed: input.time,
@@ -172,6 +175,7 @@ export const fail = Effect.fnUntraced(function* (
     readonly sessionID: SessionSchema.ID
     readonly operation: SessionOperation.Admission
     readonly cause: SessionOperation.Cause
+    readonly detail?: SessionOperation.FailureDetail
     readonly time: number
   },
 ) {
@@ -183,6 +187,7 @@ export const fail = Effect.fnUntraced(function* (
       kind: "compact",
       state: "failed",
       cause: input.cause,
+      detail: input.detail ?? null,
       message_id: null,
       params: params(input.operation.params),
       authority: input.operation.authority,
@@ -196,6 +201,7 @@ export const fail = Effect.fnUntraced(function* (
       set: {
         state: "failed",
         cause: input.cause,
+        detail: input.detail ?? null,
         time_updated: input.time,
         time_completed: input.time,
       },
@@ -221,6 +227,7 @@ export const cancel = Effect.fnUntraced(function* (
       kind: "compact",
       state: "cancelled",
       cause: "canceled",
+      detail: null,
       message_id: null,
       params: params(input.operation.params),
       authority: input.operation.authority,
@@ -234,6 +241,7 @@ export const cancel = Effect.fnUntraced(function* (
       set: {
         state: "cancelled",
         cause: "canceled",
+        detail: null,
         time_updated: input.time,
         time_completed: input.time,
       },

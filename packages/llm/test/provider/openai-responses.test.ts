@@ -1,7 +1,7 @@
 import { describe, expect } from "bun:test"
 import { ConfigProvider, Effect, Layer, Stream } from "effect"
 import { Headers, HttpClientRequest } from "effect/unstable/http"
-import { LLM, LLMError, Message, Model, ToolCallPart, Usage } from "../../src"
+import { LLM, LLMError, LLMEvent, Message, Model, ToolCallPart, Usage } from "../../src"
 import { Auth, LLMClient, RequestExecutor, WebSocketExecutor } from "../../src/route"
 import * as Azure from "../../src/providers/azure"
 import * as OpenAI from "../../src/providers/openai"
@@ -239,6 +239,22 @@ describe("OpenAI Responses route", () => {
       ).pipe(Effect.flip)
 
       expect(error.message).toContain("closed before opening")
+      expect(error.streamReadFailure).toBeUndefined()
+    }),
+  )
+
+  it.effect("marks an abnormal close after opening as a stream read failure", () =>
+    Effect.gen(function* () {
+      const socket = Object.assign(new EventTarget(), { readyState: globalThis.WebSocket.OPEN, close: () => {} })
+      const connection = yield* WebSocketExecutor.fromWebSocket(socket as WebSocket, {
+        url: "wss://api.openai.test/v1/responses",
+        headers: Headers.empty,
+      })
+      socket.dispatchEvent(new CloseEvent("close", { code: 1006 }))
+      const error = yield* Stream.runDrain(connection.messages).pipe(Effect.flip, Effect.ensuring(connection.close))
+
+      expect(error.streamReadFailure).toBe(true)
+      expect(error.reason).toMatchObject({ _tag: "Transport", kind: "close" })
     }),
   )
 
@@ -753,6 +769,24 @@ describe("OpenAI Responses route", () => {
       ])
     }),
   )
+
+  for (const scenario of [
+    { reason: "max_output_tokens", finish: "length" },
+    { reason: "content_filter", finish: "content-filter" },
+    { reason: "custom_incomplete", finish: "unknown" },
+    { reason: undefined, finish: "stop" },
+  ]) {
+    it.effect(`marks Responses incomplete: ${scenario.reason ?? "missing reason"}`, () =>
+      Effect.gen(function* () {
+        const body = sseEvents({
+          type: "response.incomplete",
+          response: { incomplete_details: { reason: scenario.reason } },
+        })
+        const response = yield* LLMClient.generate(request).pipe(Effect.provide(fixedResponse(body)))
+        expect(response.events.find(LLMEvent.is.finish)).toMatchObject({ reason: scenario.finish, incomplete: true })
+      }),
+    )
+  }
 
   it.effect("parses reasoning summary stream fixtures", () =>
     Effect.gen(function* () {

@@ -223,6 +223,7 @@ export default {
           \`kind\` text NOT NULL,
           \`state\` text NOT NULL,
           \`cause\` text,
+          \`detail\` text,
           \`message_id\` text,
           \`params\` text NOT NULL,
           \`authority\` text NOT NULL,

@@ -248,6 +248,7 @@ export const SessionOperationTable = sqliteTable(
     kind: text().$type<"compact">().notNull(),
     state: text().$type<SessionOperation.State>().notNull(),
     cause: text().$type<SessionOperation.Cause>(),
+    detail: text().$type<SessionOperation.FailureDetail>(),
     message_id: text().$type<SessionMessage.ID>(),
     /** Canonical request parameters. A repeated request with other parameters is a conflict. */
     params: text().notNull(),

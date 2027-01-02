@@ -192,6 +192,8 @@ export type StepFinish = Schema.Schema.Type<typeof StepFinish>
 export const Finish = Schema.Struct({
   type: Schema.tag("finish"),
   reason: FinishReason,
+  /** The provider ended this segment without completing the turn. */
+  incomplete: Schema.optional(Schema.Boolean),
   usage: Schema.optional(Usage),
   providerMetadata: Schema.optional(ProviderMetadata),
 }).annotate({ identifier: "LLM.Event.Finish" })

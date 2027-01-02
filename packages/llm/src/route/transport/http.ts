@@ -145,6 +145,7 @@ export const httpJson = <Body, Frame>(input: HttpJsonInput<Body, Frame>): HttpJs
                     `${request.model.provider}/${request.model.route.id}`,
                     `Failed to read ${request.model.provider}/${request.model.route.id} stream`,
                     ProviderShared.errorText(error),
+                    true,
                   ),
                 ),
               ),

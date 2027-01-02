@@ -26,6 +26,16 @@ export type CompactionCause =
   | "lost"
   | "invalid"
   | "conflict"
+  | (typeof failureDetails)[number]
+
+const failureDetails = [
+  "truncated",
+  "incomplete",
+  "content-filter",
+  "tool-calls",
+  "unusable-summary",
+  "insufficient-budget",
+] as const
 
 /** One compaction line of the transcript. */
 export type CompactionRow = {
@@ -96,8 +106,14 @@ export function compactionCauseMessage(cause: CompactionCause) {
   if (cause === "canceled") return "The compaction was cancelled before the summary was published."
   if (cause === "lost")
     return "The session changed hands before the summary was published. Compact again in the session that owns it."
-  if (cause === "invalid")
-    return "The summary did not follow the required template. No boundary was published."
+  if (cause === "invalid" || cause === "unusable-summary")
+    return "The provider did not return a usable summary. No boundary was published."
+  if (cause === "truncated") return "The provider reached the summary output limit. No boundary was published."
+  if (cause === "incomplete")
+    return "The provider stream ended before confirming completion. No boundary was published."
+  if (cause === "content-filter") return "The provider filtered the summary. No boundary was published."
+  if (cause === "tool-calls") return "The provider attempted a tool call while summarizing. No boundary was published."
+  if (cause === "insufficient-budget") return "The model window cannot fit the summary budget for this conversation."
   return "This request identity belongs to another attempt. Run the compaction again for a new attempt."
 }
 
@@ -247,13 +263,14 @@ export function compactionCauseOf(input: { status: number; kind?: string }): Com
     if (input.kind === "delegated") return "delegated"
     return undefined
   }
-  if (input.status === 503) return "unavailable"
-  if (input.status === 500) return "failed"
+  if (input.status === 503) return compactionReceiptCause("unavailable", input.kind)
+  if (input.status === 500) return compactionReceiptCause("failed", input.kind)
   if (input.status === 400) {
     if (input.kind === "empty") return "empty"
     if (input.kind === "canceled") return "canceled"
     if (input.kind === "lost") return "lost"
-    if (input.kind === "invalid") return "invalid"
+    if (input.kind === "invalid" || input.kind === "unusable-summary")
+      return compactionReceiptCause("invalid", input.kind)
     if (input.kind === "ambiguous") return "ambiguous"
   }
   return undefined
@@ -286,6 +303,10 @@ const receiptCauses = [
 ] as const
 
 /** The cause a receipt of an operation carries. */
-export function compactionReceiptCause(cause: string | undefined): CompactionCause {
-  return receiptCauses.find((candidate) => candidate === cause) ?? "failed"
+export function compactionReceiptCause(cause: string | undefined, detail?: string): CompactionCause {
+  return (
+    failureDetails.find((candidate) => candidate === detail) ??
+    receiptCauses.find((candidate) => candidate === cause) ??
+    "failed"
+  )
 }

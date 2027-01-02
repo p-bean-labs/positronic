@@ -1,7 +1,7 @@
 import { describe, expect } from "bun:test"
 import { Effect } from "effect"
 import { HttpClientRequest } from "effect/unstable/http"
-import { CacheHint, LLM, LLMError, Message, ToolCallPart, Usage } from "../../src"
+import { CacheHint, LLM, LLMError, LLMEvent, Message, ToolCallPart, Usage } from "../../src"
 import { Auth, LLMClient } from "../../src/route"
 import * as AnthropicMessages from "../../src/protocols/anthropic-messages"
 import { continuationRequest, nativeAnthropicMessagesContinuation } from "../continuation-scenarios"
@@ -406,6 +406,27 @@ describe("Anthropic Messages route", () => {
       })
     }),
   )
+
+  for (const scenario of [
+    { stop: "end_turn", reason: "stop", incomplete: undefined },
+    { stop: "max_tokens", reason: "length", incomplete: undefined },
+    { stop: "pause_turn", reason: "stop", incomplete: true },
+    { stop: undefined, reason: "unknown", incomplete: true },
+  ] as const) {
+    it.effect(`distinguishes completion evidence in Messages: ${scenario.stop ?? "abrupt EOF"}`, () =>
+      Effect.gen(function* () {
+        const body = sseEvents(
+          { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Handoff" } },
+          { type: "message_delta", delta: { stop_reason: scenario.stop } },
+          ...(scenario.stop ? [{ type: "message_stop" }] : []),
+        )
+        const response = yield* LLMClient.generate(request).pipe(Effect.provide(fixedResponse(body)))
+        const finish = response.events.find(LLMEvent.is.finish)
+        expect(finish?.reason).toBe(scenario.reason)
+        expect(finish?.incomplete).toBe(scenario.incomplete)
+      }),
+    )
+  }
 
   it.effect("assembles streamed tool call input", () =>
     Effect.gen(function* () {

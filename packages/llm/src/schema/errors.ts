@@ -175,6 +175,8 @@ export class LLMError extends Schema.TaggedErrorClass<LLMError>()("LLM.Error", {
   module: Schema.String,
   method: Schema.String,
   reason: LLMErrorReason,
+  /** The transport opened, but reading the response stream failed. */
+  streamReadFailure: Schema.optional(Schema.Boolean),
 }) {
   override readonly cause = this.reason
 

@@ -119,7 +119,7 @@ test("every refusal names what the operator can do next", () => {
   expect(compactionCauseMessage("failed")).toContain("provider")
   expect(compactionCauseMessage("canceled")).toContain("cancelled")
   expect(compactionCauseMessage("lost")).toContain("changed hands")
-  expect(compactionCauseMessage("invalid")).toContain("template")
+  expect(compactionCauseMessage("invalid")).toContain("usable summary")
   expect(compactionCauseMessage("conflict")).toContain("identity")
 })
 
@@ -352,4 +352,15 @@ test("the line of a refusal shows the cause", async () => {
   } finally {
     await app.dispose()
   }
+})
+
+test("uses a typed HTTP detail and falls back to the old response contract", () => {
+  expect(compactionCauseOf({ status: 500, kind: "truncated" })).toBe("truncated")
+  expect(compactionCauseOf({ status: 500, kind: "incomplete" })).toBe("incomplete")
+  expect(compactionCauseOf({ status: 500, kind: "content-filter" })).toBe("content-filter")
+  expect(compactionCauseOf({ status: 500, kind: "tool-calls" })).toBe("tool-calls")
+  expect(compactionCauseOf({ status: 500 })).toBe("failed")
+  expect(compactionCauseOf({ status: 400, kind: "unusable-summary" })).toBe("unusable-summary")
+  expect(compactionCauseOf({ status: 503, kind: "insufficient-budget" })).toBe("insufficient-budget")
+  expect(compactionCauseOf({ status: 503 })).toBe("unavailable")
 })

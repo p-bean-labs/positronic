@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test"
-import { LLMEvent, Message, Model, type LLMRequest } from "@opencode-ai/llm"
+import { InvalidProviderOutputReason, LLMError, LLMEvent, Message, Model, type LLMRequest } from "@opencode-ai/llm"
 import * as OpenAIChat from "@opencode-ai/llm/protocols/openai-chat"
 import { Database } from "@opencode-ai/core/database/database"
 import { AppNodeBuilder } from "@opencode-ai/core/effect/app-node-builder"
@@ -19,20 +19,6 @@ import { eq } from "drizzle-orm"
 import { Effect, Stream } from "effect"
 import { testEffect } from "./lib/effect"
 
-/**
- * Plan 32, phase 0 and phase 1.
- *
- * The manual V2 summarizer accepted any non-empty provider output. A summary
- * that does not follow the template reached `Compaction.Ended` and became the
- * boundary the next turn consumes, so the transcript lost its history behind
- * a summary that carries no work state.
- *
- * Phase 0 reproduced the defect and left the assertion marked `failing`.
- * Phase 1 aligns the validator with the template and removes the marker: the
- * manual path now refuses an unusable answer with its own reason, and the
- * controls record the guarantees that keep holding.
- */
-
 const it = testEffect(AppNodeBuilder.build(LayerNode.group([Database.node]), []))
 const sessionID = SessionSchema.ID.make("ses_compaction_validation_0032")
 const model = Model.make({
@@ -42,7 +28,7 @@ const model = Model.make({
 })
 
 /** A summary that carries none of the template sections. */
-const OUTSIDE_TEMPLATE = "the summary skipped the whole template"
+const OUTSIDE_TEMPLATE = "Continue the migration and preserve the receipt ID."
 
 /** A summary that follows the template the summarizer asks for. */
 const VALID_SUMMARY = `## Objective
@@ -192,12 +178,22 @@ const replyWithoutFinish = (text: string) => [
   LLMEvent.textEnd({ id: "prt_summary" }),
 ]
 
-const run = Effect.fnUntraced(function* (input: { readonly owns?: Effect.Effect<boolean>; readonly model?: Model }) {
+const run = Effect.fnUntraced(function* (input: {
+  readonly owns?: Effect.Effect<boolean>
+  readonly model?: Model
+  readonly streamError?: LLMError
+}) {
   const { db } = yield* Database.Service
   published.length = 0
   requests.length = 0
   const reader = yield* SessionHistory.openReader(db, sessionID, 0)
-  return yield* SessionCompaction.make({ events, llm, config: [], db }).compactManual({
+  const terminal = input.streamError ? Stream.fail(input.streamError) : Stream.empty
+  return yield* SessionCompaction.make({
+    events,
+    llm: { stream: (request) => llm.stream(request).pipe(Stream.concat(terminal)) },
+    config: [],
+    db,
+  }).compactManual({
     sessionID,
     model: input.model ?? model,
     reader,
@@ -253,18 +249,23 @@ const nextTurn = Effect.fnUntraced(function* () {
 
 const ended = () => published.filter((event) => event.type === "session.next.compaction.ended")
 
-describe("manual V2 summary validation (plan 32 phase 1)", () => {
-  it.effect("refuses a summary that does not follow the template", () =>
+describe("manual V2 summary validation", () => {
+  it.effect("publishes completed prose verbatim", () =>
     Effect.gen(function* () {
       yield* seed([{ seq: 1, type: "user", text: `${HEAD} request` }])
-      reply = textReply(OUTSIDE_TEMPLATE)
+      reply = [
+        LLMEvent.reasoningDelta({ id: "prt_hidden", text: "Private reasoning is separate." }),
+        ...textReply(OUTSIDE_TEMPLATE),
+      ]
 
       const outcome = yield* run({})
 
-      expect(OUTSIDE_TEMPLATE.length).toBe(38)
-      expect(outcome).toBe("invalid")
-      expect(outcome).not.toBe("failed")
-      expect(ended()).toHaveLength(0)
+      expect(outcome).toBe("compacted")
+      expect(ended()).toHaveLength(1)
+      expect(ended()[0]?.data).toMatchObject({ text: OUTSIDE_TEMPLATE })
+      expect(published.filter((event) => event.type.endsWith(".delta")).map((event) => event.data)).toEqual([
+        expect.objectContaining({ text: OUTSIDE_TEMPLATE }),
+      ])
     }),
   )
 
@@ -275,7 +276,7 @@ describe("manual V2 summary validation (plan 32 phase 1)", () => {
 
       const outcome = yield* run({})
 
-      expect(outcome).toBe("invalid")
+      expect(outcome).toEqual({ cause: "failed", detail: "truncated" })
       expect(ended()).toHaveLength(0)
     }),
   )
@@ -287,7 +288,7 @@ describe("manual V2 summary validation (plan 32 phase 1)", () => {
 
       const outcome = yield* run({})
 
-      expect(outcome).toBe("invalid")
+      expect(outcome).toEqual({ cause: "failed", detail: "incomplete" })
       expect(ended()).toHaveLength(0)
     }),
   )
@@ -323,11 +324,11 @@ describe("manual V2 summary validation (plan 32 phase 1)", () => {
         { seq: 1, type: "compaction" },
         { seq: 2, type: "user", text: `${HEAD} request` },
       ])
-      reply = textReply(OUTSIDE_TEMPLATE)
+      reply = textReply("# Work State\n- (none)")
 
       const outcome = yield* run({})
 
-      expect(outcome).toBe("invalid")
+      expect(outcome).toEqual({ cause: "invalid", detail: "unusable-summary" })
       expect(ended()).toHaveLength(0)
       const kept = yield* boundaries()
       expect(kept).toHaveLength(1)
@@ -349,12 +350,13 @@ describe("manual V2 summary validation (plan 32 phase 1)", () => {
 
       const complete = SessionCompaction.buildPrompt({
         previousSummary: PRIOR_SUMMARY,
+        manual: true,
         context: [PRIOR_RECENT, `[User]: ${HEAD} ${HEAD_FILLER}`],
       })
       const context = Token.estimate(complete) + 4_096
       expect(
         yield* run({ model: OpenAIChat.route.with({ limits: { context: context - 1 } }).model({ id: "tight" }) }),
-      ).toBe("unavailable")
+      ).toEqual({ cause: "unavailable", detail: "insufficient-budget" })
       expect(requests).toHaveLength(0)
       expect(published).toHaveLength(0)
       const outcome = yield* run({ model: OpenAIChat.route.with({ limits: { context } }).model({ id: "exact" }) })
@@ -374,11 +376,57 @@ describe("manual V2 summary validation (plan 32 phase 1)", () => {
   it.effect("fails without a boundary when the provider reports an error", () =>
     Effect.gen(function* () {
       yield* seed([{ seq: 1, type: "user", text: `${HEAD} request` }])
-      reply = [LLMEvent.providerError({ message: "provider refused" })]
+      reply = [...replyWith(VALID_SUMMARY, "length"), LLMEvent.providerError({ message: "provider refused" })]
 
       const outcome = yield* run({})
 
       expect(outcome).toBe("failed")
+      expect(ended()).toHaveLength(0)
+    }),
+  )
+
+  for (const scenario of [
+    { detail: "truncated", events: replyWith("", "length") },
+    {
+      detail: "incomplete",
+      events: [...replyWithoutFinish(VALID_SUMMARY), LLMEvent.finish({ reason: "stop", incomplete: true })],
+    },
+    {
+      detail: "content-filter",
+      events: [...replyWith(VALID_SUMMARY, "content-filter"), LLMEvent.finish({ reason: "length" })],
+    },
+    {
+      detail: "tool-calls",
+      events: [LLMEvent.toolInputStart({ id: "call_1", name: "search" }), ...textReply(VALID_SUMMARY)],
+    },
+  ] as const) {
+    it.effect(`refuses ${scenario.detail} before evaluating the text`, () =>
+      Effect.gen(function* () {
+        yield* seed([
+          { seq: 1, type: "compaction" },
+          { seq: 2, type: "user", text: HEAD },
+        ])
+        reply = [...scenario.events]
+
+        expect(yield* run({})).toEqual({ cause: "failed", detail: scenario.detail })
+        expect(ended()).toHaveLength(0)
+        expect((yield* boundaries()).map((boundary) => boundary.summary)).toEqual([PRIOR_SUMMARY])
+      }),
+    )
+  }
+
+  it.effect("distinguishes a dropped response body from a decode failure", () =>
+    Effect.gen(function* () {
+      yield* seed([{ seq: 1, type: "user", text: HEAD }])
+      reply = replyWithoutFinish(VALID_SUMMARY)
+      const reason = new InvalidProviderOutputReason({ message: "Fixture stream failure" })
+
+      expect(yield* run({ streamError: new LLMError({ module: "fixture", method: "stream", reason }) })).toBe("failed")
+      expect(
+        yield* run({
+          streamError: new LLMError({ module: "fixture", method: "stream", reason, streamReadFailure: true }),
+        }),
+      ).toEqual({ cause: "failed", detail: "incomplete" })
       expect(ended()).toHaveLength(0)
     }),
   )
@@ -390,7 +438,7 @@ describe("manual V2 summary validation (plan 32 phase 1)", () => {
 
       const outcome = yield* run({})
 
-      expect(outcome).toBe("failed")
+      expect(outcome).toEqual({ cause: "invalid", detail: "unusable-summary" })
       expect(ended()).toHaveLength(0)
     }),
   )

@@ -613,7 +613,7 @@ describe("effective output serialization", () => {
 
 describe("manual V2 compaction (issue 0049)", () => {
   const head = "LARGE_HEAD " + "h".repeat(44_800)
-  const expectedPrompt = SessionCompaction.buildPrompt({ context: [`[User]: ${head}`] })
+  const expectedPrompt = SessionCompaction.buildPrompt({ context: [`[User]: ${head}`], manual: true })
   const promptTokens = Token.estimate(expectedPrompt)
   for (const scenario of [
     { name: "wide window", context: 100_000, output: 10_000, expected: 8_192 },

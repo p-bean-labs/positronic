@@ -2611,7 +2611,7 @@ index 27ec3d81ba2c050574feb0b9bbd37d2969c492cd..97edf5aa3f0cb63b4d02ea401542bca3
              declaredStatuses: [404, 400, 401],
              empty: true,
 diff --git c/packages/client/src/generated/types.ts i/packages/client/src/generated/types.ts
-index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1528eb733 100644
+index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..63050f8e04d258a08f103eb9e05901fe9912529a 100644
 --- c/packages/client/src/generated/types.ts
 +++ i/packages/client/src/generated/types.ts
 @@ -25,6 +25,15 @@ export type InvalidCursorError = { readonly _tag: "InvalidCursorError"; readonly
@@ -2630,7 +2630,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
  export type SessionNotFoundError = {
    readonly _tag: "SessionNotFoundError"
    readonly sessionID: string
-@@ -33,13 +42,13 @@ export type SessionNotFoundError = {
+@@ -33,22 +42,33 @@ export type SessionNotFoundError = {
  export const isSessionNotFoundError = (value: unknown): value is SessionNotFoundError =>
    typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "SessionNotFoundError"
  
@@ -2641,6 +2641,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
    readonly message: string
 -  readonly resource?: string | undefined
 +  readonly ref?: string | undefined
++  readonly kind?: string | undefined
  }
 -export const isConflictError = (value: unknown): value is ConflictError =>
 -  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "ConflictError"
@@ -2649,7 +2650,10 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
  
  export type ServiceUnavailableError = {
    readonly _tag: "ServiceUnavailableError"
-@@ -49,6 +58,15 @@ export type ServiceUnavailableError = {
+   readonly message: string
+   readonly service?: string | undefined
++  readonly kind?: string | undefined
+ }
  export const isServiceUnavailableError = (value: unknown): value is ServiceUnavailableError =>
    typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "ServiceUnavailableError"
  
@@ -2665,7 +2669,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
  export type MessageNotFoundError = {
    readonly _tag: "MessageNotFoundError"
    readonly sessionID: string
-@@ -58,14 +76,6 @@ export type MessageNotFoundError = {
+@@ -58,14 +78,6 @@ export type MessageNotFoundError = {
  export const isMessageNotFoundError = (value: unknown): value is MessageNotFoundError =>
    typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "MessageNotFoundError"
  
@@ -2680,7 +2684,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
  export type ProviderNotFoundError = {
    readonly _tag: "ProviderNotFoundError"
    readonly providerID: string
-@@ -269,24 +279,35 @@ export type SessionsListOutput = {
+@@ -269,24 +281,35 @@ export type SessionsListOutput = {
  export type SessionsCreateInput = {
    readonly id?: {
      readonly id?: string | null
@@ -2716,7 +2720,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
      readonly agent?: string | null
      readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
      readonly location?: { readonly directory: string; readonly workspaceID?: string } | null
-@@ -327,7 +348,9 @@ export type SessionsCreateOutput = {
+@@ -327,7 +350,9 @@ export type SessionsCreateOutput = {
    }
  }["data"]
  
@@ -2727,7 +2731,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
  
  export type SessionsGetInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
  
-@@ -477,15 +500,56 @@ export type SessionsPromptOutput = {
+@@ -477,15 +502,63 @@ export type SessionsPromptOutput = {
        }>
      }
      readonly delivery: "steer" | "queue"
@@ -2776,6 +2780,13 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
 +      | "canceled"
 +      | "lost"
 +      | "invalid"
++    readonly detail?:
++      | "truncated"
++      | "incomplete"
++      | "content-filter"
++      | "tool-calls"
++      | "unusable-summary"
++      | "insufficient-budget"
 +    readonly messageID?: string
 +    readonly progress?: { readonly revision: number; readonly offset: number; readonly text: string }
 +    readonly time: { readonly created: number; readonly updated: number; readonly completed?: number }
@@ -2785,7 +2796,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
  export type SessionsWaitInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
  
  export type SessionsWaitOutput = void
-@@ -586,6 +650,8 @@ export type SessionsContextOutput = {
+@@ -586,6 +659,8 @@ export type SessionsContextOutput = {
          readonly time: { readonly created: number; readonly completed?: number }
          readonly type: "assistant"
          readonly agent: string
@@ -2794,7 +2805,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
          readonly model: { readonly id: string; readonly providerID: string; readonly variant?: string }
          readonly content: ReadonlyArray<
            | { readonly type: "text"; readonly id: string; readonly text: string }
-@@ -642,7 +708,56 @@ export type SessionsContextOutput = {
+@@ -642,7 +717,56 @@ export type SessionsContextOutput = {
                        | { readonly type: "file"; readonly uri: string; readonly mime: string; readonly name?: string }
                      >
                      readonly structured: { readonly [x: string]: JsonValue }
@@ -2852,7 +2863,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
                      readonly result?: JsonValue
                    }
                readonly time: {
-@@ -662,7 +777,55 @@ export type SessionsContextOutput = {
+@@ -662,7 +786,55 @@ export type SessionsContextOutput = {
            readonly reasoning: number
            readonly cache: { readonly read: number; readonly write: number }
          }
@@ -2909,7 +2920,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
        }
      | {
          readonly type: "compaction"
-@@ -723,6 +886,25 @@ export type SessionsHistoryOutput = {
+@@ -723,6 +895,25 @@ export type SessionsHistoryOutput = {
            readonly subdirectory?: string
          }
        }
@@ -2935,7 +2946,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
      | {
          readonly id: string
          readonly metadata?: { readonly [x: string]: JsonValue }
-@@ -748,6 +930,16 @@ export type SessionsHistoryOutput = {
+@@ -748,6 +939,16 @@ export type SessionsHistoryOutput = {
              }>
            }
            readonly delivery: "steer" | "queue"
@@ -2952,7 +2963,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
          }
        }
      | {
-@@ -775,8 +967,60 @@ export type SessionsHistoryOutput = {
+@@ -775,8 +976,60 @@ export type SessionsHistoryOutput = {
              }>
            }
            readonly delivery: "steer" | "queue"
@@ -3013,7 +3024,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
      | {
          readonly id: string
          readonly metadata?: { readonly [x: string]: JsonValue }
-@@ -842,6 +1086,8 @@ export type SessionsHistoryOutput = {
+@@ -842,6 +1095,8 @@ export type SessionsHistoryOutput = {
            readonly assistantMessageID: string
            readonly agent: string
            readonly model: { readonly id: string; readonly providerID: string; readonly variant?: string }
@@ -3022,7 +3033,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
            readonly snapshot?: string
          }
        }
-@@ -877,7 +1123,55 @@ export type SessionsHistoryOutput = {
+@@ -877,7 +1132,55 @@ export type SessionsHistoryOutput = {
            readonly timestamp: number
            readonly sessionID: string
            readonly assistantMessageID: string
@@ -3079,7 +3090,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
          }
        }
      | {
-@@ -918,6 +1212,16 @@ export type SessionsHistoryOutput = {
+@@ -918,6 +1221,16 @@ export type SessionsHistoryOutput = {
            readonly sessionID: string
            readonly assistantMessageID: string
            readonly callID: string
@@ -3096,7 +3107,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
            readonly name: string
          }
        }
-@@ -932,6 +1236,16 @@ export type SessionsHistoryOutput = {
+@@ -932,6 +1245,16 @@ export type SessionsHistoryOutput = {
            readonly sessionID: string
            readonly assistantMessageID: string
            readonly callID: string
@@ -3113,7 +3124,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
            readonly text: string
          }
        }
-@@ -946,6 +1260,16 @@ export type SessionsHistoryOutput = {
+@@ -946,6 +1269,16 @@ export type SessionsHistoryOutput = {
            readonly sessionID: string
            readonly assistantMessageID: string
            readonly callID: string
@@ -3130,7 +3141,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
            readonly tool: string
            readonly input: { readonly [x: string]: JsonValue }
            readonly provider: {
-@@ -965,6 +1289,16 @@ export type SessionsHistoryOutput = {
+@@ -965,6 +1298,16 @@ export type SessionsHistoryOutput = {
            readonly sessionID: string
            readonly assistantMessageID: string
            readonly callID: string
@@ -3147,7 +3158,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
            readonly structured: { readonly [x: string]: JsonValue }
            readonly content: ReadonlyArray<
              | { readonly type: "text"; readonly text: string }
-@@ -983,6 +1317,16 @@ export type SessionsHistoryOutput = {
+@@ -983,6 +1326,16 @@ export type SessionsHistoryOutput = {
            readonly sessionID: string
            readonly assistantMessageID: string
            readonly callID: string
@@ -3164,7 +3175,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
            readonly structured: { readonly [x: string]: JsonValue }
            readonly content: ReadonlyArray<
              | { readonly type: "text"; readonly text: string }
-@@ -1007,7 +1351,71 @@ export type SessionsHistoryOutput = {
+@@ -1007,7 +1360,71 @@ export type SessionsHistoryOutput = {
            readonly sessionID: string
            readonly assistantMessageID: string
            readonly callID: string
@@ -3237,7 +3248,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
            readonly result?: JsonValue
            readonly provider: {
              readonly executed: boolean
-@@ -1075,6 +1483,17 @@ export type SessionsHistoryOutput = {
+@@ -1075,6 +1492,17 @@ export type SessionsHistoryOutput = {
            readonly sessionID: string
            readonly messageID: string
            readonly reason: "auto" | "manual"
@@ -3255,7 +3266,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
          }
        }
      | {
-@@ -1090,6 +1509,71 @@ export type SessionsHistoryOutput = {
+@@ -1090,6 +1518,78 @@ export type SessionsHistoryOutput = {
            readonly reason: "auto" | "manual"
            readonly text: string
            readonly recent: string
@@ -3302,6 +3313,13 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
 +            | "canceled"
 +            | "lost"
 +            | "invalid"
++          readonly detail?:
++            | "truncated"
++            | "incomplete"
++            | "content-filter"
++            | "tool-calls"
++            | "unusable-summary"
++            | "insufficient-budget"
 +        }
 +      }
 +    | {
@@ -3327,7 +3345,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
          }
        }
      | {
-@@ -1181,6 +1665,25 @@ export type SessionsEventsOutput =
+@@ -1181,6 +1681,25 @@ export type SessionsEventsOutput =
          readonly subdirectory?: string
        }
      }
@@ -3353,7 +3371,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
    | {
        readonly id: string
        readonly metadata?: { readonly [x: string]: unknown }
-@@ -1206,6 +1709,11 @@ export type SessionsEventsOutput =
+@@ -1206,6 +1725,11 @@ export type SessionsEventsOutput =
            }>
          }
          readonly delivery: "steer" | "queue"
@@ -3365,7 +3383,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
        }
      }
    | {
-@@ -1233,8 +1741,55 @@ export type SessionsEventsOutput =
+@@ -1233,8 +1757,55 @@ export type SessionsEventsOutput =
            }>
          }
          readonly delivery: "steer" | "queue"
@@ -3421,7 +3439,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
    | {
        readonly id: string
        readonly metadata?: { readonly [x: string]: unknown }
-@@ -1300,6 +1855,8 @@ export type SessionsEventsOutput =
+@@ -1300,6 +1871,8 @@ export type SessionsEventsOutput =
          readonly assistantMessageID: string
          readonly agent: string
          readonly model: { readonly id: string; readonly providerID: string; readonly variant?: string }
@@ -3430,7 +3448,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
          readonly snapshot?: string
        }
      }
-@@ -1335,7 +1892,55 @@ export type SessionsEventsOutput =
+@@ -1335,7 +1908,55 @@ export type SessionsEventsOutput =
          readonly timestamp: number
          readonly sessionID: string
          readonly assistantMessageID: string
@@ -3487,7 +3505,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
        }
      }
    | {
-@@ -1376,6 +1981,11 @@ export type SessionsEventsOutput =
+@@ -1376,6 +1997,11 @@ export type SessionsEventsOutput =
          readonly sessionID: string
          readonly assistantMessageID: string
          readonly callID: string
@@ -3499,7 +3517,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
          readonly name: string
        }
      }
-@@ -1390,6 +2000,11 @@ export type SessionsEventsOutput =
+@@ -1390,6 +2016,11 @@ export type SessionsEventsOutput =
          readonly sessionID: string
          readonly assistantMessageID: string
          readonly callID: string
@@ -3511,7 +3529,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
          readonly text: string
        }
      }
-@@ -1404,6 +2019,11 @@ export type SessionsEventsOutput =
+@@ -1404,6 +2035,11 @@ export type SessionsEventsOutput =
          readonly sessionID: string
          readonly assistantMessageID: string
          readonly callID: string
@@ -3523,7 +3541,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
          readonly tool: string
          readonly input: { readonly [x: string]: unknown }
          readonly provider: {
-@@ -1423,6 +2043,11 @@ export type SessionsEventsOutput =
+@@ -1423,6 +2059,11 @@ export type SessionsEventsOutput =
          readonly sessionID: string
          readonly assistantMessageID: string
          readonly callID: string
@@ -3535,7 +3553,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
          readonly structured: { readonly [x: string]: unknown }
          readonly content: ReadonlyArray<
            | { readonly type: "text"; readonly text: string }
-@@ -1441,6 +2066,11 @@ export type SessionsEventsOutput =
+@@ -1441,6 +2082,11 @@ export type SessionsEventsOutput =
          readonly sessionID: string
          readonly assistantMessageID: string
          readonly callID: string
@@ -3547,7 +3565,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
          readonly structured: { readonly [x: string]: unknown }
          readonly content: ReadonlyArray<
            | { readonly type: "text"; readonly text: string }
-@@ -1465,7 +2095,66 @@ export type SessionsEventsOutput =
+@@ -1465,7 +2111,66 @@ export type SessionsEventsOutput =
          readonly sessionID: string
          readonly assistantMessageID: string
          readonly callID: string
@@ -3615,7 +3633,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
          readonly result?: unknown
          readonly provider: {
            readonly executed: boolean
-@@ -1533,6 +2222,17 @@ export type SessionsEventsOutput =
+@@ -1533,6 +2238,17 @@ export type SessionsEventsOutput =
          readonly sessionID: string
          readonly messageID: string
          readonly reason: "auto" | "manual"
@@ -3633,7 +3651,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
        }
      }
    | {
-@@ -1548,6 +2248,71 @@ export type SessionsEventsOutput =
+@@ -1548,6 +2264,78 @@ export type SessionsEventsOutput =
          readonly reason: "auto" | "manual"
          readonly text: string
          readonly recent: string
@@ -3680,6 +3698,13 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
 +          | "canceled"
 +          | "lost"
 +          | "invalid"
++        readonly detail?:
++          | "truncated"
++          | "incomplete"
++          | "content-filter"
++          | "tool-calls"
++          | "unusable-summary"
++          | "insufficient-budget"
 +      }
 +    }
 +  | {
@@ -3705,7 +3730,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
        }
      }
    | {
-@@ -1591,7 +2356,10 @@ export type SessionsEventsOutput =
+@@ -1591,7 +2379,10 @@ export type SessionsEventsOutput =
        readonly data: { readonly timestamp: number; readonly sessionID: string; readonly messageID: string }
      }
  
@@ -3717,7 +3742,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
  
  export type SessionsInterruptOutput = void
  
-@@ -1664,6 +2432,8 @@ export type SessionsMessageOutput = {
+@@ -1664,6 +2455,8 @@ export type SessionsMessageOutput = {
          readonly time: { readonly created: number; readonly completed?: number }
          readonly type: "assistant"
          readonly agent: string
@@ -3726,7 +3751,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
          readonly model: { readonly id: string; readonly providerID: string; readonly variant?: string }
          readonly content: ReadonlyArray<
            | { readonly type: "text"; readonly id: string; readonly text: string }
-@@ -1720,7 +2490,56 @@ export type SessionsMessageOutput = {
+@@ -1720,7 +2513,56 @@ export type SessionsMessageOutput = {
                        | { readonly type: "file"; readonly uri: string; readonly mime: string; readonly name?: string }
                      >
                      readonly structured: { readonly [x: string]: JsonValue }
@@ -3784,7 +3809,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
                      readonly result?: JsonValue
                    }
                readonly time: {
-@@ -1740,7 +2559,55 @@ export type SessionsMessageOutput = {
+@@ -1740,7 +2582,55 @@ export type SessionsMessageOutput = {
            readonly reasoning: number
            readonly cache: { readonly read: number; readonly write: number }
          }
@@ -3841,7 +3866,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
        }
      | {
          readonly type: "compaction"
-@@ -1836,6 +2703,8 @@ export type MessagesListOutput = {
+@@ -1836,6 +2726,8 @@ export type MessagesListOutput = {
          readonly time: { readonly created: number; readonly completed?: number }
          readonly type: "assistant"
          readonly agent: string
@@ -3850,7 +3875,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
          readonly model: { readonly id: string; readonly providerID: string; readonly variant?: string }
          readonly content: ReadonlyArray<
            | { readonly type: "text"; readonly id: string; readonly text: string }
-@@ -1892,7 +2761,56 @@ export type MessagesListOutput = {
+@@ -1892,7 +2784,56 @@ export type MessagesListOutput = {
                        | { readonly type: "file"; readonly uri: string; readonly mime: string; readonly name?: string }
                      >
                      readonly structured: { readonly [x: string]: JsonValue }
@@ -3908,7 +3933,7 @@ index 3b3188c8742a4ba6b5a173d296a4ac28bac710fc..ce83a4cc1e5c29ded61356973c0c37d1
                      readonly result?: JsonValue
                    }
                readonly time: {
-@@ -1912,7 +2830,55 @@ export type MessagesListOutput = {
+@@ -1912,7 +2853,55 @@ export type MessagesListOutput = {
            readonly reasoning: number
            readonly cache: { readonly read: number; readonly write: number }
          }
@@ -3989,6 +4014,81 @@ index ce11abcc44690a69535ae2943fd209548474dae3..2315a7d991be91f251eee9b397b66c53
                    return {
                      keys: result.result,
                      list_complete: true,
+diff --git c/packages/llm/src/protocols/anthropic-messages.ts i/packages/llm/src/protocols/anthropic-messages.ts
+index 1c0dcd32a4332261a1361010f2f314cbda4fda54..bfeb7e2daa902f1b83662acf03bd9ab73846dd6f 100644
+--- c/packages/llm/src/protocols/anthropic-messages.ts
++++ i/packages/llm/src/protocols/anthropic-messages.ts
+@@ -784,6 +784,7 @@ const onMessageDelta = (state: ParserState, event: AnthropicEvent): StepResult =
+   const events: LLMEvent[] = []
+   const lifecycle = Lifecycle.finish(state.lifecycle, events, {
+     reason: mapFinishReason(event.delta?.stop_reason),
++    ...(!event.delta?.stop_reason || event.delta.stop_reason === "pause_turn" ? { incomplete: true } : {}),
+     usage,
+     providerMetadata: event.delta?.stop_sequence
+       ? anthropicMetadata({ stopSequence: event.delta.stop_sequence })
+diff --git c/packages/llm/src/protocols/gemini.ts i/packages/llm/src/protocols/gemini.ts
+index c4bb9476a49dd6f53d98f323063cb67794b45f16..3b0016586ae42a228e7fc75d0ae82dc88f6ce171 100644
+--- c/packages/llm/src/protocols/gemini.ts
++++ i/packages/llm/src/protocols/gemini.ts
+@@ -390,6 +390,7 @@ const finish = (state: ParserState): ReadonlyArray<LLMEvent> =>
+           : state.lifecycle
+         Lifecycle.finish(lifecycle, events, {
+           reason: mapFinishReason(state.finishReason, state.hasToolCalls),
++          ...(!state.finishReason ? { incomplete: true } : {}),
+           usage: state.usage,
+         })
+         return events
+diff --git c/packages/llm/src/protocols/openai-responses.ts i/packages/llm/src/protocols/openai-responses.ts
+index 4936d31c921b229d3e56a43e0c831d5bdd1d1790..1a98661270cd05f4ef29820de2517a543f9b570c 100644
+--- c/packages/llm/src/protocols/openai-responses.ts
++++ i/packages/llm/src/protocols/openai-responses.ts
+@@ -220,7 +220,7 @@ const OpenAIResponsesEvent = Schema.Struct({
+       Schema.Struct({
+         id: Schema.optional(Schema.String),
+         service_tier: optionalNull(Schema.String),
+-        incomplete_details: optionalNull(Schema.Struct({ reason: Schema.String })),
++        incomplete_details: optionalNull(Schema.Struct({ reason: optionalNull(Schema.String) })),
+         usage: optionalNull(OpenAIResponsesUsage),
+         error: optionalNull(OpenAIResponsesErrorPayload),
+       }),
+@@ -876,6 +876,7 @@ const onResponseFinish = (state: ParserState, event: OpenAIResponsesEvent): Step
+   const events: LLMEvent[] = []
+   const lifecycle = Lifecycle.finish(state.lifecycle, events, {
+     reason: mapFinishReason(event, state.hasFunctionCall),
++    ...(event.type === "response.incomplete" ? { incomplete: true } : {}),
+     usage: mapUsage(event.response?.usage),
+     providerMetadata:
+       event.response?.id || event.response?.service_tier
+diff --git c/packages/llm/src/protocols/shared.ts i/packages/llm/src/protocols/shared.ts
+index 173dc511bb034c52647d8f61faec4ab9826ecb18..4f69106597c319ccb75c84dd5187dc12e8bf61c3 100644
+--- c/packages/llm/src/protocols/shared.ts
++++ i/packages/llm/src/protocols/shared.ts
+@@ -87,11 +87,12 @@ export const sumTokens = (...values: ReadonlyArray<number | undefined>): number
+   return values.reduce((acc: number, value) => acc + (value ?? 0), 0)
+ }
+ 
+-export const eventError = (route: string, message: string, raw?: string) =>
++export const eventError = (route: string, message: string, raw?: string, streamReadFailure?: true) =>
+   new LLMError({
+     module: "ProviderShared",
+     method: "stream",
+     reason: new InvalidProviderOutputReason({ route, message, raw }),
++    ...(streamReadFailure ? { streamReadFailure } : {}),
+   })
+ 
+ export const parseJson = (route: string, input: string, message: string) =>
+diff --git c/packages/llm/src/protocols/utils/lifecycle.ts i/packages/llm/src/protocols/utils/lifecycle.ts
+index eb6c95dfbdabf0b92b697c2377d5329dbfb222d1..eed8f8b1dfc2a1ddbaf16fec58246bb14a873708 100644
+--- c/packages/llm/src/protocols/utils/lifecycle.ts
++++ i/packages/llm/src/protocols/utils/lifecycle.ts
+@@ -82,6 +82,7 @@ export const finish = (
+   events: LLMEvent[],
+   input: {
+     readonly reason: FinishReason
++    readonly incomplete?: boolean
+     readonly usage?: Usage
+     readonly providerMetadata?: ProviderMetadata
+   },
 diff --git c/packages/llm/src/route/executor.ts i/packages/llm/src/route/executor.ts
 index b2f679c683547f78e5c7067649d1fd4ced1ab1c3..fc1c1891306dca226b818bec8605680972285c1b 100644
 --- c/packages/llm/src/route/executor.ts
@@ -4003,7 +4103,7 @@ index b2f679c683547f78e5c7067649d1fd4ced1ab1c3..fc1c1891306dca226b818bec86056809
  const SHORT_QUERY_NAME = /^(key|sig)$/i
  const SENSITIVE_BODY_FIELD = new RegExp(`(?:${SENSITIVE_NAME_SOURCE}|key)`, "i")
 diff --git c/packages/llm/src/route/transport/http.ts i/packages/llm/src/route/transport/http.ts
-index acc52c6ea173c28f92247b0fd31d58ea688df7e5..bfcf776193be863e87a941ac840b80d3218e4ac5 100644
+index acc52c6ea173c28f92247b0fd31d58ea688df7e5..892340d3d4286de8a1a0fca32e8f485827c33613 100644
 --- c/packages/llm/src/route/transport/http.ts
 +++ i/packages/llm/src/route/transport/http.ts
 @@ -73,13 +73,18 @@ const forbiddenBodyOverlayKeys = (body: Record<string, unknown>) =>
@@ -4027,6 +4127,85 @@ index acc52c6ea173c28f92247b0fd31d58ea688df7e5..bfcf776193be863e87a941ac840b80d3
        return { jsonBody: overlaid, bodyText: ProviderShared.encodeJson(overlaid) }
      }
      return yield* ProviderShared.invalidRequest("http.body can only overlay JSON object request bodies")
+@@ -140,6 +145,7 @@ export const httpJson = <Body, Frame>(input: HttpJsonInput<Body, Frame>): HttpJs
+                     `${request.model.provider}/${request.model.route.id}`,
+                     `Failed to read ${request.model.provider}/${request.model.route.id} stream`,
+                     ProviderShared.errorText(error),
++                    true,
+                   ),
+                 ),
+               ),
+diff --git c/packages/llm/src/route/transport/websocket.ts i/packages/llm/src/route/transport/websocket.ts
+index 310121420c4f9082c8a6b2f77dbfd5ef784ad79f..a2051d0666e22eaf9f5be77a4691c9e14e0e3320 100644
+--- c/packages/llm/src/route/transport/websocket.ts
++++ i/packages/llm/src/route/transport/websocket.ts
+@@ -29,12 +29,13 @@ export class Service extends Context.Service<Service, Interface>()("@opencode/LL
+ const transportError = (
+   method: string,
+   message: string,
+-  input: { readonly url?: string; readonly kind?: string } = {},
++  input: { readonly url?: string; readonly kind?: string; readonly streamReadFailure?: true } = {},
+ ) =>
+   new LLMError({
+     module: "WebSocketExecutor",
+     method,
+     reason: new TransportReason({ message, url: input.url, kind: input.kind }),
++    ...(input.streamReadFailure ? { streamReadFailure: true } : {}),
+   })
+ 
+ const eventMessage = (event: Event) => {
+@@ -158,7 +159,11 @@ export const fromWebSocket = (
+       Queue.failCauseUnsafe(
+         messages,
+         Cause.fail(
+-          transportError("message", `WebSocket error: ${eventMessage(event)}`, { url: input.url, kind: "message" }),
++          transportError("message", `WebSocket error: ${eventMessage(event)}`, {
++            url: input.url,
++            kind: "message",
++            streamReadFailure: true,
++          }),
+         ),
+       )
+     }
+@@ -167,7 +172,11 @@ export const fromWebSocket = (
+       Queue.failCauseUnsafe(
+         messages,
+         Cause.fail(
+-          transportError("message", `WebSocket closed with code ${event.code}`, { url: input.url, kind: "close" }),
++          transportError("message", `WebSocket closed with code ${event.code}`, {
++            url: input.url,
++            kind: "close",
++            streamReadFailure: true,
++          }),
+         ),
+       )
+     }
+diff --git c/packages/llm/src/schema/errors.ts i/packages/llm/src/schema/errors.ts
+index 072e4e83892890ba48b25e45eb3cd2592afc9f86..f7ad2ab61a9ce918c21ba8da3c7f3c5a6a887418 100644
+--- c/packages/llm/src/schema/errors.ts
++++ i/packages/llm/src/schema/errors.ts
+@@ -175,6 +175,8 @@ export class LLMError extends Schema.TaggedErrorClass<LLMError>()("LLM.Error", {
+   module: Schema.String,
+   method: Schema.String,
+   reason: LLMErrorReason,
++  /** The transport opened, but reading the response stream failed. */
++  streamReadFailure: Schema.optional(Schema.Boolean),
+ }) {
+   override readonly cause = this.reason
+ 
+diff --git c/packages/llm/src/schema/events.ts i/packages/llm/src/schema/events.ts
+index 98fcc9a24d417e70589e529fa1a1dd21ef35769c..bd5b7da7f07923566bc364a36fbc2762f3547678 100644
+--- c/packages/llm/src/schema/events.ts
++++ i/packages/llm/src/schema/events.ts
+@@ -192,6 +192,8 @@ export type StepFinish = Schema.Schema.Type<typeof StepFinish>
+ export const Finish = Schema.Struct({
+   type: Schema.tag("finish"),
+   reason: FinishReason,
++  /** The provider ended this segment without completing the turn. */
++  incomplete: Schema.optional(Schema.Boolean),
+   usage: Schema.optional(Usage),
+   providerMetadata: Schema.optional(ProviderMetadata),
+ }).annotate({ identifier: "LLM.Event.Finish" })
 diff --git c/packages/llm/src/schema/options.ts i/packages/llm/src/schema/options.ts
 index 6d11333b536de11b99657edc15791247fa1aaa3c..c759330eb0090cae98a02f88b2046ab043d2731b 100644
 --- c/packages/llm/src/schema/options.ts
@@ -4078,6 +4257,160 @@ index 811f7a9ffe7b606a4f42fb34175d7f35325f8525..1a309fd26a993b62229687fa845d59aa
    it.effect("honors Retry-After delta seconds before retrying", () =>
      Effect.gen(function* () {
        const attempts = yield* Ref.make(0)
+diff --git c/packages/llm/test/provider/anthropic-messages.test.ts i/packages/llm/test/provider/anthropic-messages.test.ts
+index 898931295849e3d7a91813b384b887ca0d8d8fd3..c2a96611d5d8bd925d4e8f356b70a035a3682ab9 100644
+--- c/packages/llm/test/provider/anthropic-messages.test.ts
++++ i/packages/llm/test/provider/anthropic-messages.test.ts
+@@ -1,7 +1,7 @@
+ import { describe, expect } from "bun:test"
+ import { Effect } from "effect"
+ import { HttpClientRequest } from "effect/unstable/http"
+-import { CacheHint, LLM, LLMError, Message, ToolCallPart, Usage } from "../../src"
++import { CacheHint, LLM, LLMError, LLMEvent, Message, ToolCallPart, Usage } from "../../src"
+ import { Auth, LLMClient } from "../../src/route"
+ import * as AnthropicMessages from "../../src/protocols/anthropic-messages"
+ import { continuationRequest, nativeAnthropicMessagesContinuation } from "../continuation-scenarios"
+@@ -407,6 +407,27 @@ describe("Anthropic Messages route", () => {
+     }),
+   )
+ 
++  for (const scenario of [
++    { stop: "end_turn", reason: "stop", incomplete: undefined },
++    { stop: "max_tokens", reason: "length", incomplete: undefined },
++    { stop: "pause_turn", reason: "stop", incomplete: true },
++    { stop: undefined, reason: "unknown", incomplete: true },
++  ] as const) {
++    it.effect(`distinguishes completion evidence in Messages: ${scenario.stop ?? "abrupt EOF"}`, () =>
++      Effect.gen(function* () {
++        const body = sseEvents(
++          { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Handoff" } },
++          { type: "message_delta", delta: { stop_reason: scenario.stop } },
++          ...(scenario.stop ? [{ type: "message_stop" }] : []),
++        )
++        const response = yield* LLMClient.generate(request).pipe(Effect.provide(fixedResponse(body)))
++        const finish = response.events.find(LLMEvent.is.finish)
++        expect(finish?.reason).toBe(scenario.reason)
++        expect(finish?.incomplete).toBe(scenario.incomplete)
++      }),
++    )
++  }
++
+   it.effect("assembles streamed tool call input", () =>
+     Effect.gen(function* () {
+       const body = sseEvents(
+diff --git c/packages/llm/test/provider/gemini.test.ts i/packages/llm/test/provider/gemini.test.ts
+index 1dc253c0ea88c7cf3ae1a17ad048d07be7fc2f2c..056848379a3c18a87c108a6e72289605ec78f444 100644
+--- c/packages/llm/test/provider/gemini.test.ts
++++ i/packages/llm/test/provider/gemini.test.ts
+@@ -550,6 +550,7 @@ describe("Gemini route", () => {
+ 
+       expect(response.usage).toMatchObject({ reasoningTokens: 1 })
+       expect(response.usage?.totalTokens).toBeUndefined()
++      expect(response.events.at(-1)).toMatchObject({ type: "finish", reason: "unknown", incomplete: true })
+     }),
+   )
+ 
+diff --git c/packages/llm/test/provider/openai-chat.test.ts i/packages/llm/test/provider/openai-chat.test.ts
+index b736dc9dd33cafbd45dd33e73b275c67a7b3256d..a1bae694f9259bc640b900aade4bb2668b249d3a 100644
+--- c/packages/llm/test/provider/openai-chat.test.ts
++++ i/packages/llm/test/provider/openai-chat.test.ts
+@@ -616,12 +616,27 @@ describe("OpenAI Chat route", () => {
+     }),
+   )
+ 
++  for (const scenario of [
++    { name: "custom reason", end: sseEvents(deltaChunk({}, "custom_stop")), reason: "unknown" },
++    { name: "DONE without a reason", end: "data: [DONE]\n\n", reason: undefined },
++    { name: "EOF without a reason", end: "", reason: undefined },
++  ] as const) {
++    it.effect(`distinguishes completion evidence in Chat: ${scenario.name}`, () =>
++      Effect.gen(function* () {
++        const body = sseEvents(deltaChunk({ content: "Handoff" })) + scenario.end
++        const events = yield* LLMClient.stream(request).pipe(Stream.runCollect, Effect.provide(fixedResponse(body)))
++        expect(events.find(LLMEvent.is.finish)?.reason).toBe(scenario.reason)
++      }),
++    )
++  }
++
+   it.effect("fails on malformed stream events", () =>
+     Effect.gen(function* () {
+       const body = sseEvents(deltaChunk({ content: 123 }))
+       const error = yield* LLMClient.generate(request).pipe(Effect.provide(fixedResponse(body)), Effect.flip)
+ 
+       expect(error.message).toContain("Invalid openai/openai-chat stream event")
++      expect(error.streamReadFailure).toBeUndefined()
+     }),
+   )
+ 
+@@ -633,6 +648,7 @@ describe("OpenAI Chat route", () => {
+       const error = yield* LLMClient.generate(request).pipe(Effect.provide(layer), Effect.flip)
+ 
+       expect(error.message).toContain("Failed to read openai/openai-chat stream")
++      expect(error.streamReadFailure).toBe(true)
+     }),
+   )
+ 
+diff --git c/packages/llm/test/provider/openai-responses.test.ts i/packages/llm/test/provider/openai-responses.test.ts
+index cd8bad51af47b466738fae4b4621241dc2bda3c1..5a90cc05027d4eda15f0a9a5c49c8d453caeb454 100644
+--- c/packages/llm/test/provider/openai-responses.test.ts
++++ i/packages/llm/test/provider/openai-responses.test.ts
+@@ -1,7 +1,7 @@
+ import { describe, expect } from "bun:test"
+ import { ConfigProvider, Effect, Layer, Stream } from "effect"
+ import { Headers, HttpClientRequest } from "effect/unstable/http"
+-import { LLM, LLMError, Message, Model, ToolCallPart, Usage } from "../../src"
++import { LLM, LLMError, LLMEvent, Message, Model, ToolCallPart, Usage } from "../../src"
+ import { Auth, LLMClient, RequestExecutor, WebSocketExecutor } from "../../src/route"
+ import * as Azure from "../../src/providers/azure"
+ import * as OpenAI from "../../src/providers/openai"
+@@ -239,6 +239,22 @@ describe("OpenAI Responses route", () => {
+       ).pipe(Effect.flip)
+ 
+       expect(error.message).toContain("closed before opening")
++      expect(error.streamReadFailure).toBeUndefined()
++    }),
++  )
++
++  it.effect("marks an abnormal close after opening as a stream read failure", () =>
++    Effect.gen(function* () {
++      const socket = Object.assign(new EventTarget(), { readyState: globalThis.WebSocket.OPEN, close: () => {} })
++      const connection = yield* WebSocketExecutor.fromWebSocket(socket as WebSocket, {
++        url: "wss://api.openai.test/v1/responses",
++        headers: Headers.empty,
++      })
++      socket.dispatchEvent(new CloseEvent("close", { code: 1006 }))
++      const error = yield* Stream.runDrain(connection.messages).pipe(Effect.flip, Effect.ensuring(connection.close))
++
++      expect(error.streamReadFailure).toBe(true)
++      expect(error.reason).toMatchObject({ _tag: "Transport", kind: "close" })
+     }),
+   )
+ 
+@@ -754,6 +770,24 @@ describe("OpenAI Responses route", () => {
+     }),
+   )
+ 
++  for (const scenario of [
++    { reason: "max_output_tokens", finish: "length" },
++    { reason: "content_filter", finish: "content-filter" },
++    { reason: "custom_incomplete", finish: "unknown" },
++    { reason: undefined, finish: "stop" },
++  ]) {
++    it.effect(`marks Responses incomplete: ${scenario.reason ?? "missing reason"}`, () =>
++      Effect.gen(function* () {
++        const body = sseEvents({
++          type: "response.incomplete",
++          response: { incomplete_details: { reason: scenario.reason } },
++        })
++        const response = yield* LLMClient.generate(request).pipe(Effect.provide(fixedResponse(body)))
++        expect(response.events.find(LLMEvent.is.finish)).toMatchObject({ reason: scenario.finish, incomplete: true })
++      }),
++    )
++  }
++
+   it.effect("parses reasoning summary stream fixtures", () =>
+     Effect.gen(function* () {
+       const body = sseEvents(
 diff --git c/packages/opencode/package.json i/packages/opencode/package.json
 index 5e628b3c705503dfa0559422ec31e1bdec99608b..a3817f9603aa4ee5fc378922713723f03a458348 100644
 --- c/packages/opencode/package.json
@@ -5304,7 +5637,7 @@ index 38b884dc7fc18415d5c43b3b947943c2c2955be6..5f60adf730c8f706b12e7fde54ed8adb
              SessionRetry.retryable(MessageV2.fromError(error, { providerID: model.providerID }), model.providerID),
            ).toEqual({ message: "SSE read timed out" })
 diff --git c/packages/protocol/src/errors.ts i/packages/protocol/src/errors.ts
-index 3b1eced63a2cf19447ce4688c87eefd09129fa47..e831cc61b6b6757d8693068c214fb5ef5ee12bff 100644
+index 3b1eced63a2cf19447ce4688c87eefd09129fa47..3f51d3c061b7ae27c8781bfe4f5982e10466470d 100644
 --- c/packages/protocol/src/errors.ts
 +++ i/packages/protocol/src/errors.ts
 @@ -21,6 +21,8 @@ export class ConflictError extends Schema.TaggedErrorClass<ConflictError>()(
@@ -5316,7 +5649,23 @@ index 3b1eced63a2cf19447ce4688c87eefd09129fa47..e831cc61b6b6757d8693068c214fb5ef
    },
    { httpApiStatus: 409 },
  ) {}
-@@ -77,6 +79,16 @@ export class InvalidCursorError extends Schema.TaggedErrorClass<InvalidCursorErr
+@@ -30,6 +32,7 @@ export class ServiceUnavailableError extends Schema.TaggedErrorClass<ServiceUnav
+   {
+     message: Schema.String,
+     service: Schema.optional(Schema.String),
++    kind: Schema.optional(Schema.String),
+   },
+   { httpApiStatus: 503 },
+ ) {}
+@@ -39,6 +42,7 @@ export class UnknownError extends Schema.TaggedErrorClass<UnknownError>()(
+   {
+     message: Schema.String,
+     ref: Schema.optional(Schema.String),
++    kind: Schema.optional(Schema.String),
+   },
+   { httpApiStatus: 500 },
+ ) {}
+@@ -77,6 +81,16 @@ export class InvalidCursorError extends Schema.TaggedErrorClass<InvalidCursorErr
    { httpApiStatus: 400 },
  ) {}
  
@@ -5498,7 +5847,7 @@ index 25d776284fd6bf2ce311699708239943f65416e8..313262fef981325c13f25cfe47069f2c
  export const Effect = Schema.Literals(["allow", "deny", "ask"]).annotate({ identifier: "PermissionV2.Effect" })
  export type Effect = typeof Effect.Type
 diff --git c/packages/schema/src/session-event.ts i/packages/schema/src/session-event.ts
-index 3a559c3e38a401218ac36e3f79051172df4dbe3d..2dd41c4068929a14542a5da328184fa45be7f70a 100644
+index 3a559c3e38a401218ac36e3f79051172df4dbe3d..33e7bcbd452f0bc92d5ee082a184f3d36115ead4 100644
 --- c/packages/schema/src/session-event.ts
 +++ i/packages/schema/src/session-event.ts
 @@ -11,6 +11,8 @@ import { FileAttachment, Prompt } from "./prompt"
@@ -5660,7 +6009,7 @@ index 3a559c3e38a401218ac36e3f79051172df4dbe3d..2dd41c4068929a14542a5da328184fa4
      },
    })
    export type Delta = typeof Delta.Type
-@@ -426,9 +504,34 @@ export namespace Compaction {
+@@ -426,9 +504,35 @@ export namespace Compaction {
        reason: Started.data.fields.reason,
        text: Schema.String,
        recent: Schema.String,
@@ -5678,6 +6027,7 @@ index 3a559c3e38a401218ac36e3f79051172df4dbe3d..2dd41c4068929a14542a5da328184fa4
 +      ...Base,
 +      operation: SessionOperation.Admission,
 +      cause: SessionOperation.Cause,
++      detail: SessionOperation.FailureDetail.pipe(optional),
 +    },
 +  })
 +  export type Failed = typeof Failed.Type
@@ -5695,7 +6045,7 @@ index 3a559c3e38a401218ac36e3f79051172df4dbe3d..2dd41c4068929a14542a5da328184fa4
  }
  
  export namespace RevertEvent {
-@@ -449,8 +552,12 @@ export const DurableDefinitions = Event.inventory(
+@@ -449,8 +553,12 @@ export const DurableDefinitions = Event.inventory(
    AgentSwitched,
    ModelSwitched,
    Moved,
@@ -5708,7 +6058,7 @@ index 3a559c3e38a401218ac36e3f79051172df4dbe3d..2dd41c4068929a14542a5da328184fa4
    ContextUpdated,
    Synthetic,
    Shell.Started,
-@@ -471,6 +578,8 @@ export const DurableDefinitions = Event.inventory(
+@@ -471,6 +579,8 @@ export const DurableDefinitions = Event.inventory(
    Retried,
    Compaction.Started,
    Compaction.Ended,
@@ -5717,7 +6067,7 @@ index 3a559c3e38a401218ac36e3f79051172df4dbe3d..2dd41c4068929a14542a5da328184fa4
    RevertEvent.Staged,
    RevertEvent.Cleared,
    RevertEvent.Committed,
-@@ -480,8 +589,12 @@ export const Definitions = Event.inventory(
+@@ -480,8 +590,12 @@ export const Definitions = Event.inventory(
    AgentSwitched,
    ModelSwitched,
    Moved,
@@ -5730,7 +6080,7 @@ index 3a559c3e38a401218ac36e3f79051172df4dbe3d..2dd41c4068929a14542a5da328184fa4
    ContextUpdated,
    Synthetic,
    Shell.Started,
-@@ -506,6 +619,8 @@ export const Definitions = Event.inventory(
+@@ -506,6 +620,8 @@ export const Definitions = Event.inventory(
    Compaction.Started,
    Compaction.Delta,
    Compaction.Ended,

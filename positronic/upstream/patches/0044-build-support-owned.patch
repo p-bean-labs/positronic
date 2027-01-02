@@ -2808,10 +2808,10 @@ index 0000000000000000000000000000000000000000..9bbca47dfdb21fdcc1ad929c15ba7802
 +}, 60_000)
 diff --git c/packages/schema/src/session-operation.ts i/packages/schema/src/session-operation.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..3278665e6ea0839e1f329269d51f2be7e32164b0
+index 0000000000000000000000000000000000000000..3ece5b22dea399e171be4b6e7ebd291cc37a3037
 --- /dev/null
 +++ i/packages/schema/src/session-operation.ts
-@@ -0,0 +1,114 @@
+@@ -0,0 +1,126 @@
 +export * as SessionOperation from "./session-operation"
 +
 +import { Schema } from "effect"
@@ -2857,6 +2857,17 @@ index 0000000000000000000000000000000000000000..3278665e6ea0839e1f329269d51f2be7
 +  "invalid",
 +])
 +export type Cause = typeof Cause.Type
++
++/** Optional diagnosis of a compaction refusal. */
++export const FailureDetail = Schema.Literals([
++  "truncated",
++  "incomplete",
++  "content-filter",
++  "tool-calls",
++  "unusable-summary",
++  "insufficient-budget",
++])
++export type FailureDetail = typeof FailureDetail.Type
 +
 +/** The session scope and the authority that owned the session when the operation was admitted. */
 +export const Authority = Schema.Struct({
@@ -2915,6 +2926,7 @@ index 0000000000000000000000000000000000000000..3278665e6ea0839e1f329269d51f2be7
 +  kind: Schema.Literal("compact"),
 +  state: State,
 +  cause: Cause.pipe(optional),
++  detail: FailureDetail.pipe(optional),
 +  /** The boundary message published by a completed operation. */
 +  messageID: SessionMessage.ID.pipe(optional),
 +  /** The live progress of a running operation, when the authority still holds the run. */

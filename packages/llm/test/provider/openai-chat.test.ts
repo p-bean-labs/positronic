@@ -616,12 +616,27 @@ describe("OpenAI Chat route", () => {
     }),
   )
 
+  for (const scenario of [
+    { name: "custom reason", end: sseEvents(deltaChunk({}, "custom_stop")), reason: "unknown" },
+    { name: "DONE without a reason", end: "data: [DONE]\n\n", reason: undefined },
+    { name: "EOF without a reason", end: "", reason: undefined },
+  ] as const) {
+    it.effect(`distinguishes completion evidence in Chat: ${scenario.name}`, () =>
+      Effect.gen(function* () {
+        const body = sseEvents(deltaChunk({ content: "Handoff" })) + scenario.end
+        const events = yield* LLMClient.stream(request).pipe(Stream.runCollect, Effect.provide(fixedResponse(body)))
+        expect(events.find(LLMEvent.is.finish)?.reason).toBe(scenario.reason)
+      }),
+    )
+  }
+
   it.effect("fails on malformed stream events", () =>
     Effect.gen(function* () {
       const body = sseEvents(deltaChunk({ content: 123 }))
       const error = yield* LLMClient.generate(request).pipe(Effect.provide(fixedResponse(body)), Effect.flip)
 
       expect(error.message).toContain("Invalid openai/openai-chat stream event")
+      expect(error.streamReadFailure).toBeUndefined()
     }),
   )
 
@@ -633,6 +648,7 @@ describe("OpenAI Chat route", () => {
       const error = yield* LLMClient.generate(request).pipe(Effect.provide(layer), Effect.flip)
 
       expect(error.message).toContain("Failed to read openai/openai-chat stream")
+      expect(error.streamReadFailure).toBe(true)
     }),
   )
 

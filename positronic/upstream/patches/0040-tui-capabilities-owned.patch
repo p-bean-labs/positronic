@@ -22530,10 +22530,10 @@ index 0000000000000000000000000000000000000000..e27084df57c7af13f50cc9d5396db8ad
 +}
 diff --git c/packages/tui/src/util/compaction-reconcile.ts i/packages/tui/src/util/compaction-reconcile.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..cd954c47c737c602028e92529c9e445eec94b18e
+index 0000000000000000000000000000000000000000..fd1bf050c48a890ef878cd68deea6dd4aa2d3f83
 --- /dev/null
 +++ i/packages/tui/src/util/compaction-reconcile.ts
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,88 @@
 +export * as CompactionReconcile from "./compaction-reconcile"
 +
 +import { compactionReceiptCause, type CompactionCause } from "./compaction"
@@ -22550,6 +22550,7 @@ index 0000000000000000000000000000000000000000..cd954c47c737c602028e92529c9e445e
 +export type Receipt = {
 +  readonly state: "running" | "completed" | "failed" | "cancelled"
 +  readonly cause?: string
++  readonly detail?: string
 +  readonly messageID?: string
 +  readonly progress?: {
 +    readonly revision: number
@@ -22604,7 +22605,7 @@ index 0000000000000000000000000000000000000000..cd954c47c737c602028e92529c9e445e
 +        ...(input.receipt.messageID ? { messageID: input.receipt.messageID } : {}),
 +      }
 +    if (input.receipt.state === "failed")
-+      return { type: "failed", cause: compactionReceiptCause(input.receipt.cause) }
++      return { type: "failed", cause: compactionReceiptCause(input.receipt.cause, input.receipt.detail) }
 +    if (input.receipt.state === "cancelled") return { type: "cancelled", cause: "canceled" }
 +    const progress = input.receipt.progress
 +    return {
@@ -22623,10 +22624,10 @@ index 0000000000000000000000000000000000000000..cd954c47c737c602028e92529c9e445e
 +}
 diff --git c/packages/tui/src/util/compaction.ts i/packages/tui/src/util/compaction.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..43754d00f4019e886c8882d1763c1da22ce3e337
+index 0000000000000000000000000000000000000000..50d9f5eb9e4b8aab3f40ec761663b688ad6f9853
 --- /dev/null
 +++ i/packages/tui/src/util/compaction.ts
-@@ -0,0 +1,291 @@
+@@ -0,0 +1,312 @@
 +import type { Message } from "@opencode-ai/sdk/v2"
 +
 +/**
@@ -22655,6 +22656,16 @@ index 0000000000000000000000000000000000000000..43754d00f4019e886c8882d1763c1da2
 +  | "lost"
 +  | "invalid"
 +  | "conflict"
++  | (typeof failureDetails)[number]
++
++const failureDetails = [
++  "truncated",
++  "incomplete",
++  "content-filter",
++  "tool-calls",
++  "unusable-summary",
++  "insufficient-budget",
++] as const
 +
 +/** One compaction line of the transcript. */
 +export type CompactionRow = {
@@ -22725,8 +22736,14 @@ index 0000000000000000000000000000000000000000..43754d00f4019e886c8882d1763c1da2
 +  if (cause === "canceled") return "The compaction was cancelled before the summary was published."
 +  if (cause === "lost")
 +    return "The session changed hands before the summary was published. Compact again in the session that owns it."
-+  if (cause === "invalid")
-+    return "The summary did not follow the required template. No boundary was published."
++  if (cause === "invalid" || cause === "unusable-summary")
++    return "The provider did not return a usable summary. No boundary was published."
++  if (cause === "truncated") return "The provider reached the summary output limit. No boundary was published."
++  if (cause === "incomplete")
++    return "The provider stream ended before confirming completion. No boundary was published."
++  if (cause === "content-filter") return "The provider filtered the summary. No boundary was published."
++  if (cause === "tool-calls") return "The provider attempted a tool call while summarizing. No boundary was published."
++  if (cause === "insufficient-budget") return "The model window cannot fit the summary budget for this conversation."
 +  return "This request identity belongs to another attempt. Run the compaction again for a new attempt."
 +}
 +
@@ -22876,13 +22893,14 @@ index 0000000000000000000000000000000000000000..43754d00f4019e886c8882d1763c1da2
 +    if (input.kind === "delegated") return "delegated"
 +    return undefined
 +  }
-+  if (input.status === 503) return "unavailable"
-+  if (input.status === 500) return "failed"
++  if (input.status === 503) return compactionReceiptCause("unavailable", input.kind)
++  if (input.status === 500) return compactionReceiptCause("failed", input.kind)
 +  if (input.status === 400) {
 +    if (input.kind === "empty") return "empty"
 +    if (input.kind === "canceled") return "canceled"
 +    if (input.kind === "lost") return "lost"
-+    if (input.kind === "invalid") return "invalid"
++    if (input.kind === "invalid" || input.kind === "unusable-summary")
++      return compactionReceiptCause("invalid", input.kind)
 +    if (input.kind === "ambiguous") return "ambiguous"
 +  }
 +  return undefined
@@ -22915,8 +22933,12 @@ index 0000000000000000000000000000000000000000..43754d00f4019e886c8882d1763c1da2
 +] as const
 +
 +/** The cause a receipt of an operation carries. */
-+export function compactionReceiptCause(cause: string | undefined): CompactionCause {
-+  return receiptCauses.find((candidate) => candidate === cause) ?? "failed"
++export function compactionReceiptCause(cause: string | undefined, detail?: string): CompactionCause {
++  return (
++    failureDetails.find((candidate) => candidate === detail) ??
++    receiptCauses.find((candidate) => candidate === cause) ??
++    "failed"
++  )
 +}
 diff --git c/packages/tui/src/util/operation.ts i/packages/tui/src/util/operation.ts
 new file mode 100644
@@ -46807,10 +46829,10 @@ index 0000000000000000000000000000000000000000..0f5cd8d9ef1da2dcac722d9e7d17be9c
 +})
 diff --git c/packages/tui/test/routes/session-compaction-line-0032.test.tsx i/packages/tui/test/routes/session-compaction-line-0032.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..621a67ba47b46caff41edd5e37849db0f44a07fb
+index 0000000000000000000000000000000000000000..6259f23cbe6bd1a65c72a2dd2261042cc86542a4
 --- /dev/null
 +++ i/packages/tui/test/routes/session-compaction-line-0032.test.tsx
-@@ -0,0 +1,355 @@
+@@ -0,0 +1,366 @@
 +/** @jsxImportSource @opentui/solid */
 +/**
 + * Plan 32, phase 3.
@@ -46932,7 +46954,7 @@ index 0000000000000000000000000000000000000000..621a67ba47b46caff41edd5e37849db0
 +  expect(compactionCauseMessage("failed")).toContain("provider")
 +  expect(compactionCauseMessage("canceled")).toContain("cancelled")
 +  expect(compactionCauseMessage("lost")).toContain("changed hands")
-+  expect(compactionCauseMessage("invalid")).toContain("template")
++  expect(compactionCauseMessage("invalid")).toContain("usable summary")
 +  expect(compactionCauseMessage("conflict")).toContain("identity")
 +})
 +
@@ -47166,12 +47188,23 @@ index 0000000000000000000000000000000000000000..621a67ba47b46caff41edd5e37849db0
 +    await app.dispose()
 +  }
 +})
++
++test("uses a typed HTTP detail and falls back to the old response contract", () => {
++  expect(compactionCauseOf({ status: 500, kind: "truncated" })).toBe("truncated")
++  expect(compactionCauseOf({ status: 500, kind: "incomplete" })).toBe("incomplete")
++  expect(compactionCauseOf({ status: 500, kind: "content-filter" })).toBe("content-filter")
++  expect(compactionCauseOf({ status: 500, kind: "tool-calls" })).toBe("tool-calls")
++  expect(compactionCauseOf({ status: 500 })).toBe("failed")
++  expect(compactionCauseOf({ status: 400, kind: "unusable-summary" })).toBe("unusable-summary")
++  expect(compactionCauseOf({ status: 503, kind: "insufficient-budget" })).toBe("insufficient-budget")
++  expect(compactionCauseOf({ status: 503 })).toBe("unavailable")
++})
 diff --git c/packages/tui/test/routes/session-compaction-reconcile-0032.test.tsx i/packages/tui/test/routes/session-compaction-reconcile-0032.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..1ec9454d9799313514aeb212a6dc4c6267e9b864
+index 0000000000000000000000000000000000000000..37c734a2d79216579dd5856385078b5870d86c03
 --- /dev/null
 +++ i/packages/tui/test/routes/session-compaction-reconcile-0032.test.tsx
-@@ -0,0 +1,535 @@
+@@ -0,0 +1,551 @@
 +/** @jsxImportSource @opentui/solid */
 +/**
 + * Plan 32, phase 4.
@@ -47706,6 +47739,22 @@ index 0000000000000000000000000000000000000000..1ec9454d9799313514aeb212a6dc4c62
 +  } finally {
 +    app.renderer.destroy()
 +  }
++})
++
++
++test("reads typed and historical refusal receipts", () => {
++  expect(
++    CompactionReconcile.classify({
++      status: 200,
++      receipt: { state: "failed", cause: "failed", detail: "truncated" },
++    }),
++  ).toEqual({ type: "failed", cause: "truncated" })
++  expect(
++    CompactionReconcile.classify({
++      status: 200,
++      receipt: { state: "failed", cause: "invalid" },
++    }),
++  ).toEqual({ type: "failed", cause: "invalid" })
 +})
 diff --git c/packages/tui/test/routes/session-compaction-surface-0032.test.tsx i/packages/tui/test/routes/session-compaction-surface-0032.test.tsx
 new file mode 100644

@@ -214,7 +214,10 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                 busy: "This session is busy",
                 delegated: "This session is running delegated work",
                 empty: "This session has no history to summarize",
-                unavailable: "No model is available for this session",
+                unavailable:
+                  error.detail === "insufficient-budget"
+                    ? "The model window cannot fit the summary budget for this conversation"
+                    : "No model is available for this session",
                 ambiguous: "The session window is not available",
                 failed: "The summary request failed",
                 canceled: "The summary was canceled",
@@ -227,10 +230,10 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                 return Effect.fail(new ConflictError({ message, resource: error.sessionID, kind: error.reason }))
               if (error.reason === "running" || error.reason === "conflict")
                 return Effect.fail(new ConflictError({ message, resource: error.sessionID, kind: error.reason }))
-              if (error.reason === "failed") return Effect.fail(new UnknownError({ message }))
+              if (error.reason === "failed") return Effect.fail(new UnknownError({ message, kind: error.detail }))
               if (error.reason === "unavailable")
-                return Effect.fail(new ServiceUnavailableError({ message, service: "session.compact" }))
-              return Effect.fail(new InvalidRequestError({ message, kind: error.reason }))
+                return Effect.fail(new ServiceUnavailableError({ message, service: "session.compact", kind: error.detail }))
+              return Effect.fail(new InvalidRequestError({ message, kind: error.detail ?? error.reason }))
             }),
           )
           return HttpApiSchema.NoContent.make()

@@ -550,6 +550,7 @@ describe("Gemini route", () => {
 
       expect(response.usage).toMatchObject({ reasoningTokens: 1 })
       expect(response.usage?.totalTokens).toBeUndefined()
+      expect(response.events.at(-1)).toMatchObject({ type: "finish", reason: "unknown", incomplete: true })
     }),
   )
 

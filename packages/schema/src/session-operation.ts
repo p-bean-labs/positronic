@@ -44,6 +44,17 @@ export const Cause = Schema.Literals([
 ])
 export type Cause = typeof Cause.Type
 
+/** Optional diagnosis of a compaction refusal. */
+export const FailureDetail = Schema.Literals([
+  "truncated",
+  "incomplete",
+  "content-filter",
+  "tool-calls",
+  "unusable-summary",
+  "insufficient-budget",
+])
+export type FailureDetail = typeof FailureDetail.Type
+
 /** The session scope and the authority that owned the session when the operation was admitted. */
 export const Authority = Schema.Struct({
   directory: Schema.String,
@@ -101,6 +112,7 @@ export const Record = Schema.Struct({
   kind: Schema.Literal("compact"),
   state: State,
   cause: Cause.pipe(optional),
+  detail: FailureDetail.pipe(optional),
   /** The boundary message published by a completed operation. */
   messageID: SessionMessage.ID.pipe(optional),
   /** The live progress of a running operation, when the authority still holds the run. */

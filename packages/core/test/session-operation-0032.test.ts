@@ -10,6 +10,7 @@ import { AppNodeBuilder } from "@opencode-ai/core/effect/app-node-builder"
 import { LayerNodePlatform } from "@opencode-ai/core/effect/app-node-platform"
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
 import { EventV2 } from "@opencode-ai/core/event"
+import { EventSequenceTable } from "@opencode-ai/core/event/sql"
 import { Location } from "@opencode-ai/core/location"
 import { Project } from "@opencode-ai/core/project"
 import { ProjectTable } from "@opencode-ai/core/project/sql"
@@ -222,11 +223,11 @@ const chunkedSummaryTurn = (marker: string, count: number): LLMEvent[] => {
   ]
 }
 
-/** A provider answer that does not follow the template. */
+/** A provider answer with headings and absence markers only. */
 const invalidTurn = (): LLMEvent[] => [
   LLMEvent.stepStart({ index: 0 }),
   LLMEvent.textStart({ id: "prt_summary" }),
-  LLMEvent.textDelta({ id: "prt_summary", text: "the summary skipped the whole template" }),
+  LLMEvent.textDelta({ id: "prt_summary", text: "# Work State\n- (none)" }),
   LLMEvent.textEnd({ id: "prt_summary" }),
   LLMEvent.stepFinish({ index: 0, reason: "stop" }),
   LLMEvent.finish({ reason: "stop" }),
@@ -448,7 +449,54 @@ describe("manual V2 operation record (plan 32 phase 2)", () => {
       const record = yield* session.operation({ sessionID, operationID })
       expect(record?.state).toBe("failed")
       expect(record?.cause).toBe("invalid")
+      expect(record?.detail).toBe("unusable-summary")
+      expect(yield* session.compact({ sessionID, operationID }).pipe(Effect.flip)).toMatchObject({
+        reason: "invalid",
+        detail: "unusable-summary",
+      })
+      expect(requests).toHaveLength(1)
       expect(record?.messageID).toBeUndefined()
+      expect(yield* boundaries(sessionID)).toHaveLength(0)
+    }),
+  )
+
+  it.effect("projects old and new refusal events during replay", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const events = yield* EventV2.Service
+      const { db } = yield* Database.Service
+      const latest = yield* db
+        .select()
+        .from(EventSequenceTable)
+        .where(eq(EventSequenceTable.aggregate_id, sessionID))
+        .get()
+        .pipe(Effect.orDie)
+
+      for (const [index, detail] of ([undefined, "unusable-summary"] as const).entries()) {
+        const id = SessionOperation.ID.create()
+        yield* events.replay({
+          id: EventV2.ID.create(),
+          type: EventV2.versionedType(SessionEvent.Compaction.Failed.type, 1),
+          seq: (latest?.seq ?? -1) + index + 1,
+          aggregateID: sessionID,
+          data: {
+            sessionID,
+            timestamp: 1_000 + index,
+            operation: {
+              id,
+              params: { reason: "manual" },
+              authority: { directory: "/project", selection: "global" },
+              owner: "replayed-authority",
+            },
+            cause: "invalid",
+            ...(detail ? { detail } : {}),
+          },
+        })
+        const record = yield* session.operation({ sessionID, operationID: id })
+        expect(record).toMatchObject({ state: "failed", cause: "invalid" })
+        expect(record?.detail).toBe(detail)
+      }
       expect(yield* boundaries(sessionID)).toHaveLength(0)
     }),
   )
@@ -732,11 +780,7 @@ describe("manual V2 operation progress (plan 32 phase 4)", () => {
       const { published, fiber } = yield* collectProgress()
       responses = [chunkedTurn(40, 500)]
 
-      // The answer does not follow the template, so the attempt is refused
-      // after the progress was published.
-      yield* session
-        .compact({ sessionID, operationID })
-        .pipe(Effect.catchTag("Session.CompactRejectedError", () => Effect.void))
+      yield* session.compact({ sessionID, operationID })
       yield* Fiber.interrupt(fiber)
 
       // Forty pieces of the provider do not become forty updates.

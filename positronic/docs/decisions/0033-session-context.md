@@ -621,3 +621,20 @@ OAuth do ChatGPT, o orçamento serve de reserva local e o corpo HTTP omite
 mesclar as opções da rota, do modelo e da requisição. O catálogo registra
 essas mudanças do LLM na família 0044. Os resultados da verificação constam na
 [Etapa 1 do Plano 34](../plans/34-POSITRONIC_V2_COMPACTION_REFACTOR_PLAN.md#evidência-da-etapa-1-em-2027-01-02).
+
+
+## Adendo — conclusão e recusa da compactação manual V2 (2027-01-02)
+
+A compactação manual publica texto útil quando o protocolo confirma a conclusão.
+A orientação sugere seções e admite outros formatos. O resumo publicado preserva
+a redação, com remoção de espaços externos e da cerca Markdown externa. A
+publicação continua condicionada à posse da sessão. O próximo resumo lê o texto
+publicado como resumo anterior.
+
+`session.next.compaction.failed` e o recibo de compactação podem carregar um
+`detail` tipado. O campo `cause` preserva os valores do contrato anterior.
+A projeção de operações persiste o detalhe em `session_operation.detail`,
+coluna anulável para recibos históricos. O POST devolve o detalhe em `kind`
+e o repete ao reconciliar a mesma identidade e os mesmos parâmetros. A TUI
+lê o diagnóstico no HTTP, no evento e no recibo. O contrato e os controles
+estão na [Etapa 2 do Plano 34](../plans/34-POSITRONIC_V2_COMPACTION_REFACTOR_PLAN.md#evidência-da-etapa-2-em-2027-01-02).

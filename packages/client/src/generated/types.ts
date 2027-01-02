@@ -46,6 +46,7 @@ export type UnknownError = {
   readonly _tag: "UnknownError"
   readonly message: string
   readonly ref?: string | undefined
+  readonly kind?: string | undefined
 }
 export const isUnknownError = (value: unknown): value is UnknownError =>
   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "UnknownError"
@@ -54,6 +55,7 @@ export type ServiceUnavailableError = {
   readonly _tag: "ServiceUnavailableError"
   readonly message: string
   readonly service?: string | undefined
+  readonly kind?: string | undefined
 }
 export const isServiceUnavailableError = (value: unknown): value is ServiceUnavailableError =>
   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "ServiceUnavailableError"
@@ -544,6 +546,13 @@ export type SessionsOperationOutput = {
       | "canceled"
       | "lost"
       | "invalid"
+    readonly detail?:
+      | "truncated"
+      | "incomplete"
+      | "content-filter"
+      | "tool-calls"
+      | "unusable-summary"
+      | "insufficient-budget"
     readonly messageID?: string
     readonly progress?: { readonly revision: number; readonly offset: number; readonly text: string }
     readonly time: { readonly created: number; readonly updated: number; readonly completed?: number }
@@ -1552,6 +1561,13 @@ export type SessionsHistoryOutput = {
             | "canceled"
             | "lost"
             | "invalid"
+          readonly detail?:
+            | "truncated"
+            | "incomplete"
+            | "content-filter"
+            | "tool-calls"
+            | "unusable-summary"
+            | "insufficient-budget"
         }
       }
     | {
@@ -2291,6 +2307,13 @@ export type SessionsEventsOutput =
           | "canceled"
           | "lost"
           | "invalid"
+        readonly detail?:
+          | "truncated"
+          | "incomplete"
+          | "content-filter"
+          | "tool-calls"
+          | "unusable-summary"
+          | "insufficient-budget"
       }
     }
   | {

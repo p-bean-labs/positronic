@@ -41,6 +41,7 @@ import { toolDisplayMetadata } from "../util/tool-display"
 import {
   compactionIndex,
   compactionProgress,
+  compactionReceiptCause,
   mergeCompaction,
   type CompactionCause,
   type CompactionRow,
@@ -1780,7 +1781,7 @@ export const {
             role: "compaction",
             reason: props.operation.params.reason,
             state: "failed",
-            cause: props.cause,
+            cause: compactionReceiptCause(props.cause, props.detail),
             operationID: props.operation.id,
             time: { created: millis(props.timestamp), updated: millis(props.timestamp), completed: millis(props.timestamp) },
           })

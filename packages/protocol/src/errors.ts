@@ -32,6 +32,7 @@ export class ServiceUnavailableError extends Schema.TaggedErrorClass<ServiceUnav
   {
     message: Schema.String,
     service: Schema.optional(Schema.String),
+    kind: Schema.optional(Schema.String),
   },
   { httpApiStatus: 503 },
 ) {}
@@ -41,6 +42,7 @@ export class UnknownError extends Schema.TaggedErrorClass<UnknownError>()(
   {
     message: Schema.String,
     ref: Schema.optional(Schema.String),
+    kind: Schema.optional(Schema.String),
   },
   { httpApiStatus: 500 },
 ) {}

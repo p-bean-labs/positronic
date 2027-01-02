@@ -24,6 +24,7 @@ import { Slug } from "./util/slug"
 import { ProjectTable } from "./project/sql"
 import path from "path"
 import { fromRow, listColumns } from "./session/info"
+import type { ManualOutcome } from "./session/compaction"
 import { SessionRunner } from "./session/runner/index"
 import { SessionStore } from "./session/store"
 import { SessionExecution } from "./session/execution"
@@ -144,6 +145,7 @@ export class CompactRejectedError extends Schema.TaggedErrorClass<CompactRejecte
     "running",
     "conflict",
   ]),
+  detail: Schema.optional(SessionOperation.FailureDetail),
 }) {}
 
 export type PlacementState = {
@@ -673,14 +675,16 @@ const layer = Layer.effect(
           return yield* new CompactRejectedError({
             sessionID: input.sessionID,
             reason: record.cause ?? "failed",
+            detail: record.detail,
           })
         }
-        const refuse = Effect.fnUntraced(function* (cause: SessionOperation.Cause) {
+        const refuse = Effect.fnUntraced(function* (cause: SessionOperation.Cause, detail?: SessionOperation.FailureDetail) {
           yield* events.publish(SessionEvent.Compaction.Failed, {
             sessionID: input.sessionID,
             timestamp: yield* DateTime.now,
             operation: admission,
             cause,
+            detail,
           })
         })
         const interrupted = Effect.fnUntraced(function* () {
@@ -703,7 +707,7 @@ const layer = Layer.effect(
           return yield* new OperationUnavailableError({ operation: "compact" })
         }
         const ambient = yield* Effect.context()
-        const outcome = yield* Ref.make<"compacted" | SessionOperation.Cause>("failed")
+        const outcome = yield* Ref.make<SessionOperation.Cause | ManualOutcome>("failed")
         const recorded = yield* Ref.make(false)
         yield* execution
           .claim(
@@ -769,14 +773,16 @@ const layer = Layer.effect(
               ),
             ),
           )
-        const reason = yield* Ref.get(outcome)
+        const terminal = yield* Ref.get(outcome)
+        const reason = typeof terminal === "string" ? terminal : terminal.cause
+        const detail = typeof terminal === "string" ? undefined : terminal.detail
         if (reason === "compacted") return
         // The request records the refusal. A transport that closed the handler
         // takes the request with it, and the receipt of that attempt is
         // marked interrupted by the recovery of the next admission.
         if (reason === "canceled") yield* interrupted().pipe(Effect.uninterruptible)
-        else yield* refuse(reason).pipe(Effect.uninterruptible)
-        return yield* new CompactRejectedError({ sessionID: input.sessionID, reason })
+        else yield* refuse(reason, detail).pipe(Effect.uninterruptible)
+        return yield* new CompactRejectedError({ sessionID: input.sessionID, reason, detail })
       }),
       operation: Effect.fn("V2Session.operation")(function* (input) {
         yield* result.get(input.sessionID)

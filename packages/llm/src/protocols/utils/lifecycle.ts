@@ -82,6 +82,7 @@ export const finish = (
   events: LLMEvent[],
   input: {
     readonly reason: FinishReason
+    readonly incomplete?: boolean
     readonly usage?: Usage
     readonly providerMetadata?: ProviderMetadata
   },

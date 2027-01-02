@@ -29,12 +29,13 @@ export class Service extends Context.Service<Service, Interface>()("@opencode/LL
 const transportError = (
   method: string,
   message: string,
-  input: { readonly url?: string; readonly kind?: string } = {},
+  input: { readonly url?: string; readonly kind?: string; readonly streamReadFailure?: true } = {},
 ) =>
   new LLMError({
     module: "WebSocketExecutor",
     method,
     reason: new TransportReason({ message, url: input.url, kind: input.kind }),
+    ...(input.streamReadFailure ? { streamReadFailure: true } : {}),
   })
 
 const eventMessage = (event: Event) => {
@@ -158,7 +159,11 @@ export const fromWebSocket = (
       Queue.failCauseUnsafe(
         messages,
         Cause.fail(
-          transportError("message", `WebSocket error: ${eventMessage(event)}`, { url: input.url, kind: "message" }),
+          transportError("message", `WebSocket error: ${eventMessage(event)}`, {
+            url: input.url,
+            kind: "message",
+            streamReadFailure: true,
+          }),
         ),
       )
     }
@@ -167,7 +172,11 @@ export const fromWebSocket = (
       Queue.failCauseUnsafe(
         messages,
         Cause.fail(
-          transportError("message", `WebSocket closed with code ${event.code}`, { url: input.url, kind: "close" }),
+          transportError("message", `WebSocket closed with code ${event.code}`, {
+            url: input.url,
+            kind: "close",
+            streamReadFailure: true,
+          }),
         ),
       )
     }

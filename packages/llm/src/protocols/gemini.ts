@@ -390,6 +390,7 @@ const finish = (state: ParserState): ReadonlyArray<LLMEvent> =>
           : state.lifecycle
         Lifecycle.finish(lifecycle, events, {
           reason: mapFinishReason(state.finishReason, state.hasToolCalls),
+          ...(!state.finishReason ? { incomplete: true } : {}),
           usage: state.usage,
         })
         return events

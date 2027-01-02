@@ -87,11 +87,12 @@ export const sumTokens = (...values: ReadonlyArray<number | undefined>): number 
   return values.reduce((acc: number, value) => acc + (value ?? 0), 0)
 }
 
-export const eventError = (route: string, message: string, raw?: string) =>
+export const eventError = (route: string, message: string, raw?: string, streamReadFailure?: true) =>
   new LLMError({
     module: "ProviderShared",
     method: "stream",
     reason: new InvalidProviderOutputReason({ route, message, raw }),
+    ...(streamReadFailure ? { streamReadFailure } : {}),
   })
 
 export const parseJson = (route: string, input: string, message: string) =>

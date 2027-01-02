@@ -1317,6 +1317,13 @@ export type GlobalEvent = {
             | "canceled"
             | "lost"
             | "invalid"
+          detail?:
+            | "truncated"
+            | "incomplete"
+            | "content-filter"
+            | "tool-calls"
+            | "unusable-summary"
+            | "insufficient-budget"
         }
       }
     | {
@@ -4406,6 +4413,14 @@ export type UnknownError1 = {
   _tag: "UnknownError"
   message: string
   ref?: string
+  kind?: string
+}
+
+export type ServiceUnavailableError1 = {
+  _tag: "ServiceUnavailableError"
+  message: string
+  service?: string
+  kind?: string
 }
 
 export type OperationNotFoundError = {
@@ -5711,6 +5726,7 @@ export type SyncEventSessionNextCompactionFailed = {
         owner: string
       }
       cause: "busy" | "empty" | "unavailable" | "ambiguous" | "delegated" | "failed" | "canceled" | "lost" | "invalid"
+      detail?: "truncated" | "incomplete" | "content-filter" | "tool-calls" | "unusable-summary" | "insufficient-budget"
     }
   }
 }
@@ -6849,6 +6865,7 @@ export type SessionNextCompactionFailed = {
       owner: string
     }
     cause: "busy" | "empty" | "unavailable" | "ambiguous" | "delegated" | "failed" | "canceled" | "lost" | "invalid"
+    detail?: "truncated" | "incomplete" | "content-filter" | "tool-calls" | "unusable-summary" | "insufficient-budget"
   }
 }
 
@@ -9146,6 +9163,7 @@ export type EventSessionNextCompactionFailed = {
       owner: string
     }
     cause: "busy" | "empty" | "unavailable" | "ambiguous" | "delegated" | "failed" | "canceled" | "lost" | "invalid"
+    detail?: "truncated" | "incomplete" | "content-filter" | "tool-calls" | "unusable-summary" | "insufficient-budget"
   }
 }
 
@@ -21373,7 +21391,7 @@ export type V2SessionCompactErrors = {
   /**
    * ServiceUnavailableError
    */
-  503: ServiceUnavailableError
+  503: ServiceUnavailableError1
 }
 
 export type V2SessionCompactError = V2SessionCompactErrors[keyof V2SessionCompactErrors]
@@ -21425,6 +21443,7 @@ export type V2SessionOperationResponses = {
       kind: "compact"
       state: "running" | "completed" | "failed" | "cancelled"
       cause?: "busy" | "empty" | "unavailable" | "ambiguous" | "delegated" | "failed" | "canceled" | "lost" | "invalid"
+      detail?: "truncated" | "incomplete" | "content-filter" | "tool-calls" | "unusable-summary" | "insufficient-budget"
       messageID?: string
       progress?: {
         revision: number
@@ -21467,7 +21486,7 @@ export type V2SessionWaitErrors = {
   /**
    * ServiceUnavailableError
    */
-  503: ServiceUnavailableError
+  503: ServiceUnavailableError1
 }
 
 export type V2SessionWaitError = V2SessionWaitErrors[keyof V2SessionWaitErrors]
@@ -21872,7 +21891,7 @@ export type V2ModelListErrors = {
   /**
    * ServiceUnavailableError
    */
-  503: ServiceUnavailableError
+  503: ServiceUnavailableError1
 }
 
 export type V2ModelListError = V2ModelListErrors[keyof V2ModelListErrors]
@@ -21913,7 +21932,7 @@ export type V2ProviderListErrors = {
   /**
    * ServiceUnavailableError
    */
-  503: ServiceUnavailableError
+  503: ServiceUnavailableError1
 }
 
 export type V2ProviderListError = V2ProviderListErrors[keyof V2ProviderListErrors]
@@ -21960,7 +21979,7 @@ export type V2ProviderGetErrors = {
   /**
    * ServiceUnavailableError
    */
-  503: ServiceUnavailableError
+  503: ServiceUnavailableError1
 }
 
 export type V2ProviderGetError = V2ProviderGetErrors[keyof V2ProviderGetErrors]
