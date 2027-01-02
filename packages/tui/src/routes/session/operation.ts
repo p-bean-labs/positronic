@@ -25,6 +25,13 @@ export type Intent = {
 /** The key that holds the pending intent of one session. */
 export const key = (sessionID: string) => `session.operation.${sessionID}`
 
+/** A reference only; draft text is never persisted by the TUI. */
+export const draftKey = (sessionID: string, authority: string) => `session.compaction.draft.${JSON.stringify([authority, sessionID])}`
+
+/** Late results cannot replace a more recent confirmed truncation. */
+export const latestDraft = (previous: Intent | undefined, incoming: Intent) =>
+  previous && previous.time > incoming.time ? previous : incoming
+
 /** Creates the identity of one operator intent. */
 export const create = (sessionID: string, authority: string): Intent => ({
   sessionID,

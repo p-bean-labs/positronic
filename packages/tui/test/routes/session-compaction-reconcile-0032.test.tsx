@@ -126,6 +126,30 @@ test("a receipt that refused the operation carries the cause", async () => {
   }
 })
 
+test("a truncated receipt exposes a transient draft and removes the action after expiry", async () => {
+  await using tmp = await tmpdir()
+  await Bun.write(tmp.path + "/kv.json", "{}")
+  let available = true
+  const { app, sync } = await mount((url) => {
+    if (url.pathname === "/session/" + sessionID) return json(session)
+    if (url.pathname === "/api/session/" + sessionID + "/operation/" + operationID)
+      return receipt({ sessionID, operationID, kind: "compact", state: "failed", cause: "failed", detail: "truncated",
+        ...(available ? { draft: { text: "unfinished", excerpt: true } } : {}),
+        time: { created: 1, updated: 2, completed: 2 } })
+    return undefined
+  }, tmp.path)
+  try {
+    const outcome = await sync.session.compaction.reconcile({ sessionID, operationID })
+    expect(outcome).toEqual({ type: "failed", cause: "truncated", draft: { text: "unfinished", excerpt: true } })
+    expect(compactionOf(sync.data.message[sessionID])?.draftAvailable).toBe(true)
+    available = false
+    await sync.session.compaction.reconcile({ sessionID, operationID })
+    expect(compactionOf(sync.data.message[sessionID])).toMatchObject({ cause: "truncated", draftAvailable: false })
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
 test("a running receipt restores the draft of the line", async () => {
   await using tmp = await tmpdir()
   await Bun.write(tmp.path + "/kv.json", "{}")

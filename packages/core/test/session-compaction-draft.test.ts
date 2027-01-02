@@ -47,4 +47,13 @@ describe("compaction draft retention", () => {
     cache.finish("second", second, true)
     expect(cache.read("a", "second")).toBeUndefined()
   })
+
+  test("releases expired text without a subsequent read", async () => {
+    const cache = new Cache({ ttl: 10, draftBytes: 100, totalBytes: 100 })
+    const handle = cache.begin("session", "op")
+    cache.prepare("op", handle, "draft", Date.now())
+    cache.finish("op", handle, true)
+    await Bun.sleep(30)
+    expect(Reflect.get(cache, "entries").size).toBe(0)
+  })
 })

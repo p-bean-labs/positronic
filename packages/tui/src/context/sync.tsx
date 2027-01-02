@@ -836,6 +836,7 @@ export const {
           ...base,
           state: outcome.type,
           cause: outcome.cause,
+          ...(outcome.type === "failed" ? { draftAvailable: !!outcome.draft } : {}),
           time: { created: now, updated: now, completed: now },
         })
         return
@@ -2353,7 +2354,9 @@ export const {
                 })
                 infos.push(
                   ...currentMessages.filter(
-                    (message) => tracker.messages.has(message.id) && !infos.some((item) => item.id === message.id),
+                    (message) => (tracker.messages.has(message.id) ||
+                      (message.role === "compaction" && message.state !== "completed")) &&
+                      !infos.some((item) => item.id === message.id),
                   ),
                 )
                 infos.sort(compareMessage)

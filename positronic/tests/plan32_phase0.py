@@ -488,6 +488,21 @@ def control_manual_failure_details(project, other, request, attach, record, prox
         assert receipt["state"] == "failed" and receipt["cause"] == "failed", receipt
         assert receipt["detail"] == "truncated", receipt
         assert "progress" not in receipt and "messageID" not in receipt, receipt
+        if output:
+            assert receipt["draft"] == {"text": output, "excerpt": False}, receipt
+            assert wait_screen(client, "Incomplete draft available", seconds=20), screen(client.output)
+            client.submit("/compact-draft")
+            assert wait_screen(client, "plan34-partial-draft", seconds=20), screen(client.output)
+            client.send(b"\x1b")
+            assert wait_screen(client, "Incomplete draft available", seconds=10), screen(client.output)
+            client.submit("/copy-compact-draft")
+            assert wait_screen(client, "Incomplete draft copied to clipboard", seconds=20), screen(client.output)
+            client.close()
+            client = attach(None, session, f"plan34-{label}")
+            assert wait_screen(client, message, seconds=30), screen(client.output)
+            assert wait_screen(client, "Incomplete draft available", seconds=20), screen(client.output)
+        else:
+            assert "draft" not in receipt, receipt
         events = [
             event for event in durable_events(database, "session.next.compaction")
             if event["properties"].get("sessionID") == session
@@ -503,7 +518,6 @@ def control_manual_failure_details(project, other, request, attach, record, prox
         budget = json.loads(bodies[0])["max_tokens"]
         assert budget == 8192, budget
         viewport = screen(client.output)
-        assert "plan34-partial-draft" not in viewport, viewport
         record("control-manual-failure-details", {
             "case": label,
             "session": session,
@@ -520,6 +534,41 @@ def control_manual_failure_details(project, other, request, attach, record, prox
             "tui": [line.strip() for line in viewport.splitlines() if "Compaction refused" in line or message in line],
         })
         client.close()
+
+
+def control_truncated_lost_and_restart(project, other, request, attach, record, proxy, database, restart):
+    """Recover a truncated receipt after losing both terminal deliveries and restarting the authority."""
+    session = new_session(request, project)
+    seed_system(database, session)
+    client = attach(None, session, "plan34-lost")
+    admit(request, session, f"{HEAD} " + "h" * 40_000, "plan34-answer-head")
+    admit(request, session, f"{TAIL} request", "plan34-answer-tail")
+    wait_idle(request, session)
+    started = len(chat.Llm.calls)
+    scenario = stream("manual-truncated-lost", "incomplete recovery marker")
+    scenario["finish"] = "length"
+    chat.Llm.next_scenario = scenario
+    proxy.drop_types.add("session.next.compaction.failed")
+    proxy.faults[f"/api/session/{session}/compact"] = "drop"
+    client.submit("/compact")
+    assert wait_screen(client, "Incomplete draft available", seconds=40), screen(client.output)
+    call = compact_call(proxy, session)
+    identity = operation_of(call)
+    assert identity and call["status"] == "dropped-after-authority-response", call
+    receipt = request(f"/api/session/{session}/operation/{identity}")[0]["data"]
+    assert receipt["draft"]["text"] == "incomplete recovery marker", receipt
+    assert len(provider_bodies(started)) == 1
+    proxy.drop_types.clear()
+    client.close()
+    restart()
+    receipt = request(f"/api/session/{session}/operation/{identity}")[0]["data"]
+    assert receipt["detail"] == "truncated" and "draft" not in receipt, receipt
+    client = attach(None, session, "plan34-lost")
+    assert wait_screen(client, "The provider reached the summary output limit.", seconds=30), screen(client.output)
+    assert "Incomplete draft available" not in screen(client.output)
+    assert len(provider_bodies(started)) == 1
+    record("control-truncated-lost-and-restart", {"session": session, "operation": identity,
+           "detail": receipt["detail"], "draftAfterRestart": False, "providerCalls": 1})
 
 
 def control_indicator(project, other, request, attach, record, proxy, database, restart):
@@ -1851,6 +1900,7 @@ SCENARIOS = (
     ("control-invalid-summary", control_invalid_summary),
     ("control-invalid-termination", control_invalid_termination),
     ("control-manual-failure-details", control_manual_failure_details),
+    ("control-truncated-lost-and-restart", control_truncated_lost_and_restart),
     ("control-indicator", control_indicator),
     ("control-summary", control_summary),
     ("control-reconciliation-outside-page", control_reconciliation_outside_page),

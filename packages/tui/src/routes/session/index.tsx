@@ -51,6 +51,7 @@ import type { PromptInfo } from "../../component/prompt/history"
 import { DialogConfirm } from "../../ui/dialog-confirm"
 import { DialogTimeline } from "./dialog-timeline"
 import { CompactionLine } from "./compaction-line"
+import { DialogCompactionDraft } from "./dialog-compaction-draft"
 import { compactionCauseMessage, compactionCauseOf, compactionNeedsLegacy, type CompactionRow } from "../../util/compaction"
 import { DialogForkFromTimeline } from "./dialog-fork-from-timeline"
 import { DialogSessionRename } from "../../component/dialog-session-rename"
@@ -235,20 +236,30 @@ export function Session() {
   const readingParts = createMemo(() => new Map(reading()?.map((row) => [row.info.id, row.parts])))
   const messages = createMemo(() => reading()?.map((row) => row.info) ?? liveMessages())
   const partsFor = (id: string) => readingParts().get(id) ?? sync.data.part[id] ?? []
+  const rememberDraft = (intent: SessionOperation.Intent) => {
+    const key = SessionOperation.draftKey(intent.sessionID, intent.authority)
+    const previous = kv.get(key) as SessionOperation.Intent | undefined
+    if (SessionOperation.latestDraft(previous, intent) === intent) kv.set(key, intent)
+  }
   // The intent of the operator outlives the response that was lost and the
   // connection that was dropped. The client asks the authority for the
   // receipt of that intent whenever the connection comes back, and it never
   // resends the request on its own.
   createEffect(
     on(
-      () => sdk.connection(),
-      (connection) => {
-        if (connection !== "connected") return
+      () => [sdk.connection(), kv.ready, route.sessionID] as const,
+      ([connection, ready]) => {
+        if (connection !== "connected" || !ready) return
+        const previous = kv.get(SessionOperation.draftKey(route.sessionID, sdk.url)) as SessionOperation.Intent | undefined
+        if (previous) void sync.session.compaction.reconcile({ sessionID: previous.sessionID, operationID: previous.operationID })
         const intent = kv.get(SessionOperation.key(route.sessionID)) as SessionOperation.Intent | undefined
-        if (!intent) return
+        if (!intent || intent.authority !== sdk.url) return
         void sync.session.compaction
           .reconcile({ sessionID: route.sessionID, operationID: intent.operationID })
           .then((outcome) => {
+            if (outcome.type === "failed" && outcome.cause === "truncated") rememberDraft(intent)
+            const current = kv.get(SessionOperation.key(intent.sessionID)) as SessionOperation.Intent | undefined
+            if (current?.operationID !== intent.operationID) return
             if (outcome.type === "absent") {
               kv.set(SessionOperation.key(route.sessionID), { ...intent, retryable: true })
               return
@@ -777,6 +788,39 @@ export function Session() {
   }
 
   const sessionCommandList = createMemo(() => [
+    ...(["inspect", "copy"] as const).map((action) => ({
+      title: action === "inspect" ? "Inspect incomplete compaction draft" : "Copy incomplete compaction draft",
+      value: `session.compaction-draft.${action}`,
+      category: "Session",
+      slash: { name: action === "inspect" ? "compact-draft" : "copy-compact-draft", aliases: [] as string[] },
+      enabled: !!liveMessages().find((row) => row.role === "compaction" && row.cause === "truncated" && row.draftAvailable &&
+        row.operationID === (kv.get(SessionOperation.draftKey(route.sessionID, sdk.url)) as SessionOperation.Intent | undefined)?.operationID),
+      run: async () => {
+        const intent = kv.get(SessionOperation.draftKey(route.sessionID, sdk.url)) as SessionOperation.Intent | undefined
+        if (!intent) return
+        const outcome = await sync.session.compaction.reconcile({ sessionID: intent.sessionID, operationID: intent.operationID })
+        const current = kv.get(SessionOperation.draftKey(intent.sessionID, intent.authority)) as SessionOperation.Intent | undefined
+        if (current?.operationID !== intent.operationID) return
+        if (outcome.type === "unknown") {
+          toast.show({ message: "Could not read the incomplete draft. Try again.", variant: "warning" })
+          dialog.clear()
+          return
+        }
+        if (outcome.type !== "failed" || outcome.cause !== "truncated" || !outcome.draft) {
+          toast.show({ message: "The incomplete draft is no longer available.", variant: "warning" })
+          dialog.clear()
+          return
+        }
+        if (action === "copy") {
+          await clipboard.write?.(outcome.draft.text)
+          toast.show({ message: "Incomplete draft copied to clipboard", variant: "success" })
+          dialog.clear()
+          return
+        }
+        const draft = outcome.draft
+        dialog.replace(() => <DialogCompactionDraft text={draft.text} excerpt={draft.excerpt} />)
+      },
+    })),
     {
       title: session()?.share?.url ? "Copy share link" : "Share session",
       value: "session.share",
@@ -894,8 +938,15 @@ export function Session() {
         // identity, because the reservation of the authority keeps the retry
         // from admitting a second execution.
         const stored = kv.get(SessionOperation.key(sessionID)) as SessionOperation.Intent | undefined
-        const intent = stored?.retryable ? stored : SessionOperation.create(sessionID, sdk.url)
+        const previous = kv.get(SessionOperation.draftKey(sessionID, sdk.url)) as SessionOperation.Intent | undefined
+        const intent = stored?.retryable && stored.authority === sdk.url
+          ? stored
+          : { ...SessionOperation.create(sessionID, sdk.url), time: Math.max(Date.now(), (stored?.time ?? 0) + 1, (previous?.time ?? 0) + 1) }
         kv.set(SessionOperation.key(sessionID), intent)
+        const clearIntent = () => {
+          const current = kv.get(SessionOperation.key(sessionID)) as SessionOperation.Intent | undefined
+          if (current?.operationID === intent.operationID) kv.set(SessionOperation.key(sessionID), undefined)
+        }
         // The line of the operation appears with the intent, before the
         // authority admits it.
         sync.session.compaction.intent({ sessionID, operationID: intent.operationID })
@@ -909,7 +960,7 @@ export function Session() {
           if (compactionNeedsLegacy({ status: result.response.status, kind })) {
             const summarized = await summarizeLegacy(sessionID, show)
             // The attempt reached an outcome, so the identity is spent.
-            kv.set(SessionOperation.key(sessionID), undefined)
+            clearIntent()
             if (summarized || result.response.status === 404) {
               // The legacy route owns the summary of this session, and the
               // transcript of the V2 projection holds no line for it.
@@ -937,8 +988,12 @@ export function Session() {
             }
             // The attempt reached a refusal, so the identity is spent. The
             // next execution needs a new action and a new identity.
-            kv.set(SessionOperation.key(sessionID), undefined)
             const cause = compactionCauseOf({ status: result.response.status, kind })
+            if (cause === "truncated") {
+              rememberDraft(intent)
+              void sync.session.compaction.reconcile({ sessionID, operationID: intent.operationID })
+            }
+            clearIntent()
             sync.session.compaction.outcome({
               sessionID,
               operationID: intent.operationID,
@@ -949,7 +1004,7 @@ export function Session() {
             return
           }
           // The authority answered, so the intent is no longer pending.
-          kv.set(SessionOperation.key(sessionID), undefined)
+          clearIntent()
         } catch (error) {
           // The transport lost the response. The authority may have admitted
           // the operation, so the client asks the same authority for the
@@ -960,14 +1015,16 @@ export function Session() {
             operationID: intent.operationID,
           })
           if (outcome.type === "completed" || outcome.type === "failed" || outcome.type === "cancelled") {
-            kv.set(SessionOperation.key(sessionID), undefined)
+            if (outcome.type === "failed" && outcome.cause === "truncated") rememberDraft(intent)
+            clearIntent()
             show("The compaction reached its outcome. The line shows the result.", "info")
             return
           }
           if (outcome.type === "absent") {
             // The authority holds no record of the intent, so the same
             // identity can be retried by an explicit action.
-            kv.set(SessionOperation.key(sessionID), { ...intent, retryable: true })
+            const current = kv.get(SessionOperation.key(sessionID)) as SessionOperation.Intent | undefined
+            if (current?.operationID === intent.operationID) kv.set(SessionOperation.key(sessionID), { ...intent, retryable: true })
             show("The authority has no record of this compaction. Run the compaction again to retry it.", "warning")
             return
           }
@@ -976,7 +1033,7 @@ export function Session() {
             return
           }
           if (outcome.type === "session-gone") {
-            kv.set(SessionOperation.key(sessionID), undefined)
+            clearIntent()
             show("This session is unknown to the authority", "error")
             return
           }

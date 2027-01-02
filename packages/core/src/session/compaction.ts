@@ -68,6 +68,7 @@ type Input = {
 type Refusal = {
   readonly cause: "failed" | "invalid" | "unavailable"
   readonly detail: SessionOperation.FailureDetail
+  readonly draft?: string
 }
 
 export type ManualOutcome = "compacted" | "empty" | "unavailable" | "ambiguous" | "failed" | "lost" | Refusal
@@ -348,7 +349,10 @@ export const make = (dependencies: Dependencies) => {
     if (input.reason === "manual") {
       if (filtered) return { cause: "failed", detail: "content-filter" } as const
       if (toolCall) return { cause: "failed", detail: "tool-calls" } as const
-      if (truncated) return { cause: "failed", detail: "truncated" } as const
+      if (truncated) {
+        if (input.owns && !(yield* input.owns)) return "lost" as const
+        return { cause: "failed", detail: "truncated", draft: chunks.join("") } as const
+      }
       if (!completed) return { cause: "failed", detail: "incomplete" } as const
     }
     const text = chunks.join("")

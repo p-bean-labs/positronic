@@ -555,6 +555,7 @@ export type SessionsOperationOutput = {
       | "insufficient-budget"
     readonly messageID?: string
     readonly progress?: { readonly revision: number; readonly offset: number; readonly text: string }
+    readonly draft?: { readonly text: string; readonly excerpt: boolean }
     readonly time: { readonly created: number; readonly updated: number; readonly completed?: number }
   }
 }["data"]

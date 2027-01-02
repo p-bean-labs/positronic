@@ -276,7 +276,16 @@ describe("manual V2 summary validation", () => {
 
       const outcome = yield* run({})
 
-      expect(outcome).toEqual({ cause: "failed", detail: "truncated" })
+      expect(outcome).toMatchObject({ cause: "failed", detail: "truncated", draft: VALID_SUMMARY })
+      expect(ended()).toHaveLength(0)
+    }),
+  )
+
+  it.effect("discards a truncated draft after ownership is lost", () =>
+    Effect.gen(function* () {
+      yield* seed([{ seq: 1, type: "user", text: `${HEAD} request` }])
+      reply = replyWith(VALID_SUMMARY, "length")
+      expect(yield* run({ owns: Effect.succeed(false) })).toBe("lost")
       expect(ended()).toHaveLength(0)
     }),
   )
@@ -408,7 +417,7 @@ describe("manual V2 summary validation", () => {
         ])
         reply = [...scenario.events]
 
-        expect(yield* run({})).toEqual({ cause: "failed", detail: scenario.detail })
+        expect(yield* run({})).toMatchObject({ cause: "failed", detail: scenario.detail })
         expect(ended()).toHaveLength(0)
         expect((yield* boundaries()).map((boundary) => boundary.summary)).toEqual([PRIOR_SUMMARY])
       }),

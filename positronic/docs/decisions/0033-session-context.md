@@ -638,3 +638,14 @@ coluna anulável para recibos históricos. O POST devolve o detalhe em `kind`
 e o repete ao reconciliar a mesma identidade e os mesmos parâmetros. A TUI
 lê o diagnóstico no HTTP, no evento e no recibo. O contrato e os controles
 estão na [Etapa 2 do Plano 34](../plans/34-POSITRONIC_V2_COMPACTION_REFACTOR_PLAN.md#evidência-da-etapa-2-em-2027-01-02).
+
+O recibo de falha por truncamento pode incluir `draft`, distinto do progresso
+de uma operação em execução. O texto é mantido apenas na memória do processo
+por 15 minutos a partir da falha, com teto de 256 KiB por rascunho e 4 MiB no
+total; sob pressão são descartados primeiro os expirados e depois os mais
+antigos. O campo `excerpt` indica corte em fronteira UTF-8. A exclusão da sessão
+invalida a preparação em andamento. Cancelamento, perda de posse e falha de
+publicação não conservam a cópia preparada. O recibo e sua causa continuam
+duráveis após expiração ou reinício, sem o texto. A TUI guarda somente a
+identidade da operação por sessão e autoridade e consulta novamente o recibo
+antes de exibir ou copiar o rascunho.

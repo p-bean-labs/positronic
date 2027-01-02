@@ -15,6 +15,7 @@ export type Receipt = {
   readonly state: "running" | "completed" | "failed" | "cancelled"
   readonly cause?: string
   readonly detail?: string
+  readonly draft?: { readonly text: string; readonly excerpt: boolean }
   readonly messageID?: string
   readonly progress?: {
     readonly revision: number
@@ -33,7 +34,7 @@ export type Receipt = {
  */
 export type Outcome =
   | { readonly type: "completed"; readonly messageID?: string }
-  | { readonly type: "failed"; readonly cause: CompactionCause }
+  | { readonly type: "failed"; readonly cause: CompactionCause; readonly draft?: { readonly text: string; readonly excerpt: boolean } }
   | { readonly type: "cancelled"; readonly cause: CompactionCause }
   | {
       readonly type: "running"
@@ -69,7 +70,7 @@ export function classify(input: { status: number; receipt?: Receipt; error?: unk
         ...(input.receipt.messageID ? { messageID: input.receipt.messageID } : {}),
       }
     if (input.receipt.state === "failed")
-      return { type: "failed", cause: compactionReceiptCause(input.receipt.cause, input.receipt.detail) }
+      return { type: "failed", cause: compactionReceiptCause(input.receipt.cause, input.receipt.detail), ...(input.receipt.draft ? { draft: input.receipt.draft } : {}) }
     if (input.receipt.state === "cancelled") return { type: "cancelled", cause: "canceled" }
     const progress = input.receipt.progress
     return {

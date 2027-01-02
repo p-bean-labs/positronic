@@ -59,6 +59,7 @@ export type CompactionRow = {
   recent?: string
   /** The partial summary, while the provider writes it. */
   draft?: string
+  draftAvailable?: boolean
   /** The revision of the last progress update the line applied. */
   revision?: number
   /** The number of characters the last progress update published. */

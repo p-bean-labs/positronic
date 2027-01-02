@@ -34,6 +34,7 @@ import { MessageDecodeError } from "./session/error"
 import { SessionEvent } from "./session/event"
 import { SessionOperation } from "@opencode-ai/schema/session-operation"
 import { SessionOperationStore } from "./session/operation"
+import { CompactionDraft } from "./session/compaction-draft"
 import { SessionInput } from "./session/input"
 import { SessionAdmission } from "./session/admission"
 import { SessionPlacementGuard } from "./session/placement-guard"
@@ -706,88 +707,115 @@ const layer = Layer.effect(
           yield* refuse("unavailable")
           return yield* new OperationUnavailableError({ operation: "compact" })
         }
-        const ambient = yield* Effect.context()
-        const outcome = yield* Ref.make<SessionOperation.Cause | ManualOutcome>("failed")
-        const recorded = yield* Ref.make(false)
-        yield* execution
-          .claim(
-            input.sessionID,
-            Effect.gen(function* () {
-              const drain = execution.operations
-                ? (yield* execution.operations).get(input.sessionID)
-                : undefined
-              if (drain)
-                yield* SessionOperationStore.attachDrain(db, {
-                  sessionID: input.sessionID,
-                  operationID: admission.id,
-                  drain,
-                })
-              // The session has an exclusive owner now. The attempts left
-              // running by an owner that disappeared become terminal without
-              // a new provider call.
-              yield* SessionOperationStore.interruptOrphans(db, {
-                sessionID: input.sessionID,
-                operationID: admission.id,
-                time: Date.now(),
-              })
-              const owns = execution.operations
-                ? execution.operations.pipe(Effect.map((operations) => operations.get(input.sessionID) === drain))
-                : Effect.succeed(true)
-              const runner = Context.getOption(ambient, SessionRunner.Service)
-              const located = SessionRunner.Service.use((service) =>
-                service.compact({ sessionID: input.sessionID, owns, operation: admission }),
-              ).pipe(Effect.provide(locations.get(session.location)))
-              // A runner already in the caller context can belong to another
-              // Location. Its mismatch is reported as an ambiguous window, and
-              // the session Location is the one the next turn would use.
-              const compacting =
-                runner._tag === "Some"
-                  ? runner.value.compact({ sessionID: input.sessionID, owns, operation: admission }).pipe(
-                      Effect.flatMap((outcome) => (outcome === "ambiguous" ? located : Effect.succeed(outcome))),
-                    )
-                  : located
-              const result = yield* Effect.uninterruptibleMask((restore) =>
-                restore(compacting).pipe(
-                  Effect.catchCause((cause) =>
-                    Cause.hasInterruptsOnly(cause)
-                      ? Effect.succeed("canceled" as const)
-                      : Effect.logWarning("manual compaction failed before publishing a boundary", cause).pipe(
-                          Effect.annotateLogs({ sessionID: input.sessionID }),
-                          Effect.as("ambiguous" as const),
-                        ),
+        const claim = execution.claim
+        return yield* Effect.acquireUseRelease(
+          Effect.sync(() => CompactionDraft.cache.begin(input.sessionID, admission.id)),
+          (handle) => Effect.gen(function* () {
+            yield* result.get(input.sessionID)
+            const ambient = yield* Effect.context()
+            const outcome = yield* Ref.make<SessionOperation.Cause | ManualOutcome>("failed")
+            const recorded = yield* Ref.make(false)
+            const terminalPublished = yield* Ref.make(false)
+            yield* claim(
+                input.sessionID,
+                Effect.gen(function* () {
+                  const drain = execution.operations
+                    ? (yield* execution.operations).get(input.sessionID)
+                    : undefined
+                  if (drain)
+                    yield* SessionOperationStore.attachDrain(db, {
+                      sessionID: input.sessionID,
+                      operationID: admission.id,
+                      drain,
+                    })
+                  // The session has an exclusive owner now. The attempts left
+                  // running by an owner that disappeared become terminal without
+                  // a new provider call.
+                  yield* SessionOperationStore.interruptOrphans(db, {
+                    sessionID: input.sessionID,
+                    operationID: admission.id,
+                    time: Date.now(),
+                  })
+                  const owns = execution.operations
+                    ? execution.operations.pipe(Effect.map((operations) => operations.get(input.sessionID) === drain))
+                    : Effect.succeed(true)
+                  const runner = Context.getOption(ambient, SessionRunner.Service)
+                  const located = SessionRunner.Service.use((service) =>
+                    service.compact({ sessionID: input.sessionID, owns, operation: admission }),
+                  ).pipe(Effect.provide(locations.get(session.location)))
+                  // A runner already in the caller context can belong to another
+                  // Location. Its mismatch is reported as an ambiguous window, and
+                  // the session Location is the one the next turn would use.
+                  const compacting =
+                    runner._tag === "Some"
+                      ? runner.value.compact({ sessionID: input.sessionID, owns, operation: admission }).pipe(
+                          Effect.flatMap((outcome) => (outcome === "ambiguous" ? located : Effect.succeed(outcome))),
+                        )
+                      : located
+                  const result = yield* Effect.uninterruptibleMask((restore) =>
+                    restore(compacting).pipe(
+                      Effect.catchCause((cause) =>
+                        Cause.hasInterruptsOnly(cause)
+                          ? Effect.succeed("canceled" as const)
+                          : Effect.logWarning("manual compaction failed before publishing a boundary", cause).pipe(
+                              Effect.annotateLogs({ sessionID: input.sessionID }),
+                              Effect.as("ambiguous" as const),
+                            ),
+                      ),
+                    ),
+                  )
+                  if (typeof result !== "string" && result.detail === "truncated") {
+                    const published = yield* Effect.uninterruptible(Effect.gen(function* () {
+                      if (!(yield* owns)) return false
+                      const timestamp = yield* DateTime.now
+                      CompactionDraft.cache.prepare(admission.id, handle, result.draft ?? "", Date.now())
+                      yield* events.publish(SessionEvent.Compaction.Failed, {
+                        sessionID: input.sessionID, timestamp, operation: admission, cause: result.cause, detail: result.detail,
+                      })
+                      CompactionDraft.cache.finish(admission.id, handle, true)
+                      return true
+                    }))
+                    yield* Ref.set(outcome, published ? result : "lost")
+                    yield* Ref.set(terminalPublished, published)
+                  } else yield* Ref.set(outcome, result)
+                  yield* Ref.set(recorded, true)
+                }),
+              )
+              .pipe(
+                Effect.catchTag("SessionRunCoordinator.BusyError", () => Ref.set(outcome, "busy")),
+                Effect.catchCause((cause) =>
+                  Ref.get(recorded).pipe(
+                    Effect.flatMap((done) =>
+                      done
+                        ? Effect.void
+                        : Ref.set(outcome, Cause.hasInterruptsOnly(cause) ? "canceled" : "failed"),
+                    ),
                   ),
                 ),
               )
-              yield* Ref.set(outcome, result).pipe(Effect.andThen(Ref.set(recorded, true)))
-            }),
-          )
-          .pipe(
-            Effect.catchTag("SessionRunCoordinator.BusyError", () => Ref.set(outcome, "busy")),
-            Effect.catchCause((cause) =>
-              Ref.get(recorded).pipe(
-                Effect.flatMap((done) =>
-                  done
-                    ? Effect.void
-                    : Ref.set(outcome, Cause.hasInterruptsOnly(cause) ? "canceled" : "failed"),
-                ),
-              ),
-            ),
-          )
-        const terminal = yield* Ref.get(outcome)
-        const reason = typeof terminal === "string" ? terminal : terminal.cause
-        const detail = typeof terminal === "string" ? undefined : terminal.detail
-        if (reason === "compacted") return
-        // The request records the refusal. A transport that closed the handler
-        // takes the request with it, and the receipt of that attempt is
-        // marked interrupted by the recovery of the next admission.
-        if (reason === "canceled") yield* interrupted().pipe(Effect.uninterruptible)
-        else yield* refuse(reason, detail).pipe(Effect.uninterruptible)
-        return yield* new CompactRejectedError({ sessionID: input.sessionID, reason, detail })
+            const terminal = yield* Ref.get(outcome)
+            const reason = typeof terminal === "string" ? terminal : terminal.cause
+            const detail = typeof terminal === "string" ? undefined : terminal.detail
+            if (reason === "compacted") return
+            // The request records the refusal. A transport that closed the handler
+            // takes the request with it, and the receipt of that attempt is
+            // marked interrupted by the recovery of the next admission.
+            if (reason === "canceled") yield* interrupted().pipe(Effect.uninterruptible)
+            else if (!(yield* Ref.get(terminalPublished))) yield* refuse(reason, detail).pipe(Effect.uninterruptible)
+            return yield* new CompactRejectedError({ sessionID: input.sessionID, reason, detail })
+          }),
+          (handle) => Effect.sync(() => CompactionDraft.cache.finish(admission.id, handle, false)),
+        )
       }),
       operation: Effect.fn("V2Session.operation")(function* (input) {
         yield* result.get(input.sessionID)
         const record = yield* SessionOperationStore.read(db, input)
-        if (!record || record.state !== "running") return record
+        if (!record) return record
+        if (record.state === "failed" && record.detail === "truncated") {
+          const draft = CompactionDraft.cache.read(input.sessionID, input.operationID)
+          return draft ? { ...record, draft } : record
+        }
+        if (record.state !== "running") return record
         // The progress of a running operation lives in the memory of the
         // authority, so a client that reconnects resumes the draft from the
         // result it can consult.

@@ -117,6 +117,8 @@ export const Record = Schema.Struct({
   messageID: SessionMessage.ID.pipe(optional),
   /** The live progress of a running operation, when the authority still holds the run. */
   progress: Progress.pipe(optional),
+  /** Transient terminal draft; present only for a truncated operation while retained. */
+  draft: Schema.Struct({ text: Schema.String, excerpt: Schema.Boolean }).pipe(optional),
   time: Schema.Struct({
     created: DateTimeUtcFromMillis,
     updated: DateTimeUtcFromMillis,

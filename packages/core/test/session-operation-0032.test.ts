@@ -319,6 +319,48 @@ const boundaries = Effect.fnUntraced(function* (id: SessionV2.ID) {
 })
 
 describe("manual V2 operation record (plan 32 phase 2)", () => {
+  it.effect("serves a truncated draft only from the matching terminal receipt", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const events = yield* EventV2.Service
+      const operationID = SessionOperation.ID.create()
+      const observed = yield* Deferred.make<SessionOperation.Record | undefined>()
+      const watcher = yield* events.subscribe(SessionEvent.Compaction.Failed).pipe(
+        Stream.runForEach((event) => event.data.operation.id === operationID
+          ? session.operation({ sessionID, operationID }).pipe(Effect.flatMap((record) => Deferred.succeed(observed, record)))
+          : Effect.void),
+        Effect.forkScoped,
+      )
+      yield* Effect.yieldNow
+      responses = [[LLMEvent.textDelta({ id: "prt_summary", text: "INCOMPLETE DRAFT" }), LLMEvent.finish({ reason: "length" })]]
+      expect(yield* refusal(session.compact({ sessionID, operationID }))).toBe("failed")
+      expect((yield* Deferred.await(observed))?.draft?.text).toBe("INCOMPLETE DRAFT")
+      yield* Fiber.interrupt(watcher)
+      const record = yield* session.operation({ sessionID, operationID })
+      expect(record).toMatchObject({ state: "failed", detail: "truncated", draft: { text: "INCOMPLETE DRAFT", excerpt: false } })
+      expect(yield* session.operation({ sessionID: otherSessionID, operationID })).toBeUndefined()
+      expect(yield* session.operation({ sessionID, operationID: SessionOperation.ID.create() })).toBeUndefined()
+      expect((yield* receipts()).find((row) => row.id === operationID)?.detail).toBe("truncated")
+      expect(JSON.stringify(yield* receipts())).not.toContain("INCOMPLETE DRAFT")
+      expect(yield* boundaries(sessionID)).toHaveLength(0)
+      expect(requests).toHaveLength(1)
+    }),
+  )
+
+  it.effect("reports truncation without a draft when no visible text was generated", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const operationID = SessionOperation.ID.create()
+      responses = [[LLMEvent.finish({ reason: "length" })]]
+      expect(yield* refusal(session.compact({ sessionID, operationID }))).toBe("failed")
+      const record = yield* session.operation({ sessionID, operationID })
+      expect(record).toMatchObject({ state: "failed", detail: "truncated" })
+      expect(record?.draft).toBeUndefined()
+      expect(requests).toHaveLength(1)
+    }),
+  )
   it.effect("records the completion of a manual compaction with its boundary", () =>
     Effect.gen(function* () {
       yield* setup

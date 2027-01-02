@@ -69,6 +69,9 @@ export function CompactionLine(props: { row: CompactionRow }) {
             {detail()}
           </text>
         </Show>
+        <Show when={props.row.state === "failed" && props.row.draftAvailable}>
+          <text fg={theme.textMuted}>Incomplete draft available: use /compact-draft or /copy-compact-draft.</text>
+        </Show>
       </box>
     </box>
   )

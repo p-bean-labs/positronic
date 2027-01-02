@@ -29,3 +29,12 @@ test("every intent has its own identity", () => {
 test("the pending intent of a session has its own key", () => {
   expect(SessionOperation.key("ses_operation_0032")).toBe("session.operation.ses_operation_0032")
 })
+
+test("a delayed truncation does not replace the newest reference, scoped by authority and session", () => {
+  const older = { ...SessionOperation.create("session", "authority"), time: 1 }
+  const newer = { ...SessionOperation.create("session", "authority"), time: 2 }
+  expect(SessionOperation.latestDraft(newer, older)).toBe(newer)
+  expect(SessionOperation.latestDraft(older, newer)).toBe(newer)
+  expect(SessionOperation.draftKey("session", "authority")).not.toBe(SessionOperation.draftKey("other", "authority"))
+  expect(SessionOperation.draftKey("session", "authority")).not.toBe(SessionOperation.draftKey("session", "other"))
+})

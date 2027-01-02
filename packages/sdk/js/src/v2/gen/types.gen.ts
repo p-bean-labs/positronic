@@ -21450,6 +21450,10 @@ export type V2SessionOperationResponses = {
         offset: number
         text: string
       }
+      draft?: {
+        text: string
+        excerpt: boolean
+      }
       time: {
         created: number
         updated: number
