@@ -3902,7 +3902,7 @@ index 93180c6e21da227c1a5b8bd326a11999ed9df140..0ab71a422152b6245982b0c275680fe2
        event: emitter,
        fetch: props.fetch ?? fetch,
 diff --git c/packages/tui/src/context/sync.tsx i/packages/tui/src/context/sync.tsx
-index 71e050d11e68cc87df3dda585a2f0503ef02b189..d917c167b24c468840022e956a703449b4a8df26 100644
+index 71e050d11e68cc87df3dda585a2f0503ef02b189..6d8a1bd7bdeb423e51f3b257f835425c156816cf 100644
 --- c/packages/tui/src/context/sync.tsx
 +++ i/packages/tui/src/context/sync.tsx
 @@ -4,6 +4,8 @@ import type {
@@ -4330,7 +4330,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..d917c167b24c468840022e956a703449
        session_diff: {},
        todo: {},
        message: {},
-@@ -148,16 +503,447 @@ export const {
+@@ -148,16 +503,448 @@ export const {
      const sdk = useSDK()
  
      const fullSyncedSessions = new Set<string>()
@@ -4671,6 +4671,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..d917c167b24c468840022e956a703449
 +          ...base,
 +          state: outcome.type,
 +          cause: outcome.cause,
++          ...(outcome.type === "failed" ? { draftAvailable: !!outcome.draft } : {}),
 +          time: { created: now, updated: now, completed: now },
 +        })
 +        return
@@ -4782,7 +4783,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..d917c167b24c468840022e956a703449
        if (!kv.get("session_directory_filter_enabled", true)) return { scope: "project" }
        if (!project.data.instance.path.worktree || !project.data.instance.path.directory) return { scope: "project" }
        return {
-@@ -167,18 +953,340 @@ export const {
+@@ -167,18 +954,340 @@ export const {
        }
      }
  
@@ -5128,7 +5129,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..d917c167b24c468840022e956a703449
            const requests = store.permission[event.properties.sessionID]
            if (!requests) break
            const match = search(requests, event.properties.requestID, (r) => r.id)
-@@ -193,39 +1301,38 @@ export const {
+@@ -193,39 +1302,38 @@ export const {
            break
          }
  
@@ -5194,7 +5195,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..d917c167b24c468840022e956a703449
            const requests = store.question[event.properties.sessionID]
            if (!requests) break
            const match = search(requests, event.properties.requestID, (r) => r.id)
-@@ -240,8 +1347,12 @@ export const {
+@@ -240,8 +1348,12 @@ export const {
            break
          }
  
@@ -5208,7 +5209,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..d917c167b24c468840022e956a703449
            const requests = store.question[request.sessionID]
            if (!requests) {
              setStore("question", request.sessionID, [request])
-@@ -263,14 +1374,18 @@ export const {
+@@ -263,14 +1375,18 @@ export const {
          }
  
          case "todo.updated":
@@ -5227,7 +5228,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..d917c167b24c468840022e956a703449
            const result = search(store.session, event.properties.info.id, (s) => s.id)
            if (result.found) {
              setStore(
-@@ -283,9 +1398,18 @@ export const {
+@@ -283,9 +1399,18 @@ export const {
            break
          }
          case "session.updated": {
@@ -5246,7 +5247,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..d917c167b24c468840022e956a703449
              break
            }
            setStore(
-@@ -298,6 +1422,9 @@ export const {
+@@ -298,6 +1423,9 @@ export const {
          }
  
          case "session.next.moved": {
@@ -5256,7 +5257,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..d917c167b24c468840022e956a703449
            const result = search(store.session, event.properties.sessionID, (s) => s.id)
            if (!result.found) break
            setStore(
-@@ -313,56 +1440,460 @@ export const {
+@@ -313,56 +1441,460 @@ export const {
            break
          }
  
@@ -5757,7 +5758,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..d917c167b24c468840022e956a703449
              setStore(
                "message",
                event.properties.sessionID,
-@@ -370,37 +1901,23 @@ export const {
+@@ -370,37 +1902,23 @@ export const {
                  draft.splice(index, 1)
                }),
              )
@@ -5803,7 +5804,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..d917c167b24c468840022e956a703449
            setStore(
              "part",
              event.properties.messageID,
-@@ -415,9 +1932,9 @@ export const {
+@@ -415,9 +1933,9 @@ export const {
          }
  
          case "message.part.removed": {
@@ -5815,7 +5816,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..d917c167b24c468840022e956a703449
            if (result.found) {
              setStore(
                "part",
-@@ -431,14 +1948,18 @@ export const {
+@@ -431,14 +1949,18 @@ export const {
          }
  
          case "lsp.updated": {
@@ -5837,7 +5838,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..d917c167b24c468840022e956a703449
            }
            break
          }
-@@ -450,105 +1971,62 @@ export const {
+@@ -450,105 +1972,62 @@ export const {
  
      async function bootstrap(input: { fatal?: boolean } = {}) {
        const fatal = input.fatal ?? true
@@ -5987,7 +5988,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..d917c167b24c468840022e956a703449
      }
  
      onMount(() => {
-@@ -557,7 +2035,116 @@ export const {
+@@ -557,7 +2036,116 @@ export const {
  
      const result = {
        data: store,
@@ -6104,7 +6105,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..d917c167b24c468840022e956a703449
        get status() {
          return store.status
        },
-@@ -577,9 +2164,19 @@ export const {
+@@ -577,9 +2165,19 @@ export const {
          query() {
            return sessionListQuery()
          },
@@ -6126,7 +6127,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..d917c167b24c468840022e956a703449
          },
          status(sessionID: string) {
            const session = result.session.get(sessionID)
-@@ -591,30 +2188,168 @@ export const {
+@@ -591,41 +2189,181 @@ export const {
            if (last.role === "user") return "working"
            return last.time.completed ? "idle" : "working"
          },
@@ -6310,7 +6311,10 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..d917c167b24c468840022e956a703449
                  })
                  infos.push(
                    ...currentMessages.filter(
-@@ -622,10 +2357,10 @@ export const {
+-                    (message) => tracker.messages.has(message.id) && !infos.some((item) => item.id === message.id),
++                    (message) => (tracker.messages.has(message.id) ||
++                      (message.role === "compaction" && message.state !== "completed")) &&
++                      !infos.some((item) => item.id === message.id),
                    ),
                  )
                  infos.sort(compareMessage)
@@ -6324,7 +6328,7 @@ index 71e050d11e68cc87df3dda585a2f0503ef02b189..d917c167b24c468840022e956a703449
                    if (!visibleIDs.has(message.info.id)) {
                      delete draft.part[message.info.id]
                      continue
-@@ -652,22 +2387,195 @@ export const {
+@@ -652,22 +2390,195 @@ export const {
                    )
                    draft.part[message.info.id] = parts
                  }
@@ -7934,19 +7938,20 @@ index b7d01842060b31f4a6127b82d65ee22c3e45a6f4..b993001f913c885f3b1e377a7f41c5c7
                      if (part.type === "text") {
                        if (!part.synthetic) agg.input += part.text
 diff --git c/packages/tui/src/routes/session/index.tsx i/packages/tui/src/routes/session/index.tsx
-index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d7505770e252 100644
+index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..9a733f206c89e34444ab8d46eb65b90e365c345a 100644
 --- c/packages/tui/src/routes/session/index.tsx
 +++ i/packages/tui/src/routes/session/index.tsx
-@@ -50,6 +50,8 @@ import { DialogMessage } from "./dialog-message"
+@@ -50,6 +50,9 @@ import { DialogMessage } from "./dialog-message"
  import type { PromptInfo } from "../../component/prompt/history"
  import { DialogConfirm } from "../../ui/dialog-confirm"
  import { DialogTimeline } from "./dialog-timeline"
 +import { CompactionLine } from "./compaction-line"
++import { DialogCompactionDraft } from "./dialog-compaction-draft"
 +import { compactionCauseMessage, compactionCauseOf, compactionNeedsLegacy, type CompactionRow } from "../../util/compaction"
  import { DialogForkFromTimeline } from "./dialog-fork-from-timeline"
  import { DialogSessionRename } from "../../component/dialog-session-rename"
  import { Sidebar } from "./sidebar"
-@@ -59,6 +61,7 @@ import parsers from "../../parsers-config"
+@@ -59,6 +62,7 @@ import parsers from "../../parsers-config"
  import { errorMessage } from "../../util/error"
  import { Toast, useToast } from "../../ui/toast"
  import { useKV } from "../../context/kv.tsx"
@@ -7954,7 +7959,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
  import stripAnsi from "strip-ansi"
  import { usePromptRef } from "../../context/prompt"
  import { useEpilogue } from "../../context/epilogue"
-@@ -73,6 +76,7 @@ import { setPreLayoutSiblingMargin } from "../../util/layout"
+@@ -73,6 +77,7 @@ import { setPreLayoutSiblingMargin } from "../../util/layout"
  import { useTuiConfig } from "../../config"
  import { useClipboard } from "../../context/clipboard"
  import { nextThinkingMode, reasoningSummary, useThinkingMode, type ThinkingMode } from "../../context/thinking"
@@ -7962,7 +7967,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
  import { getScrollAcceleration } from "../../util/scroll"
  import { collapseToolOutput } from "../../util/collapse-tool-output"
  import { usePluginRuntime } from "../../plugin/runtime"
-@@ -81,6 +85,14 @@ import { getRevertDiffFiles } from "../../util/revert-diff"
+@@ -81,6 +86,14 @@ import { getRevertDiffFiles } from "../../util/revert-diff"
  import { OPENCODE_BASE_MODE, useBindings, useCommandShortcut, useOpencodeKeymap } from "../../keymap"
  import { usePathFormatter } from "../../context/path-format"
  import { LocationProvider } from "../../context/location"
@@ -7977,7 +7982,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
  
  addDefaultParsers(parsers.parsers)
  
-@@ -119,6 +131,7 @@ const sessionBindingCommands = [
+@@ -119,6 +132,7 @@ const sessionBindingCommands = [
    "session.fork",
    "session.compact",
    "session.unshare",
@@ -7985,7 +7990,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
    "session.undo",
    "session.redo",
    "session.sidebar.toggle",
-@@ -126,6 +139,7 @@ const sessionBindingCommands = [
+@@ -126,6 +140,7 @@ const sessionBindingCommands = [
    "session.toggle.timestamps",
    "session.toggle.thinking",
    "session.toggle.actions",
@@ -7993,7 +7998,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
    "session.toggle.scrollbar",
    "session.toggle.generic_tool_output",
    "session.first",
-@@ -163,6 +177,10 @@ const context = createContext<{
+@@ -163,6 +178,10 @@ const context = createContext<{
    showDetails: () => boolean
    showGenericToolOutput: () => boolean
    diffWrapMode: () => "word" | "none"
@@ -8004,7 +8009,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
    providers: () => ReadonlyMap<string, Provider>
    sync: ReturnType<typeof useSync>
    tui: ReturnType<typeof useTuiConfig>
-@@ -183,7 +201,8 @@ export function Session() {
+@@ -183,7 +202,8 @@ export function Session() {
    }
    const pluginRuntime = usePluginRuntime()
    const route = useRouteData("session")
@@ -8014,7 +8019,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
    const sync = useSync()
    const event = useEvent()
    const project = useProject()
-@@ -196,6 +215,8 @@ export function Session() {
+@@ -196,6 +216,8 @@ export function Session() {
    const location = createMemo(() => {
      const current = session()
      return current ? { directory: current.directory, workspaceID: current.workspaceID } : undefined
@@ -8023,7 +8028,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
    })
  
    createEffect(() => {
-@@ -209,16 +230,157 @@ export function Session() {
+@@ -209,16 +231,167 @@ export function Session() {
        .filter((x) => x.parentID === parentID || x.id === parentID)
        .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
    })
@@ -8033,20 +8038,30 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
 +  const readingParts = createMemo(() => new Map(reading()?.map((row) => [row.info.id, row.parts])))
 +  const messages = createMemo(() => reading()?.map((row) => row.info) ?? liveMessages())
 +  const partsFor = (id: string) => readingParts().get(id) ?? sync.data.part[id] ?? []
++  const rememberDraft = (intent: SessionOperation.Intent) => {
++    const key = SessionOperation.draftKey(intent.sessionID, intent.authority)
++    const previous = kv.get(key) as SessionOperation.Intent | undefined
++    if (SessionOperation.latestDraft(previous, intent) === intent) kv.set(key, intent)
++  }
 +  // The intent of the operator outlives the response that was lost and the
 +  // connection that was dropped. The client asks the authority for the
 +  // receipt of that intent whenever the connection comes back, and it never
 +  // resends the request on its own.
 +  createEffect(
 +    on(
-+      () => sdk.connection(),
-+      (connection) => {
-+        if (connection !== "connected") return
++      () => [sdk.connection(), kv.ready, route.sessionID] as const,
++      ([connection, ready]) => {
++        if (connection !== "connected" || !ready) return
++        const previous = kv.get(SessionOperation.draftKey(route.sessionID, sdk.url)) as SessionOperation.Intent | undefined
++        if (previous) void sync.session.compaction.reconcile({ sessionID: previous.sessionID, operationID: previous.operationID })
 +        const intent = kv.get(SessionOperation.key(route.sessionID)) as SessionOperation.Intent | undefined
-+        if (!intent) return
++        if (!intent || intent.authority !== sdk.url) return
 +        void sync.session.compaction
 +          .reconcile({ sessionID: route.sessionID, operationID: intent.operationID })
 +          .then((outcome) => {
++            if (outcome.type === "failed" && outcome.cause === "truncated") rememberDraft(intent)
++            const current = kv.get(SessionOperation.key(intent.sessionID)) as SessionOperation.Intent | undefined
++            if (current?.operationID !== intent.operationID) return
 +            if (outcome.type === "absent") {
 +              kv.set(SessionOperation.key(route.sessionID), { ...intent, retryable: true })
 +              return
@@ -8184,7 +8199,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
            (sync.data.part[message.id] ?? []).filter(
              (part): part is ToolPart =>
                part.type === "tool" &&
-@@ -229,10 +391,8 @@ export function Session() {
+@@ -229,10 +402,8 @@ export function Session() {
          )
        : [],
    )
@@ -8197,7 +8212,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
    const questions = createMemo(() => {
      if (session()?.parentID) return []
      return children().flatMap((x) => sync.data.question[x.id] ?? [])
-@@ -240,7 +400,14 @@ export function Session() {
+@@ -240,7 +411,14 @@ export function Session() {
    const visible = createMemo(() => !session()?.parentID && permissions().length === 0 && questions().length === 0)
    const disabled = createMemo(() => permissions().length > 0 || questions().length > 0)
  
@@ -8212,7 +8227,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
      const completed = messages().findLastIndex((message) => message.role === "assistant" && message.time.completed)
      const pending = messages().findLastIndex(
        (message, index) => index > completed && message.role === "assistant" && !message.time.completed,
-@@ -249,7 +416,7 @@ export function Session() {
+@@ -249,7 +427,7 @@ export function Session() {
    })
  
    const lastAssistant = createMemo(() => {
@@ -8221,7 +8236,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
    })
  
    const dimensions = useTerminalDimensions()
-@@ -266,6 +433,8 @@ export function Session() {
+@@ -266,6 +444,8 @@ export function Session() {
    const [diffWrapMode] = kv.signal<"word" | "none">("diff_wrap_mode", "word")
    const [_animationsEnabled, _setAnimationsEnabled] = kv.signal("animations_enabled", true)
    const [showGenericToolOutput, setShowGenericToolOutput] = kv.signal("generic_tool_output_visibility", false)
@@ -8230,7 +8245,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
  
    const wide = createMemo(() => dimensions().width > 120)
    const sidebarVisible = createMemo(() => {
-@@ -285,10 +454,14 @@ export function Session() {
+@@ -285,10 +465,14 @@ export function Session() {
  
    createEffect(() => {
      const sessionID = route.sessionID
@@ -8247,7 +8262,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
          toast.show({
            message: `Session not found: ${sessionID}`,
            variant: "error",
-@@ -298,6 +471,7 @@ export function Session() {
+@@ -298,6 +482,7 @@ export function Session() {
          return
        }
  
@@ -8255,7 +8270,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
        if (result.data.workspaceID !== previousWorkspace) {
          project.workspace.set(result.data.workspaceID)
  
-@@ -309,11 +483,17 @@ export function Session() {
+@@ -309,11 +494,17 @@ export function Session() {
            await sync.bootstrap({ fatal: false })
          } catch {}
        }
@@ -8275,7 +8290,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
        toast.show({
          message: errorMessage(error),
          variant: "error",
-@@ -377,19 +557,17 @@ export function Session() {
+@@ -377,19 +568,17 @@ export function Session() {
    // Helper: Find next visible message boundary in direction
    const findNextVisibleMessage = (direction: "next" | "prev"): string | null => {
      const children = scroll.getChildren()
@@ -8299,7 +8314,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
  
          return parts.some((part) => part && part.type === "text" && !part.synthetic && !part.ignored)
        })
-@@ -410,23 +588,128 @@ export function Session() {
+@@ -410,23 +599,128 @@ export function Session() {
      const targetID = findNextVisibleMessage(direction)
  
      if (!targetID) {
@@ -8435,7 +8450,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
    const local = useLocal()
  
    function enterChild(sessionID: string) {
-@@ -462,6 +745,37 @@ export function Session() {
+@@ -462,7 +756,71 @@ export function Session() {
      }
    }
  
@@ -8471,9 +8486,43 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
 +  }
 +
    const sessionCommandList = createMemo(() => [
++    ...(["inspect", "copy"] as const).map((action) => ({
++      title: action === "inspect" ? "Inspect incomplete compaction draft" : "Copy incomplete compaction draft",
++      value: `session.compaction-draft.${action}`,
++      category: "Session",
++      slash: { name: action === "inspect" ? "compact-draft" : "copy-compact-draft", aliases: [] as string[] },
++      enabled: !!liveMessages().find((row) => row.role === "compaction" && row.cause === "truncated" && row.draftAvailable &&
++        row.operationID === (kv.get(SessionOperation.draftKey(route.sessionID, sdk.url)) as SessionOperation.Intent | undefined)?.operationID),
++      run: async () => {
++        const intent = kv.get(SessionOperation.draftKey(route.sessionID, sdk.url)) as SessionOperation.Intent | undefined
++        if (!intent) return
++        const outcome = await sync.session.compaction.reconcile({ sessionID: intent.sessionID, operationID: intent.operationID })
++        const current = kv.get(SessionOperation.draftKey(intent.sessionID, intent.authority)) as SessionOperation.Intent | undefined
++        if (current?.operationID !== intent.operationID) return
++        if (outcome.type === "unknown") {
++          toast.show({ message: "Could not read the incomplete draft. Try again.", variant: "warning" })
++          dialog.clear()
++          return
++        }
++        if (outcome.type !== "failed" || outcome.cause !== "truncated" || !outcome.draft) {
++          toast.show({ message: "The incomplete draft is no longer available.", variant: "warning" })
++          dialog.clear()
++          return
++        }
++        if (action === "copy") {
++          await clipboard.write?.(outcome.draft.text)
++          toast.show({ message: "Incomplete draft copied to clipboard", variant: "success" })
++          dialog.clear()
++          return
++        }
++        const draft = outcome.draft
++        dialog.replace(() => <DialogCompactionDraft text={draft.text} excerpt={draft.excerpt} />)
++      },
++    })),
      {
        title: session()?.share?.url ? "Copy share link" : "Share session",
-@@ -566,22 +880,115 @@ export function Session() {
+       value: "session.share",
+@@ -566,22 +924,128 @@ export function Session() {
          name: "compact",
          aliases: ["summarize"],
        },
@@ -8498,8 +8547,15 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
 +        // identity, because the reservation of the authority keeps the retry
 +        // from admitting a second execution.
 +        const stored = kv.get(SessionOperation.key(sessionID)) as SessionOperation.Intent | undefined
-+        const intent = stored?.retryable ? stored : SessionOperation.create(sessionID, sdk.url)
++        const previous = kv.get(SessionOperation.draftKey(sessionID, sdk.url)) as SessionOperation.Intent | undefined
++        const intent = stored?.retryable && stored.authority === sdk.url
++          ? stored
++          : { ...SessionOperation.create(sessionID, sdk.url), time: Math.max(Date.now(), (stored?.time ?? 0) + 1, (previous?.time ?? 0) + 1) }
 +        kv.set(SessionOperation.key(sessionID), intent)
++        const clearIntent = () => {
++          const current = kv.get(SessionOperation.key(sessionID)) as SessionOperation.Intent | undefined
++          if (current?.operationID === intent.operationID) kv.set(SessionOperation.key(sessionID), undefined)
++        }
 +        // The line of the operation appears with the intent, before the
 +        // authority admits it.
 +        sync.session.compaction.intent({ sessionID, operationID: intent.operationID })
@@ -8513,7 +8569,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
 +          if (compactionNeedsLegacy({ status: result.response.status, kind })) {
 +            const summarized = await summarizeLegacy(sessionID, show)
 +            // The attempt reached an outcome, so the identity is spent.
-+            kv.set(SessionOperation.key(sessionID), undefined)
++            clearIntent()
 +            if (summarized || result.response.status === 404) {
 +              // The legacy route owns the summary of this session, and the
 +              // transcript of the V2 projection holds no line for it.
@@ -8541,8 +8597,12 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
 +            }
 +            // The attempt reached a refusal, so the identity is spent. The
 +            // next execution needs a new action and a new identity.
-+            kv.set(SessionOperation.key(sessionID), undefined)
 +            const cause = compactionCauseOf({ status: result.response.status, kind })
++            if (cause === "truncated") {
++              rememberDraft(intent)
++              void sync.session.compaction.reconcile({ sessionID, operationID: intent.operationID })
++            }
++            clearIntent()
 +            sync.session.compaction.outcome({
 +              sessionID,
 +              operationID: intent.operationID,
@@ -8553,7 +8613,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
 +            return
 +          }
 +          // The authority answered, so the intent is no longer pending.
-+          kv.set(SessionOperation.key(sessionID), undefined)
++          clearIntent()
 +        } catch (error) {
 +          // The transport lost the response. The authority may have admitted
 +          // the operation, so the client asks the same authority for the
@@ -8565,14 +8625,16 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
            })
 -          return
 +          if (outcome.type === "completed" || outcome.type === "failed" || outcome.type === "cancelled") {
-+            kv.set(SessionOperation.key(sessionID), undefined)
++            if (outcome.type === "failed" && outcome.cause === "truncated") rememberDraft(intent)
++            clearIntent()
 +            show("The compaction reached its outcome. The line shows the result.", "info")
 +            return
 +          }
 +          if (outcome.type === "absent") {
 +            // The authority holds no record of the intent, so the same
 +            // identity can be retried by an explicit action.
-+            kv.set(SessionOperation.key(sessionID), { ...intent, retryable: true })
++            const current = kv.get(SessionOperation.key(sessionID)) as SessionOperation.Intent | undefined
++            if (current?.operationID === intent.operationID) kv.set(SessionOperation.key(sessionID), { ...intent, retryable: true })
 +            show("The authority has no record of this compaction. Run the compaction again to retry it.", "warning")
 +            return
 +          }
@@ -8581,7 +8643,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
 +            return
 +          }
 +          if (outcome.type === "session-gone") {
-+            kv.set(SessionOperation.key(sessionID), undefined)
++            clearIntent()
 +            show("This session is unknown to the authority", "error")
 +            return
 +          }
@@ -8603,7 +8665,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
        },
      },
      {
-@@ -607,6 +1014,47 @@ export function Session() {
+@@ -607,6 +1071,47 @@ export function Session() {
          dialog.clear()
        },
      },
@@ -8651,7 +8713,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
      {
        title: "Undo previous message",
        value: "session.undo",
-@@ -614,34 +1062,7 @@ export function Session() {
+@@ -614,34 +1119,7 @@ export function Session() {
        slash: {
          name: "undo",
        },
@@ -8687,7 +8749,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
      },
      {
        title: "Redo",
-@@ -651,23 +1072,7 @@ export function Session() {
+@@ -651,23 +1129,7 @@ export function Session() {
        slash: {
          name: "redo",
        },
@@ -8712,7 +8774,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
      },
      {
        title: sidebarVisible() ? "Hide sidebar" : "Show sidebar",
-@@ -730,6 +1135,19 @@ export function Session() {
+@@ -730,6 +1192,19 @@ export function Session() {
          dialog.clear()
        },
      },
@@ -8732,7 +8794,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
      {
        title: "Toggle session scrollbar",
        value: "session.toggle.scrollbar",
-@@ -754,7 +1172,7 @@ export function Session() {
+@@ -754,7 +1229,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -8741,7 +8803,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
          dialog.clear()
        },
      },
-@@ -764,7 +1182,7 @@ export function Session() {
+@@ -764,7 +1239,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -8750,7 +8812,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
          dialog.clear()
        },
      },
-@@ -774,7 +1192,7 @@ export function Session() {
+@@ -774,7 +1249,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -8759,7 +8821,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
          dialog.clear()
        },
      },
-@@ -784,7 +1202,7 @@ export function Session() {
+@@ -784,7 +1259,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -8768,7 +8830,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
          dialog.clear()
        },
      },
-@@ -794,7 +1212,7 @@ export function Session() {
+@@ -794,7 +1269,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -8777,7 +8839,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
          dialog.clear()
        },
      },
-@@ -804,7 +1222,7 @@ export function Session() {
+@@ -804,7 +1279,7 @@ export function Session() {
        category: "Session",
        hidden: true,
        run: () => {
@@ -8786,7 +8848,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
          dialog.clear()
        },
      },
-@@ -813,8 +1231,8 @@ export function Session() {
+@@ -813,8 +1288,8 @@ export function Session() {
        value: "session.first",
        category: "Session",
        hidden: true,
@@ -8797,7 +8859,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
          dialog.clear()
        },
      },
-@@ -823,9 +1241,9 @@ export function Session() {
+@@ -823,9 +1298,9 @@ export function Session() {
        value: "session.last",
        category: "Session",
        hidden: true,
@@ -8809,7 +8871,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
        },
      },
      {
-@@ -833,7 +1251,8 @@ export function Session() {
+@@ -833,7 +1308,8 @@ export function Session() {
        value: "session.messages_last_user",
        category: "Session",
        hidden: true,
@@ -8819,7 +8881,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
          const messages = sync.data.message[route.sessionID]
          if (!messages || !messages.length) return
  
-@@ -850,10 +1269,13 @@ export function Session() {
+@@ -850,10 +1326,13 @@ export function Session() {
            )
  
            if (hasValidTextPart) {
@@ -8836,7 +8898,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
              break
            }
          }
-@@ -924,10 +1346,9 @@ export function Session() {
+@@ -924,10 +1403,9 @@ export function Session() {
          try {
            const sessionData = session()
            if (!sessionData) return
@@ -8848,7 +8910,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
              {
                thinking: showThinking(),
                toolDetails: showDetails(),
-@@ -954,7 +1375,6 @@ export function Session() {
+@@ -954,7 +1432,6 @@ export function Session() {
          try {
            const sessionData = session()
            if (!sessionData) return
@@ -8856,7 +8918,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
  
            const defaultFilename = `session-${sessionData.id.slice(0, 8)}.md`
  
-@@ -967,11 +1387,11 @@ export function Session() {
+@@ -967,11 +1444,11 @@ export function Session() {
              false,
            )
  
@@ -8870,7 +8932,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
              {
                thinking: options.thinking,
                toolDetails: options.toolDetails,
-@@ -982,7 +1402,7 @@ export function Session() {
+@@ -982,7 +1459,7 @@ export function Session() {
  
            if (options.openWithoutSaving) {
              // Just open in editor without saving
@@ -8879,7 +8941,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
                renderer,
                value: transcript,
                cwd:
-@@ -990,6 +1410,7 @@ export function Session() {
+@@ -990,6 +1467,7 @@ export function Session() {
                  project.instance.directory() ||
                  paths.cwd,
              })
@@ -8887,7 +8949,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
            } else {
              const exportDir = paths.cwd
              const filename = options.filename.trim()
-@@ -1006,8 +1427,9 @@ export function Session() {
+@@ -1006,8 +1484,9 @@ export function Session() {
                  project.instance.directory() ||
                  paths.cwd,
              })
@@ -8899,7 +8961,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
              }
  
              toast.show({ message: `Session exported to ${filename}`, variant: "success" })
-@@ -1169,6 +1591,10 @@ export function Session() {
+@@ -1169,6 +1648,10 @@ export function Session() {
            showDetails,
            showGenericToolOutput,
            diffWrapMode,
@@ -8910,7 +8972,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
            providers,
            sync,
            tui: tuiConfig,
-@@ -1185,12 +1611,13 @@ export function Session() {
+@@ -1185,12 +1668,13 @@ export function Session() {
                  verticalScrollbarOptions={{
                    paddingLeft: 1,
                    visible: showScrollbar(),
@@ -8925,7 +8987,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
                  stickyStart="bottom"
                  flexGrow={1}
                  scrollAcceleration={scrollAcceleration()}
-@@ -1278,15 +1705,22 @@ export function Session() {
+@@ -1278,15 +1762,22 @@ export function Session() {
                              ))
                            }}
                            message={message as UserMessage}
@@ -8950,7 +9012,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
                          />
                        </Match>
                      </Switch>
-@@ -1294,42 +1728,58 @@ export function Session() {
+@@ -1294,42 +1785,58 @@ export function Session() {
                  </For>
                </scrollbox>
                <box flexShrink={0}>
@@ -9038,7 +9100,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
                  </Show>
                </box>
              </Show>
-@@ -1466,12 +1916,27 @@ function UserMessage(props: {
+@@ -1466,12 +1973,27 @@ function UserMessage(props: {
    )
  }
  
@@ -9068,7 +9130,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
    const model = createMemo(() => Model.name(ctx.providers(), props.message.providerID, props.message.modelID))
  
    const final = createMemo(() => {
-@@ -1483,28 +1948,117 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
+@@ -1483,28 +2005,117 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
      if (!props.message.time.completed) return 0
      const user = messages().find((x) => x.role === "user" && x.id === props.message.parentID)
      if (!user || !user.time) return 0
@@ -9201,7 +9263,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
        </For>
        <Show when={props.parts.some((x) => x.type === "tool" && x.tool === "task")}>
          <box paddingTop={1} paddingLeft={3}>
-@@ -1564,6 +2118,9 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
+@@ -1564,6 +2175,9 @@ function AssistantMessage(props: { message: AssistantMessage; parts: Part[]; las
                <Show when={duration()}>
                  <span style={{ fg: theme.textMuted }}> · {Locale.duration(duration())}</span>
                </Show>
@@ -9211,7 +9273,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
                <Show when={props.message.error?.name === "MessageAbortedError"}>
                  <span style={{ fg: theme.textMuted }}> · interrupted</span>
                </Show>
-@@ -1586,6 +2143,7 @@ const INLINE_TOOL_ICON_WIDTH = 2
+@@ -1586,6 +2200,7 @@ const INLINE_TOOL_ICON_WIDTH = 2
  function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: AssistantMessage }) {
    const { theme } = useTheme()
    const ctx = use()
@@ -9219,7 +9281,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
    // Collapsed by default in hide mode: a single line throughout, so the
    // layout never shifts. Click to open the full markdown block, click to close.
    const [expanded, setExpanded] = createSignal(false)
-@@ -1604,7 +2162,7 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
+@@ -1604,7 +2219,7 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
      return end === undefined ? 0 : Math.max(0, end - props.part.time.start)
    })
    const summary = createMemo(() => reasoningSummary(content()))
@@ -9228,7 +9290,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
  
    const toggle = () => {
      if (!inMinimal() || opaque()) return
-@@ -1632,10 +2190,8 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
+@@ -1632,10 +2247,8 @@ function ReasoningPart(props: { last: boolean; part: ReasoningPart; message: Ass
          </box>
          <Show when={!opaque() && (!inMinimal() || expanded()) && summary().body}>
            <box paddingLeft={inMinimal() ? 2 : 0} marginTop={1}>
@@ -9241,7 +9303,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
                syntaxStyle={syntax()}
                content={summary().body}
                conceal={ctx.conceal()}
-@@ -1683,22 +2239,24 @@ function ReasoningHeader(props: {
+@@ -1683,22 +2296,24 @@ function ReasoningHeader(props: {
    )
  }
  
@@ -9278,7 +9340,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
        </box>
      </Show>
    )
-@@ -1725,7 +2283,10 @@ function ToolPart(props: { last: boolean; part: ToolPart; message: AssistantMess
+@@ -1725,7 +2340,10 @@ function ToolPart(props: { last: boolean; part: ToolPart; message: AssistantMess
        return props.part.state.input ?? {}
      },
      get output() {
@@ -9290,7 +9352,7 @@ index 2b54f21671b3889e6752175b1c2b0f36d189d3b9..0d26db8af0cfca91e73a169d07a1d750
      },
      get tool() {
        return props.part.tool
-@@ -2214,13 +2775,14 @@ function WebSearch(props: ToolProps) {
+@@ -2214,13 +2832,14 @@ function WebSearch(props: ToolProps) {
  
  function Task(props: ToolProps) {
    const { theme } = useTheme()

@@ -2808,10 +2808,10 @@ index 0000000000000000000000000000000000000000..9bbca47dfdb21fdcc1ad929c15ba7802
 +}, 60_000)
 diff --git c/packages/schema/src/session-operation.ts i/packages/schema/src/session-operation.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..3ece5b22dea399e171be4b6e7ebd291cc37a3037
+index 0000000000000000000000000000000000000000..909450df28d4248d6c863eb3a0ed70b3a41afe0b
 --- /dev/null
 +++ i/packages/schema/src/session-operation.ts
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,128 @@
 +export * as SessionOperation from "./session-operation"
 +
 +import { Schema } from "effect"
@@ -2931,6 +2931,8 @@ index 0000000000000000000000000000000000000000..3ece5b22dea399e171be4b6e7ebd291c
 +  messageID: SessionMessage.ID.pipe(optional),
 +  /** The live progress of a running operation, when the authority still holds the run. */
 +  progress: Progress.pipe(optional),
++  /** Transient terminal draft; present only for a truncated operation while retained. */
++  draft: Schema.Struct({ text: Schema.String, excerpt: Schema.Boolean }).pipe(optional),
 +  time: Schema.Struct({
 +    created: DateTimeUtcFromMillis,
 +    updated: DateTimeUtcFromMillis,

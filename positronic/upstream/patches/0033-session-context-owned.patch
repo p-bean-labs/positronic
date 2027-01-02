@@ -226,21 +226,24 @@ index 0000000000000000000000000000000000000000..0d1d5f822dbbb4e7ea668a6f4e03e0f5
 +export const node = makeGlobalNode({ service: Service, layer: noopLayer, deps: [] })
 diff --git c/packages/core/src/session/compaction-draft.ts i/packages/core/src/session/compaction-draft.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..d990b385e009039ca8cfa7e28fd017aa71b82e9b
+index 0000000000000000000000000000000000000000..1df9a4f958ac20978053c00d8e337bdc61f9c9ff
 --- /dev/null
 +++ i/packages/core/src/session/compaction-draft.ts
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,88 @@
 +export * as CompactionDraft from "./compaction-draft"
++
++type Entry = {
++  sessionID: string
++  text: string
++  excerpt: boolean
++  bytes: number
++  expires: number
++  timer?: ReturnType<typeof setTimeout>
++}
 +
 +/** An in-process, byte-bounded store for terminal compaction drafts. */
 +export class Cache {
-+  private readonly entries = new Map<string, {
-+    sessionID: string
-+    text: string
-+    excerpt: boolean
-+    bytes: number
-+    expires: number
-+  }>()
++  private readonly entries = new Map<string, Entry>()
 +  private readonly active = new Map<string, { sessionID: string; valid: boolean }>()
 +
 +  constructor(
@@ -264,19 +267,24 @@ index 0000000000000000000000000000000000000000..d990b385e009039ca8cfa7e28fd017aa
 +    const bytes = encoder.encode(prefix).length
 +    if (!bytes) return
 +    this.prune()
-+    this.entries.delete(operationID)
++    this.remove(operationID)
 +    while ([...this.entries.values()].reduce((sum, entry) => sum + entry.bytes, 0) + bytes > this.limits.totalBytes) {
 +      const oldest = this.entries.keys().next().value
 +      if (oldest === undefined) break
-+      this.entries.delete(oldest)
++      this.remove(oldest)
 +    }
-+    this.entries.set(operationID, {
++    const entry: Entry = {
 +      sessionID: handle.sessionID,
 +      text: prefix,
 +      excerpt: bytes < encoded.length,
 +      bytes,
 +      expires: terminalTime + this.limits.ttl,
-+    })
++    }
++    this.entries.set(operationID, entry)
++    entry.timer = setTimeout(() => {
++      if (this.entries.get(operationID) === entry) this.remove(operationID)
++    }, Math.max(0, entry.expires - this.now()))
++    entry.timer.unref()
 +  }
 +
 +  read(sessionID: string, operationID: string) {
@@ -289,18 +297,27 @@ index 0000000000000000000000000000000000000000..d990b385e009039ca8cfa7e28fd017aa
 +  finish(operationID: string, handle: { sessionID: string; valid: boolean }, retain: boolean) {
 +    if (this.active.get(operationID) !== handle) return
 +    this.active.delete(operationID)
-+    if (!retain) this.entries.delete(operationID)
++    if (!retain) this.remove(operationID)
 +  }
 +
 +  deleteSession(sessionID: string) {
 +    for (const handle of this.active.values()) if (handle.sessionID === sessionID) handle.valid = false
-+    for (const [id, entry] of this.entries) if (entry.sessionID === sessionID) this.entries.delete(id)
++    for (const [id, entry] of this.entries) if (entry.sessionID === sessionID) this.remove(id)
 +  }
 +
 +  private prune() {
-+    for (const [id, entry] of this.entries) if (entry.expires <= this.now()) this.entries.delete(id)
++    for (const [id, entry] of this.entries) if (entry.expires <= this.now()) this.remove(id)
++  }
++
++  private remove(id: string) {
++    const entry = this.entries.get(id)
++    if (entry?.timer) clearTimeout(entry.timer)
++    this.entries.delete(id)
 +  }
 +}
++
++/** Drafts remain available for 15 minutes, with bounded per-process memory. */
++export const cache = new Cache({ ttl: 15 * 60_000, draftBytes: 256 * 1024, totalBytes: 4 * 1024 * 1024 })
 diff --git c/packages/core/src/session/delegation-authority.ts i/packages/core/src/session/delegation-authority.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..8870f74b11a560f458f85411edd3d99f5c42c0e0
@@ -3113,10 +3130,10 @@ index 0000000000000000000000000000000000000000..f1744eac821699488204ae1809a12d1c
 +})
 diff --git c/packages/core/test/session-compaction-draft.test.ts i/packages/core/test/session-compaction-draft.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..c3062c8ad1d682f67502271d5ef2b828c1f1eead
+index 0000000000000000000000000000000000000000..e23485eade3465afd90c308ff1825d30b3e11b85
 --- /dev/null
 +++ i/packages/core/test/session-compaction-draft.test.ts
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,59 @@
 +import { describe, expect, test } from "bun:test"
 +import { Cache } from "../src/session/compaction-draft"
 +
@@ -3166,13 +3183,22 @@ index 0000000000000000000000000000000000000000..c3062c8ad1d682f67502271d5ef2b828
 +    cache.finish("second", second, true)
 +    expect(cache.read("a", "second")).toBeUndefined()
 +  })
++
++  test("releases expired text without a subsequent read", async () => {
++    const cache = new Cache({ ttl: 10, draftBytes: 100, totalBytes: 100 })
++    const handle = cache.begin("session", "op")
++    cache.prepare("op", handle, "draft", Date.now())
++    cache.finish("op", handle, true)
++    await Bun.sleep(30)
++    expect(Reflect.get(cache, "entries").size).toBe(0)
++  })
 +})
 diff --git c/packages/core/test/session-compaction-validation-0032.test.ts i/packages/core/test/session-compaction-validation-0032.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..e681a2f59aa3b294388106386d182306a52a523c
+index 0000000000000000000000000000000000000000..d7831c7bc4e8ebf0d8faa240c18430975c26da7e
 --- /dev/null
 +++ i/packages/core/test/session-compaction-validation-0032.test.ts
-@@ -0,0 +1,493 @@
+@@ -0,0 +1,502 @@
 +import { describe, expect } from "bun:test"
 +import { InvalidProviderOutputReason, LLMError, LLMEvent, Message, Model, type LLMRequest } from "@opencode-ai/llm"
 +import * as OpenAIChat from "@opencode-ai/llm/protocols/openai-chat"
@@ -3451,7 +3477,16 @@ index 0000000000000000000000000000000000000000..e681a2f59aa3b294388106386d182306
 +
 +      const outcome = yield* run({})
 +
-+      expect(outcome).toEqual({ cause: "failed", detail: "truncated" })
++      expect(outcome).toMatchObject({ cause: "failed", detail: "truncated", draft: VALID_SUMMARY })
++      expect(ended()).toHaveLength(0)
++    }),
++  )
++
++  it.effect("discards a truncated draft after ownership is lost", () =>
++    Effect.gen(function* () {
++      yield* seed([{ seq: 1, type: "user", text: `${HEAD} request` }])
++      reply = replyWith(VALID_SUMMARY, "length")
++      expect(yield* run({ owns: Effect.succeed(false) })).toBe("lost")
 +      expect(ended()).toHaveLength(0)
 +    }),
 +  )
@@ -3583,7 +3618,7 @@ index 0000000000000000000000000000000000000000..e681a2f59aa3b294388106386d182306
 +        ])
 +        reply = [...scenario.events]
 +
-+        expect(yield* run({})).toEqual({ cause: "failed", detail: scenario.detail })
++        expect(yield* run({})).toMatchObject({ cause: "failed", detail: scenario.detail })
 +        expect(ended()).toHaveLength(0)
 +        expect((yield* boundaries()).map((boundary) => boundary.summary)).toEqual([PRIOR_SUMMARY])
 +      }),
@@ -5127,10 +5162,10 @@ index 0000000000000000000000000000000000000000..48ab934430c808348c1b4fe1410b8971
 +})
 diff --git c/packages/core/test/session-operation-0032.test.ts i/packages/core/test/session-operation-0032.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..e2859407fbbed6b37fd6d27f43804db6824e51f5
+index 0000000000000000000000000000000000000000..1486f61cfcf0cbde2996816120f7f5d4c7928a33
 --- /dev/null
 +++ i/packages/core/test/session-operation-0032.test.ts
-@@ -0,0 +1,898 @@
+@@ -0,0 +1,940 @@
 +import { describe, expect } from "bun:test"
 +import { LLMClient, LLMEvent, Model, type LLMClientShape, type LLMRequest } from "@opencode-ai/llm"
 +import * as OpenAIChat from "@opencode-ai/llm/protocols/openai-chat"
@@ -5452,6 +5487,48 @@ index 0000000000000000000000000000000000000000..e2859407fbbed6b37fd6d27f43804db6
 +})
 +
 +describe("manual V2 operation record (plan 32 phase 2)", () => {
++  it.effect("serves a truncated draft only from the matching terminal receipt", () =>
++    Effect.gen(function* () {
++      yield* setup
++      const session = yield* SessionV2.Service
++      const events = yield* EventV2.Service
++      const operationID = SessionOperation.ID.create()
++      const observed = yield* Deferred.make<SessionOperation.Record | undefined>()
++      const watcher = yield* events.subscribe(SessionEvent.Compaction.Failed).pipe(
++        Stream.runForEach((event) => event.data.operation.id === operationID
++          ? session.operation({ sessionID, operationID }).pipe(Effect.flatMap((record) => Deferred.succeed(observed, record)))
++          : Effect.void),
++        Effect.forkScoped,
++      )
++      yield* Effect.yieldNow
++      responses = [[LLMEvent.textDelta({ id: "prt_summary", text: "INCOMPLETE DRAFT" }), LLMEvent.finish({ reason: "length" })]]
++      expect(yield* refusal(session.compact({ sessionID, operationID }))).toBe("failed")
++      expect((yield* Deferred.await(observed))?.draft?.text).toBe("INCOMPLETE DRAFT")
++      yield* Fiber.interrupt(watcher)
++      const record = yield* session.operation({ sessionID, operationID })
++      expect(record).toMatchObject({ state: "failed", detail: "truncated", draft: { text: "INCOMPLETE DRAFT", excerpt: false } })
++      expect(yield* session.operation({ sessionID: otherSessionID, operationID })).toBeUndefined()
++      expect(yield* session.operation({ sessionID, operationID: SessionOperation.ID.create() })).toBeUndefined()
++      expect((yield* receipts()).find((row) => row.id === operationID)?.detail).toBe("truncated")
++      expect(JSON.stringify(yield* receipts())).not.toContain("INCOMPLETE DRAFT")
++      expect(yield* boundaries(sessionID)).toHaveLength(0)
++      expect(requests).toHaveLength(1)
++    }),
++  )
++
++  it.effect("reports truncation without a draft when no visible text was generated", () =>
++    Effect.gen(function* () {
++      yield* setup
++      const session = yield* SessionV2.Service
++      const operationID = SessionOperation.ID.create()
++      responses = [[LLMEvent.finish({ reason: "length" })]]
++      expect(yield* refusal(session.compact({ sessionID, operationID }))).toBe("failed")
++      const record = yield* session.operation({ sessionID, operationID })
++      expect(record).toMatchObject({ state: "failed", detail: "truncated" })
++      expect(record?.draft).toBeUndefined()
++      expect(requests).toHaveLength(1)
++    }),
++  )
 +  it.effect("records the completion of a manual compaction with its boundary", () =>
 +    Effect.gen(function* () {
 +      yield* setup

@@ -65,6 +65,8 @@ A TUI command takes precedence over a server command with the same name. Configu
 - [`/fork`](slash-commands/fork.md)
 - [`/timeline`](slash-commands/timeline.md)
 - [`/compact`](slash-commands/compact.md)
+- [`/compact-draft`](slash-commands/compact.md)
+- [`/copy-compact-draft`](slash-commands/compact.md)
 - [`/undo`](slash-commands/undo.md)
 - [`/redo`](slash-commands/redo.md)
 - [`/timestamps`](slash-commands/timestamps.md)

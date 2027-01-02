@@ -21885,10 +21885,10 @@ index 0000000000000000000000000000000000000000..c268981d13df67f4e8c047ea0c798d40
 +}
 diff --git c/packages/tui/src/routes/session/compaction-line.tsx i/packages/tui/src/routes/session/compaction-line.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..80e2140f3bab58ee2ac80215f1d9bb9146b0dd4e
+index 0000000000000000000000000000000000000000..67be7e23c056da9f597fa4a6695e2d36e7babc33
 --- /dev/null
 +++ i/packages/tui/src/routes/session/compaction-line.tsx
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,78 @@
 +/** @jsxImportSource @opentui/solid */
 +import { createMemo, Show } from "solid-js"
 +import { Spinner } from "../../component/spinner"
@@ -21960,7 +21960,40 @@ index 0000000000000000000000000000000000000000..80e2140f3bab58ee2ac80215f1d9bb91
 +            {detail()}
 +          </text>
 +        </Show>
++        <Show when={props.row.state === "failed" && props.row.draftAvailable}>
++          <text fg={theme.textMuted}>Incomplete draft available: use /compact-draft or /copy-compact-draft.</text>
++        </Show>
 +      </box>
++    </box>
++  )
++}
+diff --git c/packages/tui/src/routes/session/dialog-compaction-draft.tsx i/packages/tui/src/routes/session/dialog-compaction-draft.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..33904789198c96f17197c921690947e070be89c2
+--- /dev/null
++++ i/packages/tui/src/routes/session/dialog-compaction-draft.tsx
+@@ -0,0 +1,24 @@
++/** @jsxImportSource @opentui/solid */
++import { TextAttributes } from "@opentui/core"
++import { useTheme } from "../../context/theme"
++import { useDialog } from "../../ui/dialog"
++
++/** Read-only inspection of a draft already revalidated against its receipt. */
++export function DialogCompactionDraft(props: { text: string; excerpt: boolean }) {
++  const { theme } = useTheme()
++  const dialog = useDialog()
++  return (
++    <box paddingLeft={2} paddingRight={2} paddingBottom={1} gap={1}>
++      <box flexDirection="row" justifyContent="space-between">
++        <text fg={theme.text} attributes={TextAttributes.BOLD}>
++          {props.excerpt ? "Incomplete draft (excerpt)" : "Incomplete draft"}
++        </text>
++        <text fg={theme.textMuted} onMouseUp={() => dialog.clear()}>esc</text>
++      </box>
++      <scrollbox height={20} focused>
++        <text fg={theme.text}>{props.text}</text>
++      </scrollbox>
++      <text fg={theme.textMuted}>Use /copy-compact-draft to copy while the draft is available.</text>
 +    </box>
 +  )
 +}
@@ -22378,10 +22411,10 @@ index 0000000000000000000000000000000000000000..889f0d7f289077bffb10d04c41f0d2f5
 +}
 diff --git c/packages/tui/src/routes/session/operation.ts i/packages/tui/src/routes/session/operation.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..ec38a5eabe9ffa07aa536b8b308e27fa595d8e04
+index 0000000000000000000000000000000000000000..c6cbea8757230ac2d75609d7418afdd1345a3bf8
 --- /dev/null
 +++ i/packages/tui/src/routes/session/operation.ts
-@@ -0,0 +1,34 @@
+@@ -0,0 +1,41 @@
 +export * as SessionOperation from "./operation"
 +
 +/**
@@ -22408,6 +22441,13 @@ index 0000000000000000000000000000000000000000..ec38a5eabe9ffa07aa536b8b308e27fa
 +
 +/** The key that holds the pending intent of one session. */
 +export const key = (sessionID: string) => `session.operation.${sessionID}`
++
++/** A reference only; draft text is never persisted by the TUI. */
++export const draftKey = (sessionID: string, authority: string) => `session.compaction.draft.${JSON.stringify([authority, sessionID])}`
++
++/** Late results cannot replace a more recent confirmed truncation. */
++export const latestDraft = (previous: Intent | undefined, incoming: Intent) =>
++  previous && previous.time > incoming.time ? previous : incoming
 +
 +/** Creates the identity of one operator intent. */
 +export const create = (sessionID: string, authority: string): Intent => ({
@@ -22530,10 +22570,10 @@ index 0000000000000000000000000000000000000000..e27084df57c7af13f50cc9d5396db8ad
 +}
 diff --git c/packages/tui/src/util/compaction-reconcile.ts i/packages/tui/src/util/compaction-reconcile.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..fd1bf050c48a890ef878cd68deea6dd4aa2d3f83
+index 0000000000000000000000000000000000000000..3293c9f998e9aa34313024e42ad4e1344be1286c
 --- /dev/null
 +++ i/packages/tui/src/util/compaction-reconcile.ts
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,89 @@
 +export * as CompactionReconcile from "./compaction-reconcile"
 +
 +import { compactionReceiptCause, type CompactionCause } from "./compaction"
@@ -22551,6 +22591,7 @@ index 0000000000000000000000000000000000000000..fd1bf050c48a890ef878cd68deea6dd4
 +  readonly state: "running" | "completed" | "failed" | "cancelled"
 +  readonly cause?: string
 +  readonly detail?: string
++  readonly draft?: { readonly text: string; readonly excerpt: boolean }
 +  readonly messageID?: string
 +  readonly progress?: {
 +    readonly revision: number
@@ -22569,7 +22610,7 @@ index 0000000000000000000000000000000000000000..fd1bf050c48a890ef878cd68deea6dd4
 + */
 +export type Outcome =
 +  | { readonly type: "completed"; readonly messageID?: string }
-+  | { readonly type: "failed"; readonly cause: CompactionCause }
++  | { readonly type: "failed"; readonly cause: CompactionCause; readonly draft?: { readonly text: string; readonly excerpt: boolean } }
 +  | { readonly type: "cancelled"; readonly cause: CompactionCause }
 +  | {
 +      readonly type: "running"
@@ -22605,7 +22646,7 @@ index 0000000000000000000000000000000000000000..fd1bf050c48a890ef878cd68deea6dd4
 +        ...(input.receipt.messageID ? { messageID: input.receipt.messageID } : {}),
 +      }
 +    if (input.receipt.state === "failed")
-+      return { type: "failed", cause: compactionReceiptCause(input.receipt.cause, input.receipt.detail) }
++      return { type: "failed", cause: compactionReceiptCause(input.receipt.cause, input.receipt.detail), ...(input.receipt.draft ? { draft: input.receipt.draft } : {}) }
 +    if (input.receipt.state === "cancelled") return { type: "cancelled", cause: "canceled" }
 +    const progress = input.receipt.progress
 +    return {
@@ -22624,10 +22665,10 @@ index 0000000000000000000000000000000000000000..fd1bf050c48a890ef878cd68deea6dd4
 +}
 diff --git c/packages/tui/src/util/compaction.ts i/packages/tui/src/util/compaction.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..50d9f5eb9e4b8aab3f40ec761663b688ad6f9853
+index 0000000000000000000000000000000000000000..a1b81e91ff49fd4bc7d0154131be0204cc1854d7
 --- /dev/null
 +++ i/packages/tui/src/util/compaction.ts
-@@ -0,0 +1,312 @@
+@@ -0,0 +1,313 @@
 +import type { Message } from "@opencode-ai/sdk/v2"
 +
 +/**
@@ -22689,6 +22730,7 @@ index 0000000000000000000000000000000000000000..50d9f5eb9e4b8aab3f40ec761663b688
 +  recent?: string
 +  /** The partial summary, while the provider writes it. */
 +  draft?: string
++  draftAvailable?: boolean
 +  /** The revision of the last progress update the line applied. */
 +  revision?: number
 +  /** The number of characters the last progress update published. */
@@ -47201,10 +47243,10 @@ index 0000000000000000000000000000000000000000..6259f23cbe6bd1a65c72a2dd2261042c
 +})
 diff --git c/packages/tui/test/routes/session-compaction-reconcile-0032.test.tsx i/packages/tui/test/routes/session-compaction-reconcile-0032.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..37c734a2d79216579dd5856385078b5870d86c03
+index 0000000000000000000000000000000000000000..4019f77211349e4ac567bd811d57ab09cb83c1f9
 --- /dev/null
 +++ i/packages/tui/test/routes/session-compaction-reconcile-0032.test.tsx
-@@ -0,0 +1,551 @@
+@@ -0,0 +1,575 @@
 +/** @jsxImportSource @opentui/solid */
 +/**
 + * Plan 32, phase 4.
@@ -47328,6 +47370,30 @@ index 0000000000000000000000000000000000000000..37c734a2d79216579dd5856385078b58
 +    const refused = compactionOf(sync.data.message[sessionID])
 +    expect(refused?.state).toBe("failed")
 +    expect(refused?.cause).toBe("empty")
++  } finally {
++    app.renderer.destroy()
++  }
++})
++
++test("a truncated receipt exposes a transient draft and removes the action after expiry", async () => {
++  await using tmp = await tmpdir()
++  await Bun.write(tmp.path + "/kv.json", "{}")
++  let available = true
++  const { app, sync } = await mount((url) => {
++    if (url.pathname === "/session/" + sessionID) return json(session)
++    if (url.pathname === "/api/session/" + sessionID + "/operation/" + operationID)
++      return receipt({ sessionID, operationID, kind: "compact", state: "failed", cause: "failed", detail: "truncated",
++        ...(available ? { draft: { text: "unfinished", excerpt: true } } : {}),
++        time: { created: 1, updated: 2, completed: 2 } })
++    return undefined
++  }, tmp.path)
++  try {
++    const outcome = await sync.session.compaction.reconcile({ sessionID, operationID })
++    expect(outcome).toEqual({ type: "failed", cause: "truncated", draft: { text: "unfinished", excerpt: true } })
++    expect(compactionOf(sync.data.message[sessionID])?.draftAvailable).toBe(true)
++    available = false
++    await sync.session.compaction.reconcile({ sessionID, operationID })
++    expect(compactionOf(sync.data.message[sessionID])).toMatchObject({ cause: "truncated", draftAvailable: false })
 +  } finally {
 +    app.renderer.destroy()
 +  }
@@ -47783,10 +47849,10 @@ index 0000000000000000000000000000000000000000..d657dccc0f072dd02e2bcfbe9e2354a5
 +})
 diff --git c/packages/tui/test/routes/session-operation-0032.test.ts i/packages/tui/test/routes/session-operation-0032.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..2f1c923d90ebcebecbc153a67c4016fc599192d5
+index 0000000000000000000000000000000000000000..1810982be09b3e9a3647543519ee5c2b3f08e211
 --- /dev/null
 +++ i/packages/tui/test/routes/session-operation-0032.test.ts
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,40 @@
 +import { expect, test } from "bun:test"
 +import { SessionOperation } from "../../src/routes/session/operation"
 +
@@ -47817,6 +47883,15 @@ index 0000000000000000000000000000000000000000..2f1c923d90ebcebecbc153a67c4016fc
 +
 +test("the pending intent of a session has its own key", () => {
 +  expect(SessionOperation.key("ses_operation_0032")).toBe("session.operation.ses_operation_0032")
++})
++
++test("a delayed truncation does not replace the newest reference, scoped by authority and session", () => {
++  const older = { ...SessionOperation.create("session", "authority"), time: 1 }
++  const newer = { ...SessionOperation.create("session", "authority"), time: 2 }
++  expect(SessionOperation.latestDraft(newer, older)).toBe(newer)
++  expect(SessionOperation.latestDraft(older, newer)).toBe(newer)
++  expect(SessionOperation.draftKey("session", "authority")).not.toBe(SessionOperation.draftKey("other", "authority"))
++  expect(SessionOperation.draftKey("session", "authority")).not.toBe(SessionOperation.draftKey("session", "other"))
 +})
 diff --git c/packages/tui/test/routes/session-permissions.test.ts i/packages/tui/test/routes/session-permissions.test.ts
 new file mode 100644

@@ -8014,7 +8014,7 @@ index a2bcd4252c6d8a185469dcda23a8cccc819218f0..926899fcae15712e259095875001a053
  
    private _part?: Part
 diff --git c/packages/sdk/js/src/v2/gen/types.gen.ts i/packages/sdk/js/src/v2/gen/types.gen.ts
-index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..c97527c8cfe05dbab7b810dad52ae66d8bd332da 100644
+index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..4ae3ef22be8828e8776a1f59ea1d64470d615350 100644
 --- c/packages/sdk/js/src/v2/gen/types.gen.ts
 +++ i/packages/sdk/js/src/v2/gen/types.gen.ts
 @@ -19,8 +19,12 @@ export type Event =
@@ -18569,7 +18569,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..c97527c8cfe05dbab7b810dad52ae66d
  }
  
  export type V2SessionCompactError = V2SessionCompactErrors[keyof V2SessionCompactErrors]
-@@ -11638,6 +21405,62 @@ export type V2SessionCompactResponses = {
+@@ -11638,6 +21405,66 @@ export type V2SessionCompactResponses = {
  
  export type V2SessionCompactResponse = V2SessionCompactResponses[keyof V2SessionCompactResponses]
  
@@ -18618,6 +18618,10 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..c97527c8cfe05dbab7b810dad52ae66d
 +        offset: number
 +        text: string
 +      }
++      draft?: {
++        text: string
++        excerpt: boolean
++      }
 +      time: {
 +        created: number
 +        updated: number
@@ -18632,7 +18636,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..c97527c8cfe05dbab7b810dad52ae66d
  export type V2SessionWaitData = {
    body?: never
    path: {
-@@ -11663,7 +21486,7 @@ export type V2SessionWaitErrors = {
+@@ -11663,7 +21490,7 @@ export type V2SessionWaitErrors = {
    /**
     * ServiceUnavailableError
     */
@@ -18641,7 +18645,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..c97527c8cfe05dbab7b810dad52ae66d
  }
  
  export type V2SessionWaitError = V2SessionWaitErrors[keyof V2SessionWaitErrors]
-@@ -11702,6 +21525,10 @@ export type V2SessionRevertStageErrors = {
+@@ -11702,6 +21529,10 @@ export type V2SessionRevertStageErrors = {
     * MessageNotFoundError | SessionNotFoundError
     */
    404: MessageNotFoundError | SessionNotFoundError
@@ -18652,7 +18656,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..c97527c8cfe05dbab7b810dad52ae66d
    /**
     * UnknownError
     */
-@@ -11743,6 +21570,10 @@ export type V2SessionRevertClearErrors = {
+@@ -11743,6 +21574,10 @@ export type V2SessionRevertClearErrors = {
     * SessionNotFoundError
     */
    404: SessionNotFoundError
@@ -18663,7 +18667,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..c97527c8cfe05dbab7b810dad52ae66d
    /**
     * UnknownError
     */
-@@ -11920,7 +21751,9 @@ export type V2SessionInterruptData = {
+@@ -11920,7 +21755,9 @@ export type V2SessionInterruptData = {
    path: {
      sessionID: string
    }
@@ -18674,7 +18678,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..c97527c8cfe05dbab7b810dad52ae66d
    url: "/api/session/{sessionID}/interrupt"
  }
  
-@@ -12058,7 +21891,7 @@ export type V2ModelListErrors = {
+@@ -12058,7 +21895,7 @@ export type V2ModelListErrors = {
    /**
     * ServiceUnavailableError
     */
@@ -18683,7 +18687,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..c97527c8cfe05dbab7b810dad52ae66d
  }
  
  export type V2ModelListError = V2ModelListErrors[keyof V2ModelListErrors]
-@@ -12099,7 +21932,7 @@ export type V2ProviderListErrors = {
+@@ -12099,7 +21936,7 @@ export type V2ProviderListErrors = {
    /**
     * ServiceUnavailableError
     */
@@ -18692,7 +18696,7 @@ index f06c20cc413e95c79f397a34d8d9d3e8871b6ab4..c97527c8cfe05dbab7b810dad52ae66d
  }
  
  export type V2ProviderListError = V2ProviderListErrors[keyof V2ProviderListErrors]
-@@ -12146,7 +21979,7 @@ export type V2ProviderGetErrors = {
+@@ -12146,7 +21983,7 @@ export type V2ProviderGetErrors = {
    /**
     * ServiceUnavailableError
     */
