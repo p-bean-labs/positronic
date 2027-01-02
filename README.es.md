@@ -28,10 +28,10 @@
 </p>
 
 <p align="center">
-  <strong>Versión 0.1.3</strong> · Linux x86-64 · macOS Apple Silicon · Windows x64 · <a href="#instalar">Instalar</a> · <a href="docs/README.md">Documentación</a>
+  <strong>Versión 0.1.4</strong> (en preparación) · Linux x86-64 · macOS Apple Silicon · Windows x64 · <a href="#instalar">Instalar</a> · <a href="docs/README.md">Documentación</a>
 </p>
 
-> **Alcance.** Esta página describe el producto y la versión publicada. Lo que hace una instalación depende de la versión instalada, de la configuración y de los permisos; la [guía de arquitectura](docs/concepts/architecture.md) y la [referencia de capacidades](docs/reference/capabilities/README.md) son donde se declara un contrato. La versión **0.1.3** es la instalación publicada, e [Instalar](#instalar) registra lo que ya se ha ejercitado y lo que sigue abierto en esos archivos.
+> **Alcance.** Esta página describe el producto, la versión 0.1.4 en preparación y la instalación publicada. Lo que hace una instalación depende de la versión instalada, de la configuración y de los permisos; la [guía de arquitectura](docs/concepts/architecture.md) y la [referencia de capacidades](docs/reference/capabilities/README.md) son donde se declara un contrato. La versión **0.1.4** está documentada en las [notas de la versión](docs/reference/release/0.1.4.md); la **0.1.3** sigue siendo la instalación publicada, e [Instalar](#instalar) registra lo que ya se ha ejercitado y lo que sigue abierto en esos archivos.
 
 La interfaz de terminal se conecta a la instancia configurada de `opencode serve`, el servidor que es la autoridad de las sesiones y de los servicios Positronic. La pantalla de abajo es una captura de desarrollo de ese terminal, lista para recibir una solicitud.
 
@@ -322,7 +322,8 @@ Positronic está construido sobre un fork de [OpenCode](https://github.com/anoma
 
 | Referencia | Papel |
 | --- | --- |
-| Positronic **0.1.3** | Versión pública del propio Positronic, en el commit `97610268b951f422924c04e90f68a9d947e516c7`. |
+| Positronic **0.1.4** | Versión en preparación; consulta las [notas](docs/reference/release/0.1.4.md). |
+| Positronic **0.1.3** | Instalación publicada, en el commit `97610268b951f422924c04e90f68a9d947e516c7`. |
 | Commit de OpenCode `3dd1b3053979971d8eb03ef37b29de07b892d95c` | Base de código fijada en el [catálogo de parches](positronic/upstream/patches.json). |
 | OpenCode **v2.4.1** | Versión de referencia de la evaluación de refactorización del 25 de noviembre. |
 
@@ -336,7 +337,7 @@ Las dos líneas de versión son independientes y no implican paridad de funciona
 - [Arquitectura](docs/concepts/architecture.md) y [modelo de operación y confianza](docs/concepts/security-and-trust.md)
 - [Inventario de interfaces](docs/reference/inventory.md) y [capacidades por dominio](docs/reference/capabilities/README.md)
 - [Comandos de la TUI](docs/reference/slash-commands.md), [CLI](docs/reference/cli.md) y [APIs HTTP](docs/reference/api.md)
-- [Notas de la versión](docs/reference/release/README.md), incluida la [0.1.3](docs/reference/release/0.1.3.md)
+- [Notas de la versión](docs/reference/release/README.md), incluidas la [0.1.4](docs/reference/release/0.1.4.md) y la [0.1.3](docs/reference/release/0.1.3.md)
 - [Recuperación OCI heredada](docs/legacy/docker-p6-recovery.md)
 
 ## Desarrollo

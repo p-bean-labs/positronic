@@ -602,10 +602,10 @@ index ce00a416eee55df62c69c7160ddc4639cece631e..00000000000000000000000000000000
 -
 -**আমাদের কমিউনিটিতে যুক্ত হোন** [Discord](https://discord.gg/opencode) | [X.com](https://x.com/opencode)
 diff --git c/README.br.md i/README.br.md
-index 976738cfaed22e61786ac81357cb2528ac27bca9..5c9c412741a479352306fa9e2f71d2909b4622e6 100644
+index 976738cfaed22e61786ac81357cb2528ac27bca9..f2e043decb89de0669b777dbccc91007ed3d650a 100644
 --- c/README.br.md
 +++ i/README.br.md
-@@ -1,129 +1,361 @@
+@@ -1,129 +1,362 @@
  <p align="center">
 -  <a href="https://opencode.ai">
 -    <picture>
@@ -671,11 +671,11 @@ index 976738cfaed22e61786ac81357cb2528ac27bca9..5c9c412741a479352306fa9e2f71d290
  
 ----
 +<p align="center">
-+  <strong>Release 0.1.3</strong> · Linux x86-64 · macOS Apple Silicon · Windows x64 · <a href="#instalar">Instalar</a> · <a href="docs/README.md">Documentação</a>
++  <strong>Release 0.1.4</strong> (em preparação) · Linux x86-64 · macOS Apple Silicon · Windows x64 · <a href="#instalar">Instalar</a> · <a href="docs/README.md">Documentação</a>
 +</p>
  
 -### Instalação
-+> **Escopo.** Esta página descreve o produto e a release publicada. O que uma instalação faz depende da versão instalada, da configuração e das permissões; o [guia de arquitetura](docs/concepts/architecture.md) e a [referência de capacidades](docs/reference/capabilities/README.md) são onde um contrato é declarado. A release **0.1.3** é a instalação publicada, e [Instalar](#instalar) registra o que já foi e o que ainda não foi exercitado nesses arquivos.
++> **Escopo.** Esta página descreve o produto, a release 0.1.4 em preparação e a instalação publicada. O que uma instalação faz depende da versão instalada, da configuração e das permissões; o [guia de arquitetura](docs/concepts/architecture.md) e a [referência de capacidades](docs/reference/capabilities/README.md) são onde um contrato é declarado. A release **0.1.4** está nas [notas de versão](docs/reference/release/0.1.4.md); a **0.1.3** continua sendo a instalação publicada, e [Instalar](#instalar) registra o que já foi e o que ainda não foi exercitado nesses arquivos.
  
 -```bash
 -# YOLO
@@ -1027,7 +1027,8 @@ index 976738cfaed22e61786ac81357cb2528ac27bca9..5c9c412741a479352306fa9e2f71d290
 +
 +| Referência | Papel |
 +| --- | --- |
-+| Positronic **0.1.3** | Versão pública do próprio Positronic, no commit `97610268b951f422924c04e90f68a9d947e516c7`. |
++| Positronic **0.1.4** | Release em preparação; veja as [notas de versão](docs/reference/release/0.1.4.md). |
++| Positronic **0.1.3** | Instalação publicada, no commit `97610268b951f422924c04e90f68a9d947e516c7`. |
 +| Commit do OpenCode `3dd1b3053979971d8eb03ef37b29de07b892d95c` | Base de código fixada no [catálogo de patches](positronic/upstream/patches.json). |
 +| OpenCode **v2.4.1** | Release de referência da avaliação de refatoração de 25 de novembro. |
 +
@@ -1041,7 +1042,7 @@ index 976738cfaed22e61786ac81357cb2528ac27bca9..5c9c412741a479352306fa9e2f71d290
 +- [Arquitetura](docs/concepts/architecture.md) e [modelo de operação e confiança](docs/concepts/security-and-trust.md)
 +- [Inventário de interfaces](docs/reference/inventory.md) e [capacidades por domínio](docs/reference/capabilities/README.md)
 +- [Comandos da TUI](docs/reference/slash-commands.md), [CLI](docs/reference/cli.md) e [APIs HTTP](docs/reference/api.md)
-+- [Notas de versão](docs/reference/release/README.md), incluindo a [0.1.3](docs/reference/release/0.1.3.md)
++- [Notas de versão](docs/reference/release/README.md), incluindo a [0.1.4](docs/reference/release/0.1.4.md) e a [0.1.3](docs/reference/release/0.1.3.md)
 +- [Recuperação OCI legada](docs/legacy/docker-p6-recovery.md)
 +
 +## Desenvolvimento
@@ -1470,10 +1471,10 @@ index 958386ccf367dd4015228c407c5acfce3f425611..00000000000000000000000000000000
 -
 -**Tritt unserer Community bei** [Discord](https://discord.gg/opencode) | [X.com](https://x.com/opencode)
 diff --git c/README.es.md i/README.es.md
-index 39540bc5a5bb70fab7b1aab0b0c1b65e8fef250e..40cdd29a39bc8fbe2c40138b806bdaef44e16f81 100644
+index 39540bc5a5bb70fab7b1aab0b0c1b65e8fef250e..2c6fa240d345c0b7f650a3bdd7767d74078742f8 100644
 --- c/README.es.md
 +++ i/README.es.md
-@@ -1,129 +1,361 @@
+@@ -1,129 +1,362 @@
  <p align="center">
 -  <a href="https://opencode.ai">
 -    <picture>
@@ -1539,11 +1540,11 @@ index 39540bc5a5bb70fab7b1aab0b0c1b65e8fef250e..40cdd29a39bc8fbe2c40138b806bdaef
  
 ----
 +<p align="center">
-+  <strong>Versión 0.1.3</strong> · Linux x86-64 · macOS Apple Silicon · Windows x64 · <a href="#instalar">Instalar</a> · <a href="docs/README.md">Documentación</a>
++  <strong>Versión 0.1.4</strong> (en preparación) · Linux x86-64 · macOS Apple Silicon · Windows x64 · <a href="#instalar">Instalar</a> · <a href="docs/README.md">Documentación</a>
 +</p>
  
 -### Instalación
-+> **Alcance.** Esta página describe el producto y la versión publicada. Lo que hace una instalación depende de la versión instalada, de la configuración y de los permisos; la [guía de arquitectura](docs/concepts/architecture.md) y la [referencia de capacidades](docs/reference/capabilities/README.md) son donde se declara un contrato. La versión **0.1.3** es la instalación publicada, e [Instalar](#instalar) registra lo que ya se ha ejercitado y lo que sigue abierto en esos archivos.
++> **Alcance.** Esta página describe el producto, la versión 0.1.4 en preparación y la instalación publicada. Lo que hace una instalación depende de la versión instalada, de la configuración y de los permisos; la [guía de arquitectura](docs/concepts/architecture.md) y la [referencia de capacidades](docs/reference/capabilities/README.md) son donde se declara un contrato. La versión **0.1.4** está documentada en las [notas de la versión](docs/reference/release/0.1.4.md); la **0.1.3** sigue siendo la instalación publicada, e [Instalar](#instalar) registra lo que ya se ha ejercitado y lo que sigue abierto en esos archivos.
  
 -```bash
 -# YOLO
@@ -1895,7 +1896,8 @@ index 39540bc5a5bb70fab7b1aab0b0c1b65e8fef250e..40cdd29a39bc8fbe2c40138b806bdaef
 +
 +| Referencia | Papel |
 +| --- | --- |
-+| Positronic **0.1.3** | Versión pública del propio Positronic, en el commit `97610268b951f422924c04e90f68a9d947e516c7`. |
++| Positronic **0.1.4** | Versión en preparación; consulta las [notas](docs/reference/release/0.1.4.md). |
++| Positronic **0.1.3** | Instalación publicada, en el commit `97610268b951f422924c04e90f68a9d947e516c7`. |
 +| Commit de OpenCode `3dd1b3053979971d8eb03ef37b29de07b892d95c` | Base de código fijada en el [catálogo de parches](positronic/upstream/patches.json). |
 +| OpenCode **v2.4.1** | Versión de referencia de la evaluación de refactorización del 25 de noviembre. |
 +
@@ -1909,7 +1911,7 @@ index 39540bc5a5bb70fab7b1aab0b0c1b65e8fef250e..40cdd29a39bc8fbe2c40138b806bdaef
 +- [Arquitectura](docs/concepts/architecture.md) y [modelo de operación y confianza](docs/concepts/security-and-trust.md)
 +- [Inventario de interfaces](docs/reference/inventory.md) y [capacidades por dominio](docs/reference/capabilities/README.md)
 +- [Comandos de la TUI](docs/reference/slash-commands.md), [CLI](docs/reference/cli.md) y [APIs HTTP](docs/reference/api.md)
-+- [Notas de la versión](docs/reference/release/README.md), incluida la [0.1.3](docs/reference/release/0.1.3.md)
++- [Notas de la versión](docs/reference/release/README.md), incluidas la [0.1.4](docs/reference/release/0.1.4.md) y la [0.1.3](docs/reference/release/0.1.3.md)
 +- [Recuperación OCI heredada](docs/legacy/docker-p6-recovery.md)
 +
 +## Desarrollo

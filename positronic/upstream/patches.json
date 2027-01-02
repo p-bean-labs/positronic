@@ -15163,7 +15163,7 @@
       "adr": "positronic/docs/decisions/0045-documentation-assets.md",
       "kind": "upstream",
       "path": "patches/0045-documentation-assets-upstream.patch",
-      "sha256": "b7b8efb7525cad9516aef945248c44b3df13be29b5c0f4811f9e19697574d781",
+      "sha256": "fdd72017eca0bd320130f7b751f79f57170f0cf87835384562329dd0279a9ea1",
       "files": [
         {
           "path": "CONTEXT.md",
@@ -15192,7 +15192,7 @@
         {
           "path": "README.br.md",
           "status": "M",
-          "sha256": "4e92f801a7686a8bf7d2ab19611438760b18c08b529943297ce77862e26f2266",
+          "sha256": "04a5d818fb4f747a87f2c03d6a472d4ae3a56954359a94fe746e9d50f672e9af",
           "mode": "100644"
         },
         {
@@ -15216,7 +15216,7 @@
         {
           "path": "README.es.md",
           "status": "M",
-          "sha256": "8a73cd658919032cbf9b97ae70d47c4000b3503859466c16510da2b772fdd5e0",
+          "sha256": "0738fa1a7752020f8ecc8601874ebe9edecfbad2d9cb7f27dce4ea7d0d7b27cc",
           "mode": "100644"
         },
         {

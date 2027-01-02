@@ -1,6 +1,6 @@
 # Install a native release
 
-Release **0.1.3** is the published install. The tag [v0.1.3](https://github.com/p-bean-labs/positronic/releases/tag/v0.1.3) is immutable and points at commit `97610268b951f422924c04e90f68a9d947e516c7`. Commits after that one sit outside this release. For a clean installation, use an account without a Positronic deployment. On Linux, a different state directory in the same account still shares its launcher and systemd unit. See [Requirements](requirements.md) before installing.
+Release **0.1.4** is [in preparation](../reference/release/0.1.4.md); its release assets have not been established here. Release **0.1.3** is the published install. The tag [v0.1.3](https://github.com/p-bean-labs/positronic/releases/tag/v0.1.3) is immutable and points at commit `97610268b951f422924c04e90f68a9d947e516c7`. Commits after that one sit outside this release. For a clean installation, use an account without a Positronic deployment. On Linux, a different state directory in the same account still shares its launcher and systemd unit. See [Requirements](requirements.md) before installing.
 
 The macOS and Windows guided cycles ran on hosted runners. The Linux checks on these bytes ran on an Ubuntu 24.04 runner and on a Linux host for packed removal. See [Evidence for 0.1.3](#evidence-for-013). The [macOS and Windows](#macos-and-windows) section documents manual installation and removal on those systems.
 

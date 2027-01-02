@@ -26,10 +26,10 @@
 </p>
 
 <p align="center">
-  <strong>Release 0.1.3</strong> · Linux x86-64 · macOS Apple Silicon · Windows x64 · <a href="#install">Install</a> · <a href="docs/README.md">Documentation</a>
+  <strong>Release 0.1.4</strong> (in preparation) · Linux x86-64 · macOS Apple Silicon · Windows x64 · <a href="#install">Install</a> · <a href="docs/README.md">Documentation</a>
 </p>
 
-> **Scope.** This page describes the product and the published release. What an installation does depends on its build, its configuration and its permissions; the [architecture guide](docs/concepts/architecture.md) and the [capability reference](docs/reference/capabilities/README.md) are where a contract is stated. Release **0.1.3** is the published install, and [Install](#install) records what has and has not been exercised on those files.
+> **Scope.** This page describes the product, the 0.1.4 release in preparation, and the published install. What an installation does depends on its build, its configuration and its permissions; the [architecture guide](docs/concepts/architecture.md) and the [capability reference](docs/reference/capabilities/README.md) are where a contract is stated. Release **0.1.4** is documented in the [release notes](docs/reference/release/0.1.4.md); **0.1.3** remains the published install, and [Install](#install) records what has and has not been exercised on those files.
 
 The terminal connects to the configured `opencode serve` instance, the server that owns sessions and the Positronic services. The interface below is a development capture of that terminal, ready for a request.
 
@@ -351,7 +351,8 @@ Positronic is built on a selectively maintained fork of [OpenCode](https://githu
 
 | Reference | Role |
 | --- | --- |
-| Positronic **0.1.3** | Positronic's own public version, at commit `97610268b951f422924c04e90f68a9d947e516c7`. |
+| Positronic **0.1.4** | Release in preparation; see the [release notes](docs/reference/release/0.1.4.md). |
+| Positronic **0.1.3** | Published install, at commit `97610268b951f422924c04e90f68a9d947e516c7`. |
 | OpenCode commit `3dd1b3053979971d8eb03ef37b29de07b892d95c` | Pinned source base in the [patch catalog](positronic/upstream/patches.json). |
 | OpenCode **v2.4.1** | Reference release for the November 25 refactor evaluation. |
 
@@ -365,7 +366,7 @@ The two version lines are independent and do not imply feature parity. The [rele
 - [Architecture](docs/concepts/architecture.md) and [operator and trust model](docs/concepts/security-and-trust.md)
 - [Interface inventory](docs/reference/inventory.md) and [capabilities by domain](docs/reference/capabilities/README.md)
 - [TUI slash commands](docs/reference/slash-commands.md), [CLI](docs/reference/cli.md) and [HTTP APIs](docs/reference/api.md)
-- [Release notes](docs/reference/release/README.md), including [0.1.3](docs/reference/release/0.1.3.md)
+- [Release notes](docs/reference/release/README.md), including [0.1.4](docs/reference/release/0.1.4.md) and [0.1.3](docs/reference/release/0.1.3.md)
 - [Legacy OCI recovery](docs/legacy/docker-p6-recovery.md)
 
 ## Development
