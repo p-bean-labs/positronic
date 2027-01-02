@@ -459,6 +459,73 @@ def control_invalid_termination(project, other, request, attach, record, proxy, 
     })
 
 
+def control_manual_failure_baseline(project, other, request, attach, record, proxy, database, restart):
+    """Record where each of the three manual refusals loses its output."""
+    cases = (
+        ("prose", "The task is to preserve plan34-seeded-fact in the workspace.", "stop", 400, "invalid",
+         "The summary did not follow the required template."),
+        ("truncated", summary("plan34-partial-draft"), "length", 400, "invalid",
+         "The summary did not follow the required template."),
+        ("truncated-empty", "", "length", 500, "failed",
+         "The provider failed while writing the summary."),
+    )
+    for label, output, finish, status, cause, detail in cases:
+        session = new_session(request, project)
+        seed_system(database, session)
+        client = attach(None, session, f"plan34-{label}")
+        assert client.visible("Alpha", seconds=30)
+        admit(request, session, f"{HEAD} plan34-seeded-fact " + "h" * 40_000, "plan34-answer-head")
+        admit(request, session, f"{TAIL} request", "plan34-answer-tail")
+        wait_idle(request, session)
+
+        started = len(chat.Llm.calls)
+        scenario = stream(f"manual-{label}", output)
+        scenario["finish"] = finish
+        chat.Llm.next_scenario = scenario
+        client.submit("/compact")
+        assert wait_screen(client, "Compaction refused", seconds=40), screen(client.output)
+        assert wait_screen(client, detail), screen(client.output)
+        call = compact_call(proxy, session)
+        operation = operation_of(call)
+        assert operation and call["status"] == status, call
+        if cause == "invalid":
+            assert json.loads(call["body"])["kind"] == cause, call
+
+        receipt = request(f"/api/session/{session}/operation/{operation}")[0]["data"]
+        assert receipt["state"] == "failed" and receipt["cause"] == cause, receipt
+        assert "progress" not in receipt and "messageID" not in receipt, receipt
+        events = [
+            event for event in durable_events(database, "session.next.compaction")
+            if event["properties"].get("sessionID") == session
+        ]
+        kinds = [event["type"].split(".")[3] for event in events]
+        assert kinds == ["started", "failed"], events
+        assert all(event["properties"]["operation"]["id"] == operation for event in events), events
+        assert events[-1]["properties"]["cause"] == cause, events
+        assert not compactions(database, session), session
+        bodies = provider_bodies(started)
+        assert len(bodies) == 1 and "plan34-seeded-fact" in bodies[0], bodies
+        budget = json.loads(bodies[0])["max_tokens"]
+        assert budget == 4096, budget
+        viewport = screen(client.output)
+        assert "plan34-partial-draft" not in viewport, viewport
+        record("control-manual-failure-baseline", {
+            "case": label,
+            "session": session,
+            "operation": operation,
+            "finish": finish,
+            "visibleOutput": bool(output),
+            "http": status,
+            "events": kinds,
+            "receipt": receipt,
+            "boundaries": 0,
+            "providerCalls": len(bodies),
+            "maxTokens": budget,
+            "tui": [line.strip() for line in viewport.splitlines() if "Compaction refused" in line or detail in line],
+        })
+        client.close()
+
+
 def control_indicator(project, other, request, attach, record, proxy, database, restart):
     """A slow manual compaction shows the run and the partial summary."""
     session = new_session(request, project)
@@ -1778,6 +1845,7 @@ SCENARIOS = (
     ("control-previous-summary", control_previous_summary),
     ("control-invalid-summary", control_invalid_summary),
     ("control-invalid-termination", control_invalid_termination),
+    ("control-manual-failure-baseline", control_manual_failure_baseline),
     ("control-indicator", control_indicator),
     ("control-summary", control_summary),
     ("control-reconciliation-outside-page", control_reconciliation_outside_page),

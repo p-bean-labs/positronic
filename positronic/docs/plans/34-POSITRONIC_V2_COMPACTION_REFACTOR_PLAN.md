@@ -1,6 +1,6 @@
 # Plano 34 — Refatoração da compactação manual V2
 
-**Estado em 2027-01-02** — planejado, com execução pendente. Bill solicitou o plano para aumentar o teto comum de saída, aceitar resumos completos em formatos alternativos e recuperar o texto parcial quando a geração atinge o limite.
+**Estado em 2027-01-02** — Etapa 0 concluída no checkout. Etapas 1–4 pendentes. Bill solicitou o plano para aumentar o teto comum de saída, aceitar resumos completos em formatos alternativos e recuperar o texto parcial quando a geração atinge o limite.
 
 O [Plano 33](closed/33-POSITRONIC_V2_MANUAL_COMPACTION_TRUNCATION.md) correlacionou 11 recusas em cinco sessões. Todas vieram de `finish=length` e chegaram à TUI como erro de template. O [Plano 32](closed/32-POSITRONIC_V2_MANUAL_COMPACTION_UX_PLAN.md) fornece a base de testes para posse da sessão, publicação da fronteira, recibo e reconciliação. A [ADR 0033](../decisions/0033-session-context.md) registra os contratos vigentes.
 
@@ -28,9 +28,9 @@ Apenas `completed` cria fronteira. O tratamento de janela vazia, modelo indispon
 
 ## Etapa 0 — Fixar a baseline no checkout
 
-- [ ] Reusar as 11 ocorrências agregadas do Plano 33. Usar conteúdo sintético para novas provas e anotar o SHA, a versão do Bun e o tipo de autoridade usados em cada execução.
-- [ ] Usar uma prosa que contenha fatos semeados com `stop`, um texto no template com `length` e um `length` antes do primeiro texto visível. Registrar corpo recebido na fixture, eventos, recibo, fronteira e linha da TUI. A prosa cai em `invalid` por estrutura e o truncamento com texto cai em `invalid` por término. Sem texto, o retorno genérico `failed` precede a validação e chega como HTTP 500. A evidência do Plano 33 cobre o truncamento com texto recusado, e a fixture sem texto verifica o terceiro ramo. [Validador](../../../packages/core/test/session-summary-validation.test.ts) · [Fluxo de compactação](../../../packages/core/test/session-compaction-validation-0032.test.ts) · [Harness do Plano 32](../../tests/plan32_phase0.py)
-- [ ] Reusar os controles de resumo aceito, histórico vazio, V1, seleção do histórico, cancelamento, concorrência e reconciliação. Registrar o prompt, o orçamento e os resultados atuais nas rotas automáticas que compartilham o resumidor. Usar casos de stream no protocolo da rota para verificar os sinais terminais, além dos eventos LLM já normalizados nas fixtures do Core.
+- [x] Reusar as 11 ocorrências agregadas do Plano 33. Usar conteúdo sintético para novas provas e anotar o SHA, a versão do Bun e o tipo de autoridade usados em cada execução.
+- [x] Usar uma prosa que contenha fatos semeados com `stop`, um texto no template com `length` e um `length` antes do primeiro texto visível. Registrar corpo recebido na fixture, eventos, recibo, fronteira e linha da TUI. A prosa cai em `invalid` por estrutura e o truncamento com texto cai em `invalid` por término. Sem texto, o retorno genérico `failed` precede a validação e chega como HTTP 500. A evidência do Plano 33 cobre o truncamento com texto recusado, e a fixture sem texto verifica o terceiro ramo. [Validador](../../../packages/core/test/session-summary-validation.test.ts) · [Fluxo de compactação](../../../packages/core/test/session-compaction-validation-0032.test.ts) · [Harness do Plano 32](../../tests/plan32_phase0.py)
+- [x] Reusar os controles de resumo aceito, histórico vazio, V1, seleção do histórico, cancelamento, concorrência e reconciliação. Registrar o prompt, o orçamento e os resultados atuais nas rotas automáticas que compartilham o resumidor. Usar casos de stream no protocolo da rota para verificar os sinais terminais, além dos eventos LLM já normalizados nas fixtures do Core.
 
 **Critério de saída** — A fixture distingue conteúdo fora do formato, truncamento com texto e truncamento sem texto. A evidência identifica a etapa do fluxo em que cada caso perde a mensagem ou o rascunho.
 
@@ -75,3 +75,28 @@ Apenas `completed` cria fronteira. O tratamento de janela vazia, modelo indispon
 ## Revisão do plano em 2027-01-02
 
 No checkout `75752b340831af8c32418a635cebfd36639cb6b2`, com Bun 1.4.2, passaram os 73 testes existentes de validação do resumo, orçamento, compactação manual e recibos do Core. Oito streams sintéticos confirmaram os mapeamentos descritos na Etapa 2. Na fixture OAuth, `LLMClient.prepare` omitiu `max_output_tokens` em ambos os casos, mas a requisição HTTP o incluiu quando a rota definiu o campo em `http.body`. A revisão se limita ao plano e ao comportamento atual em fixtures. As etapas de implementação e qualificação continuam pendentes.
+
+## Evidência da Etapa 0 em 2027-01-02
+
+As 11 recusas em cinco sessões são o agregado do [Plano 33](closed/33-POSITRONIC_V2_MANUAL_COMPACTION_TRUNCATION.md). Foram seis no Kimi K3.2 Flash, quatro no MiniMax M3.1 Flash e uma no MiniMax M4. Todas tinham `length`, causa `invalid` e nenhuma fronteira nova. Oito preservaram uma fronteira anterior.
+
+O checkout `60ffd4e639c9812a0815f64ceb956f04684f9145` com Bun 1.4.2 serviu a TUI e a autoridade local descartável, com SQLite isolado e provedor sintético Chat Completions. O cenário `control-manual-failure-baseline`, selecionado com `POSITRONIC_PLAN32_SCENARIOS` no harness `--plan32`, passou pela TUI, HTTP, Core e projeção. Cada tentativa fez uma requisição de resumo com `max_tokens: 4096` e o fato semeado no prompt. A mesma identidade apareceu no POST, em `Compaction.Started` e `Compaction.Failed` duráveis e no GET do recibo. Os três recibos ficaram em estado `failed`, sem progresso recuperável ou mensagem de fronteira. Nenhum caso publicou `Compaction.Ended`.
+
+| Resposta da fixture | Ponto da recusa no Core | HTTP e causa do recibo | Linha terminal da TUI |
+| --- | --- | --- | --- |
+| Prosa com o fato semeado, `stop` | Validador recusa as seções ausentes | 400, `invalid` | `Compaction refused`. “The summary did not follow the required template. No boundary was published.” |
+| Template preenchido, `length` | Validador recusa o término antes de verificar as seções. O progresso transitório deixa de estar disponível quando a operação termina. | 400, `invalid` | A mesma linha e mensagem sobre o template, sem o texto parcial |
+| `length` sem texto visível | A guarda de texto vazio retorna `failed` antes de o validador examinar o término | 500, `failed` | `Compaction refused`. “The provider failed while writing the summary. Try again.” |
+
+Os 73 testes focados do Core, 36 da TUI e 114 das rotas LLM passaram. Os controles do harness cobriram resumo aceito, seleção da cabeça e da cauda, resumo anterior, histórico vazio, V1, cancelamento, concorrência e resposta perdida. A conclusão aceita publicou uma fronteira. O turno seguinte levou o resumo, a cauda e o contexto de sistema sem repetir a cabeça. A leitura do recibo reconciliou a resposta perdida pela identidade original.
+
+As duas rotas automáticas usaram o prompt de resumo ancorado com `<conversation>` e template obrigatório nas instruções, ambas com orçamento lógico de 4.096 tokens. Na fixture de orçamento, o gatilho por estimativa resumiu antes de enviar o turno reconstruído. Na recuperação com `compaction.auto: false`, o primeiro turno retornou estouro, a segunda chamada resumiu, e a terceira retomou o turno com a fronteira publicada. No controle isolado de validação, o automático publicou prosa fora do template e a recuperação publicou texto terminado em `length`. [Fixture de orçamento](../../../packages/core/test/session-compaction-budget-0052.test.ts) · [Fixture de validação](../../../packages/core/test/session-compaction-validation-0032.test.ts)
+
+| Prompt recebido pela fixture do Core | Comprimento em caracteres | SHA-256 do texto UTF-8 |
+| --- | ---: | --- |
+| Automático por estimativa | 61.335 | `81c2cf984b0fed1eb3eabea7e95e82de3b792ac6e157eca91874d601e2b03bc6` |
+| Recuperação por estouro | 1.337 | `653fa8c78afdde4e50cbc5805d452666c61a2bb54abfb76f4584a143d06df6db` |
+
+A matriz de oito streams sintéticos da revisão foi reutilizada porque o diff entre os SHAs não altera código: Chat com motivo explícito desconhecido gerou `unknown` e `[DONE]` sem motivo ficou sem evento de término. Messages com delta sem motivo seguido de EOF gerou `unknown` e `pause_turn` gerou `stop`. Responses com `response.incomplete` sem motivo gerou `stop`, com motivo desconhecido gerou `unknown`, com `max_output_tokens` gerou `length` e com `content_filter` gerou `content-filter`. Os testes das rotas exercitaram também a conclusão regular. Essa matriz aplica-se à fixture de protocolo. A prova integrada da TUI aplica-se à rota Chat Completions da autoridade descartável.
+
+Os corpos sintéticos e resultados da TUI foram gravados em `provider-calls.jsonl` e `result.json` sob `/tmp/positronic-plan29-vy97nuf_` (recusas) e `/tmp/positronic-plan29-1z2jp2ct` (controles). O registro acima preserva os resultados essenciais se os arquivos temporários forem removidos. A baseline vale para o checkout e as fixtures, sem qualificação de release instalada.
