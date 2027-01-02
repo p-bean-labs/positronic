@@ -542,6 +542,22 @@ describe("Gemini route", () => {
     }),
   )
 
+  it.effect("reports a blocked prompt even when Gemini returns no candidates or usage", () =>
+    Effect.gen(function* () {
+      const response = yield* LLMClient.generate(request).pipe(
+        Effect.provide(fixedResponse(sseEvents({ promptFeedback: { blockReason: "SAFETY" } }))),
+      )
+      expect(response.events.at(-1)).toMatchObject({ type: "finish", reason: "content-filter" })
+      const unspecified = yield* LLMClient.generate(request).pipe(
+        Effect.provide(fixedResponse(sseEvents({
+          promptFeedback: { blockReason: "BLOCK_REASON_UNSPECIFIED" },
+          usageMetadata: { promptTokenCount: 1 },
+        }))),
+      )
+      expect(unspecified.events.at(-1)).toMatchObject({ type: "finish", reason: "unknown", incomplete: true })
+    }),
+  )
+
   it.effect("leaves total usage undefined when component counts are missing", () =>
     Effect.gen(function* () {
       const response = yield* LLMClient.generate(request).pipe(

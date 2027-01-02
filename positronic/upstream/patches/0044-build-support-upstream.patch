@@ -4028,17 +4028,51 @@ index 1c0dcd32a4332261a1361010f2f314cbda4fda54..bfeb7e2daa902f1b83662acf03bd9ab7
      providerMetadata: event.delta?.stop_sequence
        ? anthropicMetadata({ stopSequence: event.delta.stop_sequence })
 diff --git c/packages/llm/src/protocols/gemini.ts i/packages/llm/src/protocols/gemini.ts
-index c4bb9476a49dd6f53d98f323063cb67794b45f16..3b0016586ae42a228e7fc75d0ae82dc88f6ce171 100644
+index c4bb9476a49dd6f53d98f323063cb67794b45f16..4e4f0ffbe4b34510f2456cbcf491511f3fecc626 100644
 --- c/packages/llm/src/protocols/gemini.ts
 +++ i/packages/llm/src/protocols/gemini.ts
-@@ -390,6 +390,7 @@ const finish = (state: ParserState): ReadonlyArray<LLMEvent> =>
+@@ -132,11 +132,13 @@ const GeminiCandidate = Schema.Struct({
+ const GeminiEvent = Schema.Struct({
+   candidates: optionalArray(GeminiCandidate),
+   usageMetadata: Schema.optional(GeminiUsage),
++  promptFeedback: Schema.optional(Schema.Struct({ blockReason: Schema.optional(Schema.String) })),
+ })
+ type GeminiEvent = Schema.Schema.Type<typeof GeminiEvent>
+ 
+ interface ParserState {
+   readonly finishReason?: string
++  readonly promptBlocked?: boolean
+   readonly hasToolCalls: boolean
+   readonly nextToolCallId: number
+   readonly usage?: Usage
+@@ -377,7 +379,7 @@ const mapFinishReason = (finishReason: string | undefined, hasToolCalls: boolean
+ }
+ 
+ const finish = (state: ParserState): ReadonlyArray<LLMEvent> =>
+-  state.finishReason || state.usage
++  state.finishReason || state.usage || state.promptBlocked
+     ? (() => {
+         const events: LLMEvent[] = []
+         const lifecycle = state.reasoningSignature
+@@ -389,7 +391,8 @@ const finish = (state: ParserState): ReadonlyArray<LLMEvent> =>
+             )
            : state.lifecycle
          Lifecycle.finish(lifecycle, events, {
-           reason: mapFinishReason(state.finishReason, state.hasToolCalls),
-+          ...(!state.finishReason ? { incomplete: true } : {}),
+-          reason: mapFinishReason(state.finishReason, state.hasToolCalls),
++          reason: state.promptBlocked ? "content-filter" : mapFinishReason(state.finishReason, state.hasToolCalls),
++          ...(!state.finishReason && !state.promptBlocked ? { incomplete: true } : {}),
            usage: state.usage,
          })
          return events
+@@ -400,6 +403,8 @@ const step = (state: ParserState, event: GeminiEvent) => {
+   const nextState = {
+     ...state,
+     usage: event.usageMetadata ? (mapUsage(event.usageMetadata) ?? state.usage) : state.usage,
++    promptBlocked: state.promptBlocked || !!(event.promptFeedback?.blockReason &&
++      event.promptFeedback.blockReason !== "BLOCK_REASON_UNSPECIFIED"),
+   }
+   const candidate = event.candidates?.[0]
+   if (!candidate?.content)
 diff --git c/packages/llm/src/protocols/openai-responses.ts i/packages/llm/src/protocols/openai-responses.ts
 index 4936d31c921b229d3e56a43e0c831d5bdd1d1790..1a98661270cd05f4ef29820de2517a543f9b570c 100644
 --- c/packages/llm/src/protocols/openai-responses.ts
@@ -4300,10 +4334,33 @@ index 898931295849e3d7a91813b384b887ca0d8d8fd3..c2a96611d5d8bd925d4e8f356b70a035
      Effect.gen(function* () {
        const body = sseEvents(
 diff --git c/packages/llm/test/provider/gemini.test.ts i/packages/llm/test/provider/gemini.test.ts
-index 1dc253c0ea88c7cf3ae1a17ad048d07be7fc2f2c..056848379a3c18a87c108a6e72289605ec78f444 100644
+index 1dc253c0ea88c7cf3ae1a17ad048d07be7fc2f2c..856b7f845f38545c7665109e58bc759e12042632 100644
 --- c/packages/llm/test/provider/gemini.test.ts
 +++ i/packages/llm/test/provider/gemini.test.ts
-@@ -550,6 +550,7 @@ describe("Gemini route", () => {
+@@ -542,6 +542,22 @@ describe("Gemini route", () => {
+     }),
+   )
+ 
++  it.effect("reports a blocked prompt even when Gemini returns no candidates or usage", () =>
++    Effect.gen(function* () {
++      const response = yield* LLMClient.generate(request).pipe(
++        Effect.provide(fixedResponse(sseEvents({ promptFeedback: { blockReason: "SAFETY" } }))),
++      )
++      expect(response.events.at(-1)).toMatchObject({ type: "finish", reason: "content-filter" })
++      const unspecified = yield* LLMClient.generate(request).pipe(
++        Effect.provide(fixedResponse(sseEvents({
++          promptFeedback: { blockReason: "BLOCK_REASON_UNSPECIFIED" },
++          usageMetadata: { promptTokenCount: 1 },
++        }))),
++      )
++      expect(unspecified.events.at(-1)).toMatchObject({ type: "finish", reason: "unknown", incomplete: true })
++    }),
++  )
++
+   it.effect("leaves total usage undefined when component counts are missing", () =>
+     Effect.gen(function* () {
+       const response = yield* LLMClient.generate(request).pipe(
+@@ -550,6 +566,7 @@ describe("Gemini route", () => {
  
        expect(response.usage).toMatchObject({ reasoningTokens: 1 })
        expect(response.usage?.totalTokens).toBeUndefined()

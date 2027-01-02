@@ -14641,7 +14641,7 @@
       "adr": "positronic/docs/decisions/0044-build-support.md",
       "kind": "upstream",
       "path": "patches/0044-build-support-upstream.patch",
-      "sha256": "637fa7f19f6b19c5949fe69ec98201492c00f81daa77b1d4afd822c6b572f31c",
+      "sha256": "d35271a078fa1aa5263f9e1dbebbc7b56a32a413989649791796eb89ebe7490b",
       "files": [
         {
           "path": ".gitignore",
@@ -14724,7 +14724,7 @@
         {
           "path": "packages/llm/src/protocols/gemini.ts",
           "status": "M",
-          "sha256": "a77ef435b75265d319185835c88abe4f2912ab2720c9b56c178884806cdbec89",
+          "sha256": "d4f72455826a668e76ba0b717445ead2e10aaf33fb0664e4fc24e2e70985941f",
           "mode": "100644"
         },
         {
@@ -14796,7 +14796,7 @@
         {
           "path": "packages/llm/test/provider/gemini.test.ts",
           "status": "M",
-          "sha256": "6f1b7203225d0f167102d15c67d6a69fa8a9ad0132ac86fc9b4d53ec0be6d113",
+          "sha256": "f6d96ef74bd98637dd031447498911fb240ce8a996c306b525e7666e704c784f",
           "mode": "100644"
         },
         {
