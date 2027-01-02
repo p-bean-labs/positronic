@@ -571,6 +571,36 @@ def control_truncated_lost_and_restart(project, other, request, attach, record, 
            "detail": receipt["detail"], "draftAfterRestart": False, "providerCalls": 1})
 
 
+def control_truncated_after_detach(project, other, request, attach, record, proxy, database, restart):
+    """A terminal event recovers the draft after the POST is lost while running."""
+    session = new_session(request, project)
+    seed_system(database, session)
+    client = attach(None, session, "plan34-detached-truncation")
+    assert client.visible("Alpha", seconds=30)
+    admit(request, session, f"{HEAD} " + "h" * 40_000, "plan34-answer-head")
+    admit(request, session, f"{TAIL} request", "plan34-answer-tail")
+    wait_idle(request, session)
+    release = threading.Event()
+    proxy.faults[f"/api/session/{session}/compact"] = {"mode": "detach", "release": release}
+    scenario = held("manual-detached-truncated", "detached draft marker")
+    scenario["finish"] = "length"
+    chat.Llm.next_scenario = scenario
+    started = len(chat.Llm.calls)
+    client.submit("/compact")
+    wait_for(lambda: len(provider_bodies(started)) >= 1, "compaction did not reach the provider", 20)
+    release.set()
+    assert wait_screen(client, "still running", seconds=25), screen(client.output)
+    scenario["gate"].set()
+    assert wait_screen(client, "Incomplete draft available", seconds=40), screen(client.output)
+    client.submit("/compact-draft")
+    assert wait_screen(client, "detached draft marker", seconds=20), screen(client.output)
+    assert len(provider_bodies(started)) == 1
+    assert len(receipts(database, session)) == 1
+    assert not manual_boundaries(database, session)
+    record("control-truncated-after-detach", {"session": session, "providerCalls": 1, "boundaries": 0})
+    client.close()
+
+
 def control_indicator(project, other, request, attach, record, proxy, database, restart):
     """A slow manual compaction shows the run and the partial summary."""
     session = new_session(request, project)
@@ -1901,6 +1931,7 @@ SCENARIOS = (
     ("control-invalid-termination", control_invalid_termination),
     ("control-manual-failure-details", control_manual_failure_details),
     ("control-truncated-lost-and-restart", control_truncated_lost_and_restart),
+    ("control-truncated-after-detach", control_truncated_after_detach),
     ("control-indicator", control_indicator),
     ("control-summary", control_summary),
     ("control-reconciliation-outside-page", control_reconciliation_outside_page),

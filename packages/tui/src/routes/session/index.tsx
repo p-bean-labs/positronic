@@ -270,6 +270,20 @@ export function Session() {
       },
     ),
   )
+  // A lost POST can be reconciled while the operation is still running. Its
+  // later terminal event must also recover the draft without a reconnect.
+  createEffect(() => {
+    if (!kv.ready || sdk.connection() !== "connected") return
+    const intent = kv.get(SessionOperation.key(route.sessionID)) as SessionOperation.Intent | undefined
+    if (!intent || intent.authority !== sdk.url) return
+    const terminal = liveMessages().find((row) =>
+      row.role === "compaction" && row.operationID === intent.operationID && row.state === "failed" && row.cause === "truncated",
+    )
+    if (!terminal) return
+    rememberDraft(intent)
+    kv.set(SessionOperation.key(intent.sessionID), undefined)
+    void sync.session.compaction.reconcile({ sessionID: intent.sessionID, operationID: intent.operationID })
+  })
   let changingRevert = false
   const executionTarget = () => ({
     sessionID: route.sessionID,
@@ -812,7 +826,17 @@ export function Session() {
           return
         }
         if (action === "copy") {
-          await clipboard.write?.(outcome.draft.text)
+          if (!clipboard.write) {
+            toast.show({ message: "Clipboard is not available.", variant: "warning" })
+            dialog.clear()
+            return
+          }
+          const copied = await clipboard.write(outcome.draft.text).then(() => true, () => false)
+          if (!copied) {
+            toast.show({ message: "Could not copy the incomplete draft.", variant: "warning" })
+            dialog.clear()
+            return
+          }
           toast.show({ message: "Incomplete draft copied to clipboard", variant: "success" })
           dialog.clear()
           return
