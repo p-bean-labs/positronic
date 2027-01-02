@@ -7971,7 +7971,7 @@
       "adr": "positronic/docs/decisions/0033-session-context.md",
       "kind": "owned",
       "path": "patches/0033-session-context-owned.patch",
-      "sha256": "dc41e530f4f73681cb4db3a03bd8fb5d1816d583aa4cb17b26fddb5b3873dac3",
+      "sha256": "c5a18dede260f494917096bb97b371d08144e60b4b12a5d09116fb5672f5134f",
       "files": [
         {
           "path": "packages/core/src/database/migration/20261114000000_session_placement.ts",
@@ -8084,13 +8084,13 @@
         {
           "path": "packages/core/test/session-compaction-budget-0052.test.ts",
           "status": "A",
-          "sha256": "fb68a24e1e456de06631fd87167ccdc2864f8d7ab4330a5a9efe18396c6007ea",
+          "sha256": "5b91d4f2d35ecf2d0fe628d749608df4ade2da358cb2510bf97f195cccf60782",
           "mode": "100644"
         },
         {
           "path": "packages/core/test/session-compaction-validation-0032.test.ts",
           "status": "A",
-          "sha256": "19b3ad0fd4ac47201c852645b0de5e193591d8f695cf6927d9aa2f0ddc60d305",
+          "sha256": "d1e74c079789d94374d4b1a575403bc93e51c3a8bde2a60110d61ce160e55722",
           "mode": "100644"
         },
         {
@@ -8196,7 +8196,7 @@
       "adr": "positronic/docs/decisions/0033-session-context.md",
       "kind": "upstream",
       "path": "patches/0033-session-context-upstream.patch",
-      "sha256": "59da07aa713d40fb128ee3554482ece044cefcfa8c9b462a66e3997a4b765634",
+      "sha256": "9f7b55fbaddfb3123ee377ecbfffaf15132d8b9aca4c8b2b1548ecd7dcf86422",
       "files": [
         {
           "path": "packages/core/src/session.ts",
@@ -8207,7 +8207,7 @@
         {
           "path": "packages/core/src/session/compaction.ts",
           "status": "M",
-          "sha256": "bf028c1c5a7f5df512f4b96a5b23a8df61e6f5896d5781e1fd07368263fcfe34",
+          "sha256": "8ba863574ac1f0fe472777ed2458277258ce2591d20fc253af7f4045a2e01a29",
           "mode": "100644"
         },
         {
@@ -14613,7 +14613,7 @@
       "adr": "positronic/docs/decisions/0044-build-support.md",
       "kind": "upstream",
       "path": "patches/0044-build-support-upstream.patch",
-      "sha256": "6a7baa4755a7bae17f4e61772a4e201c2b2070de0a6211728f00dff1a87865f5",
+      "sha256": "6bd8e2cfa245eb00defc6212afc98e201ae93ef497699a367a4d2640283cf5b3",
       "files": [
         {
           "path": ".gitignore",
@@ -14691,6 +14691,18 @@
           "path": "packages/llm/src/route/executor.ts",
           "status": "M",
           "sha256": "91f4ac506eb184f6208204cbcd230b578c5844558297995ff366e1e2fee8dd8d",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/llm/src/route/transport/http.ts",
+          "status": "M",
+          "sha256": "1070331dff93b3c3234feddf5eadb04f268999de2ec187c0303c71c44eda5444",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/llm/src/schema/options.ts",
+          "status": "M",
+          "sha256": "370da732b90990a6d02ac4f265ec38cfe02df5d984601773dc9f56a60741e3fc",
           "mode": "100644"
         },
         {
@@ -15051,7 +15063,7 @@
       "adr": "positronic/docs/decisions/0045-documentation-assets.md",
       "kind": "upstream",
       "path": "patches/0045-documentation-assets-upstream.patch",
-      "sha256": "f50fbc3130b6bb081d9dc5b76cad0ac2baf93fc3e1c95e6e2b37b947546b8b33",
+      "sha256": "b7b8efb7525cad9516aef945248c44b3df13be29b5c0f4811f9e19697574d781",
       "files": [
         {
           "path": "CONTEXT.md",
@@ -15080,7 +15092,7 @@
         {
           "path": "README.br.md",
           "status": "M",
-          "sha256": "f69860710a417261af2cc1523723f51065d7fb34a1d7e50416b7711f6f06eae4",
+          "sha256": "4e92f801a7686a8bf7d2ab19611438760b18c08b529943297ce77862e26f2266",
           "mode": "100644"
         },
         {
@@ -15104,7 +15116,7 @@
         {
           "path": "README.es.md",
           "status": "M",
-          "sha256": "dd0071661ae22fec7cbc19b8c5c2d5cb1939d977fa4f275c9e478d3ca51383ac",
+          "sha256": "8a73cd658919032cbf9b97ae70d47c4000b3503859466c16510da2b772fdd5e0",
           "mode": "100644"
         },
         {

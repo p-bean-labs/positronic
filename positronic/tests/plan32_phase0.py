@@ -506,7 +506,7 @@ def control_manual_failure_baseline(project, other, request, attach, record, pro
         bodies = provider_bodies(started)
         assert len(bodies) == 1 and "plan34-seeded-fact" in bodies[0], bodies
         budget = json.loads(bodies[0])["max_tokens"]
-        assert budget == 4096, budget
+        assert budget == 8192, budget
         viewport = screen(client.output)
         assert "plan34-partial-draft" not in viewport, viewport
         record("control-manual-failure-baseline", {

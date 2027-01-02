@@ -602,7 +602,7 @@ index ce00a416eee55df62c69c7160ddc4639cece631e..00000000000000000000000000000000
 -
 -**আমাদের কমিউনিটিতে যুক্ত হোন** [Discord](https://discord.gg/opencode) | [X.com](https://x.com/opencode)
 diff --git c/README.br.md i/README.br.md
-index 976738cfaed22e61786ac81357cb2528ac27bca9..edee9dcfa3ef04f38a50c1ac5ed0c7057598239f 100644
+index 976738cfaed22e61786ac81357cb2528ac27bca9..5c9c412741a479352306fa9e2f71d2909b4622e6 100644
 --- c/README.br.md
 +++ i/README.br.md
 @@ -1,129 +1,361 @@
@@ -671,11 +671,11 @@ index 976738cfaed22e61786ac81357cb2528ac27bca9..edee9dcfa3ef04f38a50c1ac5ed0c705
  
 ----
 +<p align="center">
-+  <strong>Release 0.1.2</strong> · Linux x86-64 · macOS Apple Silicon · Windows x64 · <a href="#instalar">Instalar</a> · <a href="docs/README.md">Documentação</a>
++  <strong>Release 0.1.3</strong> · Linux x86-64 · macOS Apple Silicon · Windows x64 · <a href="#instalar">Instalar</a> · <a href="docs/README.md">Documentação</a>
 +</p>
  
 -### Instalação
-+> **Escopo.** Esta página descreve o produto e a release publicada. O que uma instalação faz depende da versão instalada, da configuração e das permissões; o [guia de arquitetura](docs/concepts/architecture.md) e a [referência de capacidades](docs/reference/capabilities/README.md) são onde um contrato é declarado. A release **0.1.2** é a instalação publicada, e [Instalar](#instalar) registra o que já foi e o que ainda não foi exercitado nesses arquivos.
++> **Escopo.** Esta página descreve o produto e a release publicada. O que uma instalação faz depende da versão instalada, da configuração e das permissões; o [guia de arquitetura](docs/concepts/architecture.md) e a [referência de capacidades](docs/reference/capabilities/README.md) são onde um contrato é declarado. A release **0.1.3** é a instalação publicada, e [Instalar](#instalar) registra o que já foi e o que ainda não foi exercitado nesses arquivos.
  
 -```bash
 -# YOLO
@@ -778,9 +778,9 @@ index 976738cfaed22e61786ac81357cb2528ac27bca9..edee9dcfa3ef04f38a50c1ac5ed0c705
 +
 +## Instalar
 +
-+A release **0.1.2** instala em Linux x86-64 com glibc e AVX2, em macOS Apple Silicon e em Windows x64. A tag [v0.1.2](https://github.com/p-bean-labs/positronic/releases/tag/v0.1.2) é imutável e aponta para o commit `9aea7d8666a644b69797371e83bc3849ba156c61`. Commits posteriores ficam fora desta release.
++A release **0.1.3** instala em Linux x86-64 com glibc e AVX2, em macOS Apple Silicon e em Windows x64. A tag [v0.1.3](https://github.com/p-bean-labs/positronic/releases/tag/v0.1.3) é imutável e aponta para o commit `97610268b951f422924c04e90f68a9d947e516c7`. Commits posteriores ficam fora desta release.
 +
-+O instalador guiado mostra o diretório efetivo de projetos, exibe o progresso e termina com o estado do serviço e o comando para abrir `positronic`.
++Uma instalação nova mostra uma tela. Enter instala a configuração recomendada. Personalizar pergunta cada escolha. Cancelar para antes do download. A tela nomeia o diretório efetivo de projetos. O instalador exibe o progresso e termina com o estado do serviço e o comando para abrir `positronic`. O texto segue `POSITRONIC_LANGUAGE` quando essa variável está definida e, caso contrário, o idioma da conta.
 +
 +Faça isto em dois passos. Primeiro instale as ferramentas do sistema abaixo. Depois baixe o instalador, confira o SHA-256 e execute. O instalador não instala Git, ripgrep nem Python. Ele para quando um deles falta. A mesma lista está nos [requisitos](docs/getting-started/requirements.md).
 +
@@ -920,9 +920,9 @@ index 976738cfaed22e61786ac81357cb2528ac27bca9..edee9dcfa3ef04f38a50c1ac5ed0c705
 +
 +Baixe o instalador dessa tag, confira o SHA-256 e só então execute. O script mostra o alvo, a versão, o commit e o hash do arquivo, confere o arquivo e inicia o instalador empacotado. `sh ./positronic-install --describe` no Linux ou no macOS, e `.\install.ps1 -Describe` no Windows, mostra essa identidade e para antes do download.
 +
-+Uma instalação nova usa o perfil `standalone`, a porta de loopback 4096 e a pasta da conta como pai de `Projects/`. Enter aceita cada padrão. Servidores MCP gerenciados rodam em Docker. O perfil `standalone` não sobe o Docker e não pode ser usado com servidores MCP em Docker configurados. Usar um modelo exige conta e credenciais de um provedor suportado.
++Uma instalação nova recomenda o perfil `standalone`, a porta de loopback 4096 e a pasta da conta como pai de `Projects/`. Enter na primeira tela instala essa configuração, inicia o serviço agora e deixa o início automático desligado. O lingering permanece desligado, a menos que já esteja habilitado. Personalizar pergunta as escolhas abaixo. Cancelar para antes do download. Servidores MCP gerenciados rodam em Docker. O perfil `standalone` não sobe o Docker e não pode ser usado com servidores MCP em Docker configurados. Usar um modelo exige conta e credenciais de um provedor suportado.
 +
-+**Opções do serviço no Linux.** As perguntas são independentes, exceto que habilitar o início automático também inicia o serviço agora:
++**Opções do serviço no Linux.** Personalizar pergunta cada uma de forma independente, exceto que habilitar o início automático também inicia o serviço agora:
 +
 +| Pergunta | Padrão | Efeito |
 +| --- | --- | --- |
@@ -945,45 +945,45 @@ index 976738cfaed22e61786ac81357cb2528ac27bca9..edee9dcfa3ef04f38a50c1ac5ed0c705
 +
 +```sh
 +curl -fsSL --output positronic-install \
-+  https://github.com/p-bean-labs/positronic/releases/download/v0.1.2/install &&
-+printf '%s  %s\n' d526510887fe73ce32cf7c94b0dd1cca3a3ba2d1678e51cce04465e826aeaca9 positronic-install | sha256sum -c - &&
++  https://github.com/p-bean-labs/positronic/releases/download/v0.1.3/install &&
++printf '%s  %s\n' 9ec0f560bdf84c240c99653bf4402d8314bd9ad7d744a3cc2b39133ce69e698f positronic-install | sha256sum -c - &&
 +sh ./positronic-install
 +```
 +
-+O arquivo desta release é `positronic-0.1.2-linux-x86_64.tar.gz`, SHA-256 `0c00073ea6b1a257047ff946c7fc3eea386eb2c6520dc48d657138997359ebc8`.
++O arquivo desta release é `positronic-0.1.3-linux-x86_64.tar.gz`, SHA-256 `156645cd48d14942e0daf7925d933c6ab4de7f3037057167bf171f1df7b6039c`.
 +
 +#### macOS Apple Silicon
 +
 +```sh
 +curl -fsSL --output positronic-install \
-+  https://github.com/p-bean-labs/positronic/releases/download/v0.1.2/install &&
-+printf '%s  %s\n' d526510887fe73ce32cf7c94b0dd1cca3a3ba2d1678e51cce04465e826aeaca9 positronic-install | shasum -a 256 -c - &&
++  https://github.com/p-bean-labs/positronic/releases/download/v0.1.3/install &&
++printf '%s  %s\n' 9ec0f560bdf84c240c99653bf4402d8314bd9ad7d744a3cc2b39133ce69e698f positronic-install | shasum -a 256 -c - &&
 +sh ./positronic-install
 +```
 +
-+O arquivo é `positronic-0.1.2-macos-arm64.pkg`, SHA-256 `ed93a0b73da086aca7c571af9fe843a0982cc229b69951ad8332911e15265d0f`.
++O arquivo é `positronic-0.1.3-macos-arm64.pkg`, SHA-256 `261c2160700dc27725984d099e80969f2eb3a1e1852e4307f5e4d4d3a91cfdbc`.
 +
 +#### Windows x64
 +
 +```powershell
-+Invoke-WebRequest -Uri https://github.com/p-bean-labs/positronic/releases/download/v0.1.2/install.ps1 -OutFile install.ps1
++Invoke-WebRequest -Uri https://github.com/p-bean-labs/positronic/releases/download/v0.1.3/install.ps1 -OutFile install.ps1
 +$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath .\install.ps1).Hash
-+if ($hash -ne '5D6F46108D4C2AB7C75BE7C4AC8C8DED3D3409056C395B05C74194EDD1D3D52D') {
++if ($hash -ne 'E28126D0D20211CDCD55BB1ED94186BCE9AA6BCFA92C259B526F91A6B88BE443') {
 +  throw 'SHA-256 mismatch'
 +} else {
 +  powershell -NoProfile -File .\install.ps1
 +}
 +```
 +
-+O arquivo é `positronic-0.1.2-windows-x64.zip`, SHA-256 `444438a64e6d7f2af5df2ba35f17f1e6bc4df6efeab8d1d472791414746eec0e`.
++O arquivo é `positronic-0.1.3-windows-x64.zip`, SHA-256 `2cfc4ba36a3daefb7a614010b197fc0fe238b9df8113168b369a1c4c2b1fd293`.
 +
-+### O que já foi exercitado na 0.1.2
++### O que já foi exercitado na 0.1.3
 +
-+A instalação guiada no Linux foi exercitada via SSH numa VM Ubuntu 24.04.5. Os ciclos guiados de macOS e Windows rodaram em runners do GitHub. Veja [Evidência da 0.1.2](docs/getting-started/installation.md#evidence-for-012).
++Os ciclos guiados de macOS e Windows rodaram em runners do GitHub. As provas Linux destes bytes rodaram num runner Ubuntu 24.04 e num host Linux para a remoção empacotada. Veja [Evidência da 0.1.3](docs/getting-started/installation.md#evidence-for-013).
 +
-+| Sistema | Exercitado no commit `9aea7d86` | Em aberto |
++| Sistema | Exercitado no commit `97610268` | Em aberto |
 +| --- | --- | --- |
-+| Linux x86-64, glibc e AVX2 | O runner Ubuntu 24.04 conferiu a identidade do pacote, a atestação e os dois scripts com `--verify-only`. Via SSH no Ubuntu 24.04.5, a instalação guiada foi exercitada com o bootstrap público, pacote de SHA-256 correspondente, orientação de PATH e serviço de usuário saudável. O download na VM foi interrompido pelo prazo do harness enquanto estava em andamento; não foi demonstrado que o limite de inatividade do instalador tenha sido atingido. O primeiro turno da TUI não concluiu sob QEMU TCG. O ensaio de remoção do pacote passou num host Linux. | Primeiro turno da TUI num ambiente Linux nativo, lingering após reinicialização, download direto do pacote na VM e upgrade guiado a partir da 0.1.1. |
++| Linux x86-64, glibc e AVX2 | O runner Ubuntu 24.04 conferiu a identidade do pacote, instalou com partida adiada e início no login, e verificou a atestação e os dois scripts com `--verify-only`. O `install --describe` público corresponde a esta tag. O ensaio de remoção do pacote passou num host Linux. | Instalação guiada numa conta Linux, primeiro turno da TUI, lingering após reinicialização, download direto do pacote e upgrade guiado a partir da 0.1.2. |
 +| macOS Apple Silicon | A mesma matriz, num runner macOS 15 arm64, percorreu o instalador guiado, a prontidão, a sessão instalada, a parada, a reinstalação, a remoção e o purge. | Gatekeeper, um download pelo navegador e o LaunchAgent depois de sair da conta e entrar de novo. |
 +| Windows x64 | A mesma matriz, num runner Windows Server 2025, percorreu esse ciclo guiado e registrou a recusa com `ExecutionPolicy Restricted`. | Uma sessão interativa no Windows 11: SmartScreen, a marca de navegador `Zone.Identifier` e a tarefa de logon depois de entrar de novo. |
 +
@@ -992,9 +992,9 @@ index 976738cfaed22e61786ac81357cb2528ac27bca9..edee9dcfa3ef04f38a50c1ac5ed0c705
 +**Verificar.** Os digests acima cobrem o instalador e o arquivo. Os arquivos publicados também carregam uma atestação de build do GitHub, que você pode conferir depois de baixar um arquivo:
 +
 +```sh
-+gh attestation verify positronic-0.1.2-linux-x86_64.tar.gz --repo p-bean-labs/positronic
-+gh attestation verify positronic-0.1.2-macos-arm64.pkg --repo p-bean-labs/positronic
-+gh attestation verify positronic-0.1.2-windows-x64.zip --repo p-bean-labs/positronic
++gh attestation verify positronic-0.1.3-linux-x86_64.tar.gz --repo p-bean-labs/positronic
++gh attestation verify positronic-0.1.3-macos-arm64.pkg --repo p-bean-labs/positronic
++gh attestation verify positronic-0.1.3-windows-x64.zip --repo p-bean-labs/positronic
 +```
 +
 +O [procedimento de verificação](docs/getting-started/installation.md#verify-versioned-release-assets) confere o manifesto, a atestação e o arquivo antes de executar qualquer coisa.
@@ -1027,11 +1027,11 @@ index 976738cfaed22e61786ac81357cb2528ac27bca9..edee9dcfa3ef04f38a50c1ac5ed0c705
 +
 +| Referência | Papel |
 +| --- | --- |
-+| Positronic **0.1.2** | Versão pública do próprio Positronic, no commit `9aea7d8666a644b69797371e83bc3849ba156c61`. |
++| Positronic **0.1.3** | Versão pública do próprio Positronic, no commit `97610268b951f422924c04e90f68a9d947e516c7`. |
 +| Commit do OpenCode `3dd1b3053979971d8eb03ef37b29de07b892d95c` | Base de código fixada no [catálogo de patches](positronic/upstream/patches.json). |
 +| OpenCode **v2.4.1** | Release de referência da avaliação de refatoração de 25 de novembro. |
 +
-+As duas linhas de versão são independentes e não implicam paridade de recursos. As [notas da versão](docs/reference/release/0.1.2.md#relationship-to-opencode) trazem a tabela completa e os limites da avaliação.
++As duas linhas de versão são independentes e não implicam paridade de recursos. As [notas da versão](docs/reference/release/0.1.3.md#relationship-to-opencode) trazem a tabela completa e os limites da avaliação.
 +
 +## Documentação
 +
@@ -1041,7 +1041,7 @@ index 976738cfaed22e61786ac81357cb2528ac27bca9..edee9dcfa3ef04f38a50c1ac5ed0c705
 +- [Arquitetura](docs/concepts/architecture.md) e [modelo de operação e confiança](docs/concepts/security-and-trust.md)
 +- [Inventário de interfaces](docs/reference/inventory.md) e [capacidades por domínio](docs/reference/capabilities/README.md)
 +- [Comandos da TUI](docs/reference/slash-commands.md), [CLI](docs/reference/cli.md) e [APIs HTTP](docs/reference/api.md)
-+- [Notas de versão](docs/reference/release/README.md), incluindo a [0.1.2](docs/reference/release/0.1.2.md)
++- [Notas de versão](docs/reference/release/README.md), incluindo a [0.1.3](docs/reference/release/0.1.3.md)
 +- [Recuperação OCI legada](docs/legacy/docker-p6-recovery.md)
 +
 +## Desenvolvimento
@@ -1061,7 +1061,7 @@ index 976738cfaed22e61786ac81357cb2528ac27bca9..edee9dcfa3ef04f38a50c1ac5ed0c705
 +
 +O banner, os ícones e os cartões largos são arte de marca e desenhos conceituais do sistema visual do Positronic. O terminal e o Journal Navigator são capturas da interface em desenvolvimento. Os cartões conceituais se identificam como conceituais, descrevem uma forma pretendida para o trabalho e estão em português, o primeiro idioma editorial do produto.
 +
-+O comportamento de uma instalação é o comportamento daquela versão, daquela configuração e daquelas permissões. O [guia de arquitetura](docs/concepts/architecture.md), a [referência de capacidades](docs/reference/capabilities/README.md) e as [notas da versão](docs/reference/release/0.1.2.md) são onde um contrato ou um limite é declarado.
++O comportamento de uma instalação é o comportamento daquela versão, daquela configuração e daquelas permissões. O [guia de arquitetura](docs/concepts/architecture.md), a [referência de capacidades](docs/reference/capabilities/README.md) e as [notas da versão](docs/reference/release/0.1.3.md) são onde um contrato ou um limite é declarado.
 +
 +</details>
 diff --git c/README.bs.md i/README.bs.md
@@ -1470,7 +1470,7 @@ index 958386ccf367dd4015228c407c5acfce3f425611..00000000000000000000000000000000
 -
 -**Tritt unserer Community bei** [Discord](https://discord.gg/opencode) | [X.com](https://x.com/opencode)
 diff --git c/README.es.md i/README.es.md
-index 39540bc5a5bb70fab7b1aab0b0c1b65e8fef250e..c5cf7d68f99e63245adbf3001918e4298b87f6c6 100644
+index 39540bc5a5bb70fab7b1aab0b0c1b65e8fef250e..40cdd29a39bc8fbe2c40138b806bdaef44e16f81 100644
 --- c/README.es.md
 +++ i/README.es.md
 @@ -1,129 +1,361 @@
@@ -1539,11 +1539,11 @@ index 39540bc5a5bb70fab7b1aab0b0c1b65e8fef250e..c5cf7d68f99e63245adbf3001918e429
  
 ----
 +<p align="center">
-+  <strong>Versión 0.1.2</strong> · Linux x86-64 · macOS Apple Silicon · Windows x64 · <a href="#instalar">Instalar</a> · <a href="docs/README.md">Documentación</a>
++  <strong>Versión 0.1.3</strong> · Linux x86-64 · macOS Apple Silicon · Windows x64 · <a href="#instalar">Instalar</a> · <a href="docs/README.md">Documentación</a>
 +</p>
  
 -### Instalación
-+> **Alcance.** Esta página describe el producto y la versión publicada. Lo que hace una instalación depende de la versión instalada, de la configuración y de los permisos; la [guía de arquitectura](docs/concepts/architecture.md) y la [referencia de capacidades](docs/reference/capabilities/README.md) son donde se declara un contrato. La versión **0.1.2** es la instalación publicada, e [Instalar](#instalar) registra lo que ya se ha ejercitado y lo que sigue abierto en esos archivos.
++> **Alcance.** Esta página describe el producto y la versión publicada. Lo que hace una instalación depende de la versión instalada, de la configuración y de los permisos; la [guía de arquitectura](docs/concepts/architecture.md) y la [referencia de capacidades](docs/reference/capabilities/README.md) son donde se declara un contrato. La versión **0.1.3** es la instalación publicada, e [Instalar](#instalar) registra lo que ya se ha ejercitado y lo que sigue abierto en esos archivos.
  
 -```bash
 -# YOLO
@@ -1646,9 +1646,9 @@ index 39540bc5a5bb70fab7b1aab0b0c1b65e8fef250e..c5cf7d68f99e63245adbf3001918e429
 +
 +## Instalar
 +
-+La versión **0.1.2** se instala en Linux x86-64 con glibc y AVX2, en macOS Apple Silicon y en Windows x64. La etiqueta [v0.1.2](https://github.com/p-bean-labs/positronic/releases/tag/v0.1.2) es inmutable y apunta al commit `9aea7d8666a644b69797371e83bc3849ba156c61`. Los commits posteriores quedan fuera de esta versión.
++La versión **0.1.3** se instala en Linux x86-64 con glibc y AVX2, en macOS Apple Silicon y en Windows x64. La etiqueta [v0.1.3](https://github.com/p-bean-labs/positronic/releases/tag/v0.1.3) es inmutable y apunta al commit `97610268b951f422924c04e90f68a9d947e516c7`. Los commits posteriores quedan fuera de esta versión.
 +
-+El instalador guiado muestra el directorio efectivo de proyectos, indica el avance y termina con el estado del servicio y el comando para abrir `positronic`.
++Una instalación nueva muestra una pantalla. Enter instala la configuración recomendada. Personalizar pregunta cada elección. Cancelar se detiene antes de la descarga. La pantalla nombra el directorio efectivo de proyectos. El instalador indica el avance y termina con el estado del servicio y el comando para abrir `positronic`. El texto sigue `POSITRONIC_LANGUAGE` cuando esa variable está definida y, si no, el idioma de la cuenta.
 +
 +Hazlo en dos pasos. Primero instala las herramientas del sistema de abajo. Después descarga el instalador, comprueba el SHA-256 y ejecútalo. El instalador no instala Git, ripgrep ni Python. Se detiene cuando falta uno de ellos. La misma lista está en los [requisitos](docs/getting-started/requirements.md).
 +
@@ -1788,9 +1788,9 @@ index 39540bc5a5bb70fab7b1aab0b0c1b65e8fef250e..c5cf7d68f99e63245adbf3001918e429
 +
 +Descarga el instalador de esa etiqueta, comprueba el SHA-256 y solo entonces ejecútalo. El script muestra el objetivo, la versión, el commit y el hash del archivo, comprueba el archivo y arranca el instalador empaquetado. `sh ./positronic-install --describe` en Linux o macOS, y `.\install.ps1 -Describe` en Windows, muestra esa identidad y se detiene antes de la descarga.
 +
-+Una instalación nueva usa el perfil `standalone`, el puerto de loopback 4096 y la carpeta de la cuenta como padre de `Projects/`. Enter acepta cada valor predeterminado. Los servidores MCP gestionados corren en Docker. El perfil `standalone` no arranca Docker y no puede usarse con servidores MCP en Docker configurados. Usar un modelo exige una cuenta y credenciales de un proveedor compatible.
++Una instalación nueva recomienda el perfil `standalone`, el puerto de loopback 4096 y la carpeta de la cuenta como padre de `Projects/`. Enter en la primera pantalla instala esa configuración, inicia el servicio ahora y deja el inicio automático apagado. Lingering permanece apagado, salvo que ya esté habilitado. Personalizar pregunta las elecciones de abajo. Cancelar se detiene antes de la descarga. Los servidores MCP gestionados corren en Docker. El perfil `standalone` no arranca Docker y no puede usarse con servidores MCP en Docker configurados. Usar un modelo exige una cuenta y credenciales de un proveedor compatible.
 +
-+**Opciones del servicio en Linux.** Las preguntas son independientes, salvo que habilitar el inicio automático también inicia el servicio ahora:
++**Opciones del servicio en Linux.** Personalizar pregunta cada una por separado, salvo que habilitar el inicio automático también inicia el servicio ahora:
 +
 +| Pregunta | Predeterminado | Efecto |
 +| --- | --- | --- |
@@ -1813,45 +1813,45 @@ index 39540bc5a5bb70fab7b1aab0b0c1b65e8fef250e..c5cf7d68f99e63245adbf3001918e429
 +
 +```sh
 +curl -fsSL --output positronic-install \
-+  https://github.com/p-bean-labs/positronic/releases/download/v0.1.2/install &&
-+printf '%s  %s\n' d526510887fe73ce32cf7c94b0dd1cca3a3ba2d1678e51cce04465e826aeaca9 positronic-install | sha256sum -c - &&
++  https://github.com/p-bean-labs/positronic/releases/download/v0.1.3/install &&
++printf '%s  %s\n' 9ec0f560bdf84c240c99653bf4402d8314bd9ad7d744a3cc2b39133ce69e698f positronic-install | sha256sum -c - &&
 +sh ./positronic-install
 +```
 +
-+El archivo de esta versión es `positronic-0.1.2-linux-x86_64.tar.gz`, SHA-256 `0c00073ea6b1a257047ff946c7fc3eea386eb2c6520dc48d657138997359ebc8`.
++El archivo de esta versión es `positronic-0.1.3-linux-x86_64.tar.gz`, SHA-256 `156645cd48d14942e0daf7925d933c6ab4de7f3037057167bf171f1df7b6039c`.
 +
 +#### macOS Apple Silicon
 +
 +```sh
 +curl -fsSL --output positronic-install \
-+  https://github.com/p-bean-labs/positronic/releases/download/v0.1.2/install &&
-+printf '%s  %s\n' d526510887fe73ce32cf7c94b0dd1cca3a3ba2d1678e51cce04465e826aeaca9 positronic-install | shasum -a 256 -c - &&
++  https://github.com/p-bean-labs/positronic/releases/download/v0.1.3/install &&
++printf '%s  %s\n' 9ec0f560bdf84c240c99653bf4402d8314bd9ad7d744a3cc2b39133ce69e698f positronic-install | shasum -a 256 -c - &&
 +sh ./positronic-install
 +```
 +
-+El archivo es `positronic-0.1.2-macos-arm64.pkg`, SHA-256 `ed93a0b73da086aca7c571af9fe843a0982cc229b69951ad8332911e15265d0f`.
++El archivo es `positronic-0.1.3-macos-arm64.pkg`, SHA-256 `261c2160700dc27725984d099e80969f2eb3a1e1852e4307f5e4d4d3a91cfdbc`.
 +
 +#### Windows x64
 +
 +```powershell
-+Invoke-WebRequest -Uri https://github.com/p-bean-labs/positronic/releases/download/v0.1.2/install.ps1 -OutFile install.ps1
++Invoke-WebRequest -Uri https://github.com/p-bean-labs/positronic/releases/download/v0.1.3/install.ps1 -OutFile install.ps1
 +$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath .\install.ps1).Hash
-+if ($hash -ne '5D6F46108D4C2AB7C75BE7C4AC8C8DED3D3409056C395B05C74194EDD1D3D52D') {
++if ($hash -ne 'E28126D0D20211CDCD55BB1ED94186BCE9AA6BCFA92C259B526F91A6B88BE443') {
 +  throw 'SHA-256 mismatch'
 +} else {
 +  powershell -NoProfile -File .\install.ps1
 +}
 +```
 +
-+El archivo es `positronic-0.1.2-windows-x64.zip`, SHA-256 `444438a64e6d7f2af5df2ba35f17f1e6bc4df6efeab8d1d472791414746eec0e`.
++El archivo es `positronic-0.1.3-windows-x64.zip`, SHA-256 `2cfc4ba36a3daefb7a614010b197fc0fe238b9df8113168b369a1c4c2b1fd293`.
 +
-+### Lo que ya se ha ejercitado en la 0.1.2
++### Lo que ya se ha ejercitado en la 0.1.3
 +
-+La instalación guiada en Linux se probó por SSH en una máquina virtual Ubuntu 24.04.5. Los ciclos guiados de macOS y Windows se ejecutaron en runners de GitHub. Consulta [Evidencia de la 0.1.2](docs/getting-started/installation.md#evidence-for-012).
++Los ciclos guiados de macOS y Windows se ejecutaron en runners de GitHub. Las pruebas de Linux de estos archivos se ejecutaron en un runner Ubuntu 24.04 y en un host Linux para la eliminación empaquetada. Consulta [Evidencia de la 0.1.3](docs/getting-started/installation.md#evidence-for-013).
 +
-+| Sistema | Ejercitado en el commit `9aea7d86` | Abierto |
++| Sistema | Ejercitado en el commit `97610268` | Abierto |
 +| --- | --- | --- |
-+| Linux x86-64, glibc y AVX2 | El runner Ubuntu 24.04 comprobó la identidad del paquete, la atestación y los dos scripts con `--verify-only`. Por SSH en Ubuntu 24.04.5, la instalación guiada se probó con el bootstrap público, un paquete cuyo SHA-256 coincide, indicaciones de PATH y un servicio de usuario saludable. La descarga en la máquina virtual fue interrumpida por el plazo del harness mientras seguía en curso; no se demostró que se alcanzara el límite de inactividad del instalador. El primer turno de TUI no terminó bajo QEMU TCG. La prueba de eliminación del paquete pasó en un host Linux. | Primer turno de TUI en un entorno Linux nativo, lingering después de reiniciar, descarga directa del paquete desde la máquina virtual y actualización guiada desde la 0.1.1. |
++| Linux x86-64, glibc y AVX2 | El runner Ubuntu 24.04 comprobó la identidad del paquete, instaló con inicio diferido y arranque al iniciar sesión, y verificó la atestación y los dos scripts con `--verify-only`. El `install --describe` público corresponde a esta etiqueta. La prueba de eliminación del paquete pasó en un host Linux. | Instalación guiada en una cuenta Linux, primer turno de TUI, lingering después de reiniciar, descarga directa del paquete y actualización guiada desde la 0.1.2. |
 +| macOS Apple Silicon | La misma matriz, en un runner macOS 15 arm64, recorrió el instalador guiado, la comprobación de disponibilidad, la sesión instalada, la parada, la reinstalación, la eliminación y el purge. | Gatekeeper, una descarga desde el navegador y el LaunchAgent después de cerrar la sesión y volver a entrar. |
 +| Windows x64 | La misma matriz, en un runner Windows Server 2025, recorrió ese ciclo guiado y registró el rechazo con `ExecutionPolicy Restricted`. | Una sesión interactiva en Windows 11: SmartScreen, la marca del navegador `Zone.Identifier` y la tarea de inicio de sesión después de volver a entrar. |
 +
@@ -1860,9 +1860,9 @@ index 39540bc5a5bb70fab7b1aab0b0c1b65e8fef250e..c5cf7d68f99e63245adbf3001918e429
 +**Verificar.** Los digests de arriba cubren el instalador y el archivo. Los archivos publicados también llevan una atestación de build de GitHub, que puedes comprobar tú mismo después de descargar un archivo:
 +
 +```sh
-+gh attestation verify positronic-0.1.2-linux-x86_64.tar.gz --repo p-bean-labs/positronic
-+gh attestation verify positronic-0.1.2-macos-arm64.pkg --repo p-bean-labs/positronic
-+gh attestation verify positronic-0.1.2-windows-x64.zip --repo p-bean-labs/positronic
++gh attestation verify positronic-0.1.3-linux-x86_64.tar.gz --repo p-bean-labs/positronic
++gh attestation verify positronic-0.1.3-macos-arm64.pkg --repo p-bean-labs/positronic
++gh attestation verify positronic-0.1.3-windows-x64.zip --repo p-bean-labs/positronic
 +```
 +
 +El [procedimiento de verificación](docs/getting-started/installation.md#verify-versioned-release-assets) comprueba el manifiesto, la atestación y el archivo antes de ejecutar nada.
@@ -1895,11 +1895,11 @@ index 39540bc5a5bb70fab7b1aab0b0c1b65e8fef250e..c5cf7d68f99e63245adbf3001918e429
 +
 +| Referencia | Papel |
 +| --- | --- |
-+| Positronic **0.1.2** | Versión pública del propio Positronic, en el commit `9aea7d8666a644b69797371e83bc3849ba156c61`. |
++| Positronic **0.1.3** | Versión pública del propio Positronic, en el commit `97610268b951f422924c04e90f68a9d947e516c7`. |
 +| Commit de OpenCode `3dd1b3053979971d8eb03ef37b29de07b892d95c` | Base de código fijada en el [catálogo de parches](positronic/upstream/patches.json). |
 +| OpenCode **v2.4.1** | Versión de referencia de la evaluación de refactorización del 25 de noviembre. |
 +
-+Las dos líneas de versión son independientes y no implican paridad de funcionalidades. Las [notas de la versión](docs/reference/release/0.1.2.md#relationship-to-opencode) tienen la tabla completa y los límites de la evaluación.
++Las dos líneas de versión son independientes y no implican paridad de funcionalidades. Las [notas de la versión](docs/reference/release/0.1.3.md#relationship-to-opencode) tienen la tabla completa y los límites de la evaluación.
 +
 +## Documentación
 +
@@ -1909,7 +1909,7 @@ index 39540bc5a5bb70fab7b1aab0b0c1b65e8fef250e..c5cf7d68f99e63245adbf3001918e429
 +- [Arquitectura](docs/concepts/architecture.md) y [modelo de operación y confianza](docs/concepts/security-and-trust.md)
 +- [Inventario de interfaces](docs/reference/inventory.md) y [capacidades por dominio](docs/reference/capabilities/README.md)
 +- [Comandos de la TUI](docs/reference/slash-commands.md), [CLI](docs/reference/cli.md) y [APIs HTTP](docs/reference/api.md)
-+- [Notas de la versión](docs/reference/release/README.md), incluida la [0.1.2](docs/reference/release/0.1.2.md)
++- [Notas de la versión](docs/reference/release/README.md), incluida la [0.1.3](docs/reference/release/0.1.3.md)
 +- [Recuperación OCI heredada](docs/legacy/docker-p6-recovery.md)
 +
 +## Desarrollo
@@ -1929,7 +1929,7 @@ index 39540bc5a5bb70fab7b1aab0b0c1b65e8fef250e..c5cf7d68f99e63245adbf3001918e429
 +
 +El banner, los iconos y las tarjetas anchas son arte de marca y dibujos conceptuales del sistema visual de Positronic. El terminal y el Journal Navigator son capturas de la interfaz en desarrollo. Las tarjetas conceptuales se identifican como conceptuales, describen una forma prevista para el trabajo y están en portugués, el primer idioma editorial del producto.
 +
-+El comportamiento de una instalación es el de esa versión, esa configuración y esos permisos. La [guía de arquitectura](docs/concepts/architecture.md), la [referencia de capacidades](docs/reference/capabilities/README.md) y las [notas de la versión](docs/reference/release/0.1.2.md) son donde se declara un contrato o un límite.
++El comportamiento de una instalación es el de esa versión, esa configuración y esos permisos. La [guía de arquitectura](docs/concepts/architecture.md), la [referencia de capacidades](docs/reference/capabilities/README.md) y las [notas de la versión](docs/reference/release/0.1.3.md) son donde se declara un contrato o un límite.
 +
 +</details>
 diff --git c/README.fr.md i/README.fr.md

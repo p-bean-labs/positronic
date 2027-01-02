@@ -4002,6 +4002,56 @@ index b2f679c683547f78e5c7067649d1fd4ced1ab1c3..fc1c1891306dca226b818bec86056809
  const SENSITIVE_NAME = new RegExp(SENSITIVE_NAME_SOURCE, "i")
  const SHORT_QUERY_NAME = /^(key|sig)$/i
  const SENSITIVE_BODY_FIELD = new RegExp(`(?:${SENSITIVE_NAME_SOURCE}|key)`, "i")
+diff --git c/packages/llm/src/route/transport/http.ts i/packages/llm/src/route/transport/http.ts
+index acc52c6ea173c28f92247b0fd31d58ea688df7e5..bfcf776193be863e87a941ac840b80d3218e4ac5 100644
+--- c/packages/llm/src/route/transport/http.ts
++++ i/packages/llm/src/route/transport/http.ts
+@@ -73,13 +73,18 @@ const forbiddenBodyOverlayKeys = (body: Record<string, unknown>) =>
+ const bodyWithOverlay = <Body>(body: Body, request: LLMRequest, encodeBody: (body: Body) => string) =>
+   Effect.gen(function* () {
+     if (request.http?.body === undefined) return { jsonBody: body, bodyText: encodeBody(body) }
+-    const forbiddenKeys = forbiddenBodyOverlayKeys(request.http.body)
++    const omit = request.http.bodyOverlayOmit
++    const overlay = omit?.length
++      ? Object.fromEntries(Object.entries(request.http.body).filter(([key]) => !omit.includes(key)))
++      : request.http.body
++    if (omit?.length && Object.keys(overlay).length === 0) return { jsonBody: body, bodyText: encodeBody(body) }
++    const forbiddenKeys = forbiddenBodyOverlayKeys(overlay)
+     if (forbiddenKeys.length > 0)
+       return yield* ProviderShared.invalidRequest(
+         `http.body cannot overlay protocol-owned field(s): ${forbiddenKeys.join(", ")}`,
+       )
+     if (ProviderShared.isRecord(body)) {
+-      const overlaid = mergeJsonRecords(body, request.http.body) ?? {}
++      const overlaid = mergeJsonRecords(body, overlay) ?? {}
+       return { jsonBody: overlaid, bodyText: ProviderShared.encodeJson(overlaid) }
+     }
+     return yield* ProviderShared.invalidRequest("http.body can only overlay JSON object request bodies")
+diff --git c/packages/llm/src/schema/options.ts i/packages/llm/src/schema/options.ts
+index 6d11333b536de11b99657edc15791247fa1aaa3c..c759330eb0090cae98a02f88b2046ab043d2731b 100644
+--- c/packages/llm/src/schema/options.ts
++++ i/packages/llm/src/schema/options.ts
+@@ -52,6 +52,8 @@ export const mergeProviderOptions = (
+ 
+ export class HttpOptions extends Schema.Class<HttpOptions>("LLM.HttpOptions")({
+   body: Schema.optional(JsonSchema),
++  /** Ignore these top-level keys in the merged HTTP body overlay. */
++  bodyOverlayOmit: Schema.optional(Schema.Array(Schema.String)),
+   headers: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+   query: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+ }) {}
+@@ -67,8 +69,9 @@ export const mergeHttpOptions = (...items: ReadonlyArray<HttpOptions | undefined
+   const body = mergeJsonRecords(...items.map((item) => item?.body))
+   const headers = mergeStringRecords(...items.map((item) => item?.headers))
+   const query = mergeStringRecords(...items.map((item) => item?.query))
+-  if (!body && !headers && !query) return undefined
+-  return new HttpOptions({ body, headers, query })
++  const bodyOverlayOmit = items.findLast((item) => item?.bodyOverlayOmit !== undefined)?.bodyOverlayOmit
++  if (!body && !headers && !query && !bodyOverlayOmit) return undefined
++  return new HttpOptions({ body, bodyOverlayOmit, headers, query })
+ }
+ 
+ export class GenerationOptions extends Schema.Class<GenerationOptions>("LLM.GenerationOptions")({
 diff --git c/packages/llm/test/executor.test.ts i/packages/llm/test/executor.test.ts
 index 811f7a9ffe7b606a4f42fb34175d7f35325f8525..1a309fd26a993b62229687fa845d59aa35be9877 100644
 --- c/packages/llm/test/executor.test.ts

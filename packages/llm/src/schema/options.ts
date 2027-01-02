@@ -52,6 +52,8 @@ export const mergeProviderOptions = (
 
 export class HttpOptions extends Schema.Class<HttpOptions>("LLM.HttpOptions")({
   body: Schema.optional(JsonSchema),
+  /** Ignore these top-level keys in the merged HTTP body overlay. */
+  bodyOverlayOmit: Schema.optional(Schema.Array(Schema.String)),
   headers: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   query: Schema.optional(Schema.Record(Schema.String, Schema.String)),
 }) {}
@@ -67,8 +69,9 @@ export const mergeHttpOptions = (...items: ReadonlyArray<HttpOptions | undefined
   const body = mergeJsonRecords(...items.map((item) => item?.body))
   const headers = mergeStringRecords(...items.map((item) => item?.headers))
   const query = mergeStringRecords(...items.map((item) => item?.query))
-  if (!body && !headers && !query) return undefined
-  return new HttpOptions({ body, headers, query })
+  const bodyOverlayOmit = items.findLast((item) => item?.bodyOverlayOmit !== undefined)?.bodyOverlayOmit
+  if (!body && !headers && !query && !bodyOverlayOmit) return undefined
+  return new HttpOptions({ body, bodyOverlayOmit, headers, query })
 }
 
 export class GenerationOptions extends Schema.Class<GenerationOptions>("LLM.GenerationOptions")({

@@ -14,6 +14,7 @@ import { SessionMessage } from "@opencode-ai/core/session/message"
 import { SessionMessageTable, SessionTable } from "@opencode-ai/core/session/sql"
 import { SessionSchema } from "@opencode-ai/core/session/schema"
 import { SessionRunnerContext } from "@opencode-ai/core/session/runner/context"
+import { Token } from "@opencode-ai/core/util/token"
 import { eq } from "drizzle-orm"
 import { Effect, Stream } from "effect"
 import { testEffect } from "./lib/effect"
@@ -191,14 +192,14 @@ const replyWithoutFinish = (text: string) => [
   LLMEvent.textEnd({ id: "prt_summary" }),
 ]
 
-const run = Effect.fnUntraced(function* (input: { readonly owns?: Effect.Effect<boolean> }) {
+const run = Effect.fnUntraced(function* (input: { readonly owns?: Effect.Effect<boolean>; readonly model?: Model }) {
   const { db } = yield* Database.Service
   published.length = 0
   requests.length = 0
   const reader = yield* SessionHistory.openReader(db, sessionID, 0)
   return yield* SessionCompaction.make({ events, llm, config: [], db }).compactManual({
     sessionID,
-    model,
+    model: input.model ?? model,
     reader,
     http: undefined,
     output: 4_096,
@@ -346,10 +347,22 @@ describe("manual V2 summary validation (plan 32 phase 1)", () => {
       ])
       reply = textReply(VALID_SUMMARY)
 
-      const outcome = yield* run({})
+      const complete = SessionCompaction.buildPrompt({
+        previousSummary: PRIOR_SUMMARY,
+        context: [PRIOR_RECENT, `[User]: ${HEAD} ${HEAD_FILLER}`],
+      })
+      const context = Token.estimate(complete) + 4_096
+      expect(
+        yield* run({ model: OpenAIChat.route.with({ limits: { context: context - 1 } }).model({ id: "tight" }) }),
+      ).toBe("unavailable")
+      expect(requests).toHaveLength(0)
+      expect(published).toHaveLength(0)
+      const outcome = yield* run({ model: OpenAIChat.route.with({ limits: { context } }).model({ id: "exact" }) })
 
       expect(outcome).toBe("compacted")
       const prompt = promptText(requests[0])
+      expect(prompt).toBe(complete)
+      expect(requests[0]!.generation?.maxTokens).toBe(4_096)
       expect(prompt).toContain(PRIOR_SUMMARY)
       expect(prompt).toContain(PRIOR_RECENT)
       expect(prompt).toContain(HEAD)

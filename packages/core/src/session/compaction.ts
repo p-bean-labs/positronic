@@ -20,6 +20,7 @@ const DEFAULT_BUFFER = 20_000
 const DEFAULT_KEEP_TOKENS = 8_000
 const TOOL_OUTPUT_MAX_CHARS = 2_000
 const SUMMARY_OUTPUT_TOKENS = 4_096
+const MANUAL_SUMMARY_OUTPUT_TOKENS = 8_192
 /** The minimum time between two progress updates of one compaction. */
 const PROGRESS_INTERVAL = 100
 /** The maximum size of one progress update of one compaction. */
@@ -290,7 +291,12 @@ export const make = (dependencies: Dependencies) => {
       .stream(
         LLM.request({
           model: input.model,
-          http: input.http,
+          // Defaults and variant overlays must not replace the manual budget or
+          // reintroduce an output field removed by a protocol adapter.
+          http:
+            input.reason === "manual"
+              ? { ...input.http, bodyOverlayOmit: ["max_tokens", "max_completion_tokens", "max_output_tokens"] }
+              : input.http,
           messages: [Message.user(prompt)],
           tools: [],
           generation: { maxTokens: summaryOutput },
@@ -353,14 +359,26 @@ export const make = (dependencies: Dependencies) => {
     )
   })
   const requestSummary = Effect.fn("SessionCompaction.requestSummary")(function* (input: SummaryInput) {
-    const context = input.model.route.defaults.limits?.context
-    if (context === undefined || context <= 0) return "unavailable" as const
+    const routeContext = input.model.route.defaults.limits?.context
+    const modelContext = input.model.defaults?.limits?.context
+    const context =
+      input.reason === "manual" && modelContext !== undefined
+        ? Math.min(modelContext, routeContext ?? modelContext)
+        : routeContext
+    if (context === undefined || context <= 0 || (input.reason === "manual" && !Number.isFinite(context)))
+      return "unavailable" as const
     const prompt = buildPrompt({
       previousSummary: input.previousSummary,
       context: [input.previousRecent ?? "", input.selected.head].filter(Boolean),
     })
-    const summaryOutput = Math.min(input.output || SUMMARY_OUTPUT_TOKENS, SUMMARY_OUTPUT_TOKENS)
-    if (Token.estimate(prompt) > context - summaryOutput) return "unavailable" as const
+    const headroom = context - Token.estimate(prompt)
+    const minimum =
+      input.reason === "manual"
+        ? Math.min(input.output, SUMMARY_OUTPUT_TOKENS)
+        : Math.min(input.output || SUMMARY_OUTPUT_TOKENS, SUMMARY_OUTPUT_TOKENS)
+    if (headroom < minimum || (input.reason === "manual" && !(minimum > 0))) return "unavailable" as const
+    const summaryOutput =
+      input.reason === "manual" ? Math.min(MANUAL_SUMMARY_OUTPUT_TOKENS, input.output, Math.floor(headroom)) : minimum
     const messageID = SessionMessage.ID.create()
     yield* dependencies.events.publish(SessionEvent.Compaction.Started, {
       sessionID: input.sessionID,

@@ -73,13 +73,18 @@ const forbiddenBodyOverlayKeys = (body: Record<string, unknown>) =>
 const bodyWithOverlay = <Body>(body: Body, request: LLMRequest, encodeBody: (body: Body) => string) =>
   Effect.gen(function* () {
     if (request.http?.body === undefined) return { jsonBody: body, bodyText: encodeBody(body) }
-    const forbiddenKeys = forbiddenBodyOverlayKeys(request.http.body)
+    const omit = request.http.bodyOverlayOmit
+    const overlay = omit?.length
+      ? Object.fromEntries(Object.entries(request.http.body).filter(([key]) => !omit.includes(key)))
+      : request.http.body
+    if (omit?.length && Object.keys(overlay).length === 0) return { jsonBody: body, bodyText: encodeBody(body) }
+    const forbiddenKeys = forbiddenBodyOverlayKeys(overlay)
     if (forbiddenKeys.length > 0)
       return yield* ProviderShared.invalidRequest(
         `http.body cannot overlay protocol-owned field(s): ${forbiddenKeys.join(", ")}`,
       )
     if (ProviderShared.isRecord(body)) {
-      const overlaid = mergeJsonRecords(body, request.http.body) ?? {}
+      const overlaid = mergeJsonRecords(body, overlay) ?? {}
       return { jsonBody: overlaid, bodyText: ProviderShared.encodeJson(overlaid) }
     }
     return yield* ProviderShared.invalidRequest("http.body can only overlay JSON object request bodies")

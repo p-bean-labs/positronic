@@ -605,3 +605,19 @@ Por isso `positronic/upstream/patches.json` e os patches foram regenerados
 com `python3 positronic/scripts/positronic-fork.py catalog` e verificados
 com o mesmo script. A revisão está registrada na
 [Fase 5 do plano 32](../plans/closed/32-POSITRONIC_V2_MANUAL_COMPACTION_UX_PLAN.md).
+
+## Adendo — orçamento da compactação manual V2 (2027-01-02)
+
+A compactação manual pede até 8.192 tokens de saída, limitada pela saída efetiva
+calculada pelo runner e pela folga na janela do modelo. A estimativa usa o
+prompt completo que vai para o provedor. A operação recusa o envio quando
+desconhece a janela ou quando a folga é menor que a saída efetiva com teto de
+4.096. Esse mesmo teto de 4.096 continua valendo no automático e na recuperação
+por estouro. A política usa a seleção de histórico e a retenção já definidas.
+
+O orçamento manual controla os campos de saída no corpo HTTP. Na adaptação
+OAuth do ChatGPT, o orçamento serve de reserva local e o corpo HTTP omite
+`max_output_tokens`. O transporte aplica `HttpOptions.bodyOverlayOmit` após
+mesclar as opções da rota, do modelo e da requisição. O catálogo registra
+essas mudanças do LLM na família 0044. Os resultados da verificação constam na
+[Etapa 1 do Plano 34](../plans/34-POSITRONIC_V2_COMPACTION_REFACTOR_PLAN.md#evidência-da-etapa-1-em-2027-01-02).

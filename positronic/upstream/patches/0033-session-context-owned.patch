@@ -2294,15 +2294,17 @@ index 0000000000000000000000000000000000000000..42cbed2ad3f4dc4bf2fa034ac45765c4
 +}
 diff --git c/packages/core/test/session-compaction-budget-0052.test.ts i/packages/core/test/session-compaction-budget-0052.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..66879d8ead77d176e95d55d343d340018fce0e31
+index 0000000000000000000000000000000000000000..4801b9bbe0e0361871975ba7939a12304bd46497
 --- /dev/null
 +++ i/packages/core/test/session-compaction-budget-0052.test.ts
-@@ -0,0 +1,699 @@
+@@ -0,0 +1,867 @@
 +import { describe, expect, test } from "bun:test"
 +import { LLM, LLMClient, LLMEvent, Message, Model, type LLMClientShape, type LLMRequest } from "@opencode-ai/llm"
 +import * as AnthropicMessages from "@opencode-ai/llm/protocols/anthropic-messages"
 +import * as OpenAIChat from "@opencode-ai/llm/protocols/openai-chat"
++import { OpenAICompatibleChat } from "@opencode-ai/llm/protocols/openai-compatible-chat"
 +import * as OpenAIResponses from "@opencode-ai/llm/protocols/openai-responses"
++import { RequestExecutor } from "@opencode-ai/llm/route"
 +import { AgentV2 } from "@opencode-ai/core/agent"
 +import { Config } from "@opencode-ai/core/config"
 +import { ConfigCompaction } from "@opencode-ai/core/config/compaction"
@@ -2314,8 +2316,10 @@ index 0000000000000000000000000000000000000000..66879d8ead77d176e95d55d343d34001
 +import { EventV2 } from "@opencode-ai/core/event"
 +import { EventTable } from "@opencode-ai/core/event/sql"
 +import { Location } from "@opencode-ai/core/location"
-+import { Project } from "@opencode-ai/core/project"
++import { ModelV2 } from "@opencode-ai/core/model"
++import { Project, ProjectV2 } from "@opencode-ai/core/project"
 +import { ProjectTable } from "@opencode-ai/core/project/sql"
++import { ProviderV2 } from "@opencode-ai/core/provider"
 +import { ReferenceGuidance } from "@opencode-ai/core/reference/guidance"
 +import { AbsolutePath } from "@opencode-ai/core/schema"
 +import { SessionV2 } from "@opencode-ai/core/session"
@@ -2336,7 +2340,8 @@ index 0000000000000000000000000000000000000000..66879d8ead77d176e95d55d343d34001
 +import { SystemContext } from "@opencode-ai/core/system-context"
 +import { ToolRegistry } from "@opencode-ai/core/tool/registry"
 +import { Token } from "@opencode-ai/core/util/token"
-+import { Deferred, Effect, Fiber, Layer, Stream } from "effect"
++import { DateTime, Deferred, Effect, Fiber, Layer, Stream } from "effect"
++import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/unstable/http"
 +import { eq } from "drizzle-orm"
 +import { testEffect } from "./lib/effect"
 +
@@ -2501,7 +2506,7 @@ index 0000000000000000000000000000000000000000..66879d8ead77d176e95d55d343d34001
 +]
 +
 +/** A provider summary that follows the template the manual path validates. */
-+const summaryTurn = (id: string, marker: string): LLMEvent[] =>
++const summaryTurn = (id: string, marker: string, detail = marker): LLMEvent[] =>
 +  textTurn(
 +    id,
 +    [
@@ -2509,7 +2514,7 @@ index 0000000000000000000000000000000000000000..66879d8ead77d176e95d55d343d34001
 +      `- Continue the work recorded by ${marker}`,
 +      "",
 +      "## Important Details",
-+      `- ${marker}`,
++      `- ${detail}`,
 +      "",
 +      "## Work State",
 +      "### Completed",
@@ -2710,6 +2715,9 @@ index 0000000000000000000000000000000000000000..66879d8ead77d176e95d55d343d34001
 +        expect(requests).toHaveLength(2)
 +        // The first call is the summarizer, and it keeps its own output limit.
 +        expect(userTexts(requests[0]!)[0]).toContain("<conversation>")
++        expect(new Bun.CryptoHasher("sha256").update(userTexts(requests[0]!)[0]!).digest("hex")).toBe(
++          "81c2cf984b0fed1eb3eabea7e95e82de3b792ac6e157eca91874d601e2b03bc6",
++        )
 +        expect(requests[0]!.generation?.maxTokens).toBe(4_096)
 +        // The rebuilt turn carries the summary and the retained tail, not the summarized head.
 +        const rebuilt = userTexts(requests[1]!).join("\n")
@@ -2782,6 +2790,10 @@ index 0000000000000000000000000000000000000000..66879d8ead77d176e95d55d343d34001
 +
 +        expect(requests).toHaveLength(3)
 +        expect(yield* compactionStartedCount()).toBe(1)
++        expect(requests[1]!.generation?.maxTokens).toBe(4_096)
++        expect(new Bun.CryptoHasher("sha256").update(userTexts(requests[1]!)[0]!).digest("hex")).toBe(
++          "653fa8c78afdde4e50cbc5805d452666c61a2bb54abfb76f4584a143d06df6db",
++        )
 +        expect(userTexts(requests[2]!)[0]).toContain("<summary>\n## Objective\n- Recover overflow\n</summary>")
 +      }),
 +  )
@@ -2900,6 +2912,162 @@ index 0000000000000000000000000000000000000000..66879d8ead77d176e95d55d343d34001
 +})
 +
 +describe("manual V2 compaction (issue 0049)", () => {
++  const head = "LARGE_HEAD " + "h".repeat(44_800)
++  const expectedPrompt = SessionCompaction.buildPrompt({ context: [`[User]: ${head}`] })
++  const promptTokens = Token.estimate(expectedPrompt)
++  for (const scenario of [
++    { name: "wide window", context: 100_000, output: 10_000, expected: 8_192 },
++    { name: "generation override", context: 100_000, output: 10_000, override: 7_000, expected: 7_000 },
++    { name: "low model output", context: promptTokens + 2_048, output: 2_048, expected: 2_048 },
++    { name: "intermediate room", context: promptTokens + 6_000, output: 10_000, expected: 6_000 },
++    { name: "exact minimum", context: promptTokens + 4_096, output: 10_000, expected: 4_096 },
++    { name: "one token below minimum", context: promptTokens + 4_095, output: 10_000, expected: undefined },
++    { name: "unknown window", context: undefined, output: 10_000, expected: undefined },
++  ]) {
++    withCompaction({ auto: false, buffer: 3_000, keep: 50 }).effect(
++      `budgets the full manual prompt: ${scenario.name}`,
++      () =>
++        Effect.gen(function* () {
++          yield* setup
++          const session = yield* SessionV2.Service
++          const largeFact = "SUMMARY_END_MARKER " + "s".repeat(17_200) + " END_OF_LARGE_FACT"
++          responses = [
++            textTurn("answer", "RETAINED_TAIL"),
++            summaryTurn("summary", "retained fact", scenario.expected === 6_000 ? largeFact : undefined),
++            textTurn("next", "Answer"),
++          ]
++          yield* session.prompt({ sessionID, prompt: Prompt.make({ text: head }), resume: false })
++          yield* session.resume(sessionID)
++          currentModel = OpenAIChat.route
++            .with({
++              limits: { context: scenario.context, output: scenario.output },
++              generation: { maxTokens: scenario.override },
++            })
++            .model({ id: "budget-fixture" })
++          if (scenario.expected === undefined) {
++            expect(yield* session.compact({ sessionID }).pipe(Effect.flip)).toMatchObject({ reason: "unavailable" })
++            expect(requests).toHaveLength(1)
++            expect(yield* compactionStartedCount()).toBe(0)
++            return
++          }
++          yield* session.compact({ sessionID })
++          expect(requests).toHaveLength(2)
++          expect(requests[1]!.generation?.maxTokens).toBe(scenario.expected)
++          expect(userTexts(requests[1]!)).toEqual([expectedPrompt])
++          expect((yield* session.context(sessionID)).find((message) => message.type === "compaction")).toMatchObject({
++            recent: "[Assistant]: RETAINED_TAIL",
++          })
++          if (scenario.expected === 6_000) {
++            yield* session.prompt({ sessionID, prompt: Prompt.make({ text: "Continue now" }), resume: false })
++            yield* session.resume(sessionID)
++            expect(requests).toHaveLength(3)
++            const next = userTexts(requests[2]!).join("\n")
++            expect(next).toContain("END_OF_LARGE_FACT")
++            expect(next).toContain("RETAINED_TAIL")
++            expect(next).toContain("Continue now")
++            expect(next).not.toContain("LARGE_HEAD")
++            expect(estimate(requests[2]!) + requests[2]!.generation!.maxTokens!).toBeLessThanOrEqual(scenario.context!)
++          }
++        }),
++    )
++  }
++
++  withCompaction({ auto: false, buffer: 3_000, keep: 50 }).effect(
++    "sends the manual budget through HTTP while preserving resolved reasoning options",
++    () =>
++      Effect.gen(function* () {
++        yield* setup
++        const session = yield* SessionV2.Service
++        responses = [textTurn("answer", "RETAINED_TAIL")]
++        yield* session.prompt({ sessionID, prompt: Prompt.make({ text: head }), resume: false })
++        yield* session.resume(sessionID)
++
++        const catalog = ModelV2.Info.make({
++          id: ModelV2.ID.make("fixture"),
++          providerID: ProviderV2.ID.openai,
++          name: "Fixture",
++          api: { type: "aisdk", package: "@ai-sdk/openai", id: ModelV2.ID.make("fixture") },
++          capabilities: { tools: true, input: ["text"], output: ["text"] },
++          request: { body: { max_output_tokens: 123 }, headers: {} },
++          variants: [
++            {
++              id: ModelV2.VariantID.make("high"),
++              body: { max_output_tokens: 456, reasoning: { effort: "high" } },
++              headers: {},
++            },
++          ],
++          time: { released: 0 },
++          cost: [],
++          status: "active",
++          enabled: true,
++          limit: { context: 100_000, output: 10_000 },
++        })
++        const selected = SessionV2.Info.make({
++          id: sessionID,
++          projectID: ProjectV2.ID.global,
++          title: "Fixture",
++          model: { id: catalog.id, providerID: catalog.providerID, variant: ModelV2.VariantID.make("high") },
++          cost: 0,
++          tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
++          time: { created: DateTime.makeUnsafe(0), updated: DateTime.makeUnsafe(0) },
++          location: { directory: AbsolutePath.make("/project") },
++        })
++        const responsesModel = yield* SessionRunnerModel.resolve(selected, catalog)
++        const oauthModel = yield* SessionRunnerModel.resolve(selected, catalog, {
++          type: "oauth",
++          methodID: "chatgpt-browser" as Credential.OAuth["methodID"],
++          refresh: "fixture-refresh",
++          access: "fixture-access",
++          expires: 0,
++        })
++        const limits = catalog.limit
++        const compatibleModel = OpenAICompatibleChat.route
++          .with({
++            endpoint: { baseURL: "https://fixture.invalid/v1" },
++            provider: "fixture",
++            limits,
++            http: { body: { max_tokens: 123, max_completion_tokens: 456, reasoning_effort: "high" } },
++          })
++          .model({ id: "fixture" })
++        const anthropicModel = AnthropicMessages.route
++          .with({
++            limits,
++            providerOptions: { anthropic: { thinking: { type: "enabled", budgetTokens: 2_048 } } },
++          })
++          .model({ id: "fixture" })
++
++        for (const model of [compatibleModel, anthropicModel, responsesModel, oauthModel]) {
++          currentModel = model
++          responses = [[LLMEvent.providerError({ message: "fixture rejection" })]]
++          expect(yield* session.compact({ sessionID }).pipe(Effect.flip)).toMatchObject({ reason: "failed" })
++        }
++
++        const bodies: unknown[] = []
++        const http = Layer.succeed(
++          HttpClient.HttpClient,
++          HttpClient.make((request) =>
++            Effect.gen(function* () {
++              const web = yield* HttpClientRequest.toWeb(request).pipe(Effect.orDie)
++              bodies.push(yield* Effect.promise(() => web.json()))
++              return HttpClientResponse.fromWeb(request, new Response("{}", { status: 400 }))
++            }),
++          ),
++        )
++        const runtime = LLMClient.layer.pipe(Layer.provide(RequestExecutor.layer), Layer.provide(http))
++        for (const request of requests.slice(1)) {
++          expect(request.generation?.maxTokens).toBe(8_192)
++          yield* LLMClient.stream(request).pipe(Stream.runDrain, Effect.ignore, Effect.provide(runtime))
++        }
++        expect(bodies).toHaveLength(4)
++        expect(bodies[0]).toMatchObject({ max_tokens: 8_192, reasoning_effort: "high" })
++        expect(bodies[0]).not.toHaveProperty("max_completion_tokens")
++        expect(bodies[1]).toMatchObject({ max_tokens: 8_192, thinking: { type: "enabled", budget_tokens: 2_048 } })
++        expect(bodies[2]).toMatchObject({ max_output_tokens: 8_192, reasoning: { effort: "high" } })
++        expect(bodies[3]).toMatchObject({ store: false, reasoning: { effort: "high" } })
++        expect(bodies[3]).not.toHaveProperty("max_output_tokens")
++      }),
++  )
++
 +  withCompaction({ auto: false, buffer: 3_000, keep: 8_000 }).effect(
 +    "summarizes a short conversation, refuses an unchanged window, and preserves the boundary when the provider fails",
 +    () =>
@@ -2999,10 +3167,10 @@ index 0000000000000000000000000000000000000000..66879d8ead77d176e95d55d343d34001
 +})
 diff --git c/packages/core/test/session-compaction-validation-0032.test.ts i/packages/core/test/session-compaction-validation-0032.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..899ca42304ccf1c83deb8b8a30ecb6e8819538c4
+index 0000000000000000000000000000000000000000..a52d6ef684dc696a045ab59bb4015e0603fdad71
 --- /dev/null
 +++ i/packages/core/test/session-compaction-validation-0032.test.ts
-@@ -0,0 +1,432 @@
+@@ -0,0 +1,445 @@
 +import { describe, expect } from "bun:test"
 +import { LLMEvent, Message, Model, type LLMRequest } from "@opencode-ai/llm"
 +import * as OpenAIChat from "@opencode-ai/llm/protocols/openai-chat"
@@ -3019,6 +3187,7 @@ index 0000000000000000000000000000000000000000..899ca42304ccf1c83deb8b8a30ecb6e8
 +import { SessionMessageTable, SessionTable } from "@opencode-ai/core/session/sql"
 +import { SessionSchema } from "@opencode-ai/core/session/schema"
 +import { SessionRunnerContext } from "@opencode-ai/core/session/runner/context"
++import { Token } from "@opencode-ai/core/util/token"
 +import { eq } from "drizzle-orm"
 +import { Effect, Stream } from "effect"
 +import { testEffect } from "./lib/effect"
@@ -3196,14 +3365,14 @@ index 0000000000000000000000000000000000000000..899ca42304ccf1c83deb8b8a30ecb6e8
 +  LLMEvent.textEnd({ id: "prt_summary" }),
 +]
 +
-+const run = Effect.fnUntraced(function* (input: { readonly owns?: Effect.Effect<boolean> }) {
++const run = Effect.fnUntraced(function* (input: { readonly owns?: Effect.Effect<boolean>; readonly model?: Model }) {
 +  const { db } = yield* Database.Service
 +  published.length = 0
 +  requests.length = 0
 +  const reader = yield* SessionHistory.openReader(db, sessionID, 0)
 +  return yield* SessionCompaction.make({ events, llm, config: [], db }).compactManual({
 +    sessionID,
-+    model,
++    model: input.model ?? model,
 +    reader,
 +    http: undefined,
 +    output: 4_096,
@@ -3351,10 +3520,22 @@ index 0000000000000000000000000000000000000000..899ca42304ccf1c83deb8b8a30ecb6e8
 +      ])
 +      reply = textReply(VALID_SUMMARY)
 +
-+      const outcome = yield* run({})
++      const complete = SessionCompaction.buildPrompt({
++        previousSummary: PRIOR_SUMMARY,
++        context: [PRIOR_RECENT, `[User]: ${HEAD} ${HEAD_FILLER}`],
++      })
++      const context = Token.estimate(complete) + 4_096
++      expect(
++        yield* run({ model: OpenAIChat.route.with({ limits: { context: context - 1 } }).model({ id: "tight" }) }),
++      ).toBe("unavailable")
++      expect(requests).toHaveLength(0)
++      expect(published).toHaveLength(0)
++      const outcome = yield* run({ model: OpenAIChat.route.with({ limits: { context } }).model({ id: "exact" }) })
 +
 +      expect(outcome).toBe("compacted")
 +      const prompt = promptText(requests[0])
++      expect(prompt).toBe(complete)
++      expect(requests[0]!.generation?.maxTokens).toBe(4_096)
 +      expect(prompt).toContain(PRIOR_SUMMARY)
 +      expect(prompt).toContain(PRIOR_RECENT)
 +      expect(prompt).toContain(HEAD)
