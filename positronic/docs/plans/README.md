@@ -8,6 +8,8 @@ A [ADR 0057](../decisions/0057-native-agent-runtime.md) estabelece execução na
 |---|---|
 | [5 — F6 catálogo e gestão MCP](05-POSITRONIC_F6_0_EXECUTION_PLAN.md) | Catálogo local pinado e gestão MCP. Releitura em 2026-12-26: índice em `e485319` ainda sem entrada elegível; Discover segue placeholder. |
 | [6 — Skill Docker/MCP](06-POSITRONIC_CAPABILITY_MCP_DOCKER_WORKFLOW_SKILL_PLAN.md) | Fonte e asset já alinhados. Releitura em 2026-12-26: faltam `mcp-readiness`, a seção de índice e a atualização do HOME pelo Workshop. |
+| [34 — Refatoração da compactação manual V2](34-POSITRONIC_V2_COMPACTION_REFACTOR_PLAN.md) | Teto de saída, formatos de resumo e recuperação do rascunho truncado. Execução pendente. |
+| [35 — Continuação após timeout de ferramenta no V2](35-POSITRONIC_V2_TOOL_TIMEOUT_EXECUTION_PLAN.md) | Continuação da tarefa, reconciliação de efeitos incertos e prazos por operação. Execução pendente. |
 
 A numeração expressa precedência recomendada quando há dependência; trabalho independente pode avançar. O escopo e as dependências efetivas estão em cada plano. A existência de uma build ou instalador não prova qualificação geral ou estado de um deployment.
 
