@@ -1641,6 +1641,7 @@
     "packages/core/src/schema.ts",
     "packages/core/src/session.ts",
     "packages/core/src/session/admission.ts",
+    "packages/core/src/session/compaction-draft.ts",
     "packages/core/src/session/compaction.ts",
     "packages/core/src/session/context-epoch.ts",
     "packages/core/src/session/delegation-authority.ts",
@@ -1884,6 +1885,7 @@
     "packages/core/test/repository.test.ts",
     "packages/core/test/ripgrep.test.ts",
     "packages/core/test/session-compaction-budget-0052.test.ts",
+    "packages/core/test/session-compaction-draft.test.ts",
     "packages/core/test/session-compaction-validation-0032.test.ts",
     "packages/core/test/session-compaction.test.ts",
     "packages/core/test/session-create.test.ts",
@@ -7978,7 +7980,7 @@
       "adr": "positronic/docs/decisions/0033-session-context.md",
       "kind": "owned",
       "path": "patches/0033-session-context-owned.patch",
-      "sha256": "34490d8348166ab793baeb1b4819d30996af115f62809798605e301263410bd4",
+      "sha256": "668ffbfba7c53fd47f612b2353d2b52f22efdfc7dc79c21390c34c458f8ecf47",
       "files": [
         {
           "path": "packages/core/src/database/migration/20261114000000_session_placement.ts",
@@ -8020,6 +8022,12 @@
           "path": "packages/core/src/session/admission.ts",
           "status": "A",
           "sha256": "655e372017df01052cd4cafe4f1929da732380e14660118e33733d9573f1d9c0",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/core/src/session/compaction-draft.ts",
+          "status": "A",
+          "sha256": "5c7ca8181cbaef148935cf57ae5c9e510fee35507ab282d1a7862af55fa2dd24",
           "mode": "100644"
         },
         {
@@ -8092,6 +8100,12 @@
           "path": "packages/core/test/session-compaction-budget-0052.test.ts",
           "status": "A",
           "sha256": "3d3cc3a241a095740e4432d57ac0871e57de8f4c71d7f5b5eb9828f1123142f3",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/core/test/session-compaction-draft.test.ts",
+          "status": "A",
+          "sha256": "59bb77ea58f127c6d3f95abaf40efed68f08198cdde49224b2465d1076f0dad8",
           "mode": "100644"
         },
         {
